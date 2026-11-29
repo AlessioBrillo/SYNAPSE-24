@@ -15,6 +15,7 @@ Run:
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import os
 import re
@@ -43,6 +44,7 @@ CONTRACT_H = FIRMWARE_DIR / "ble" / "synapse_contract_generated.h"
 RAW_CODEC_PY = ROOT / "sdk" / "python" / "synapse_device" / "codec.py"
 BUILD_SCRIPT = ROOT / "scripts" / "build_and_flash_firmware.py"
 BRINGUP_DOC = ROOT / "docs" / "hardware" / "BRINGUP_SOP.md"
+CI_YAML = ROOT / ".woodpecker" / "ci.yml"
 # FIT developer-field contract and every source that mirrors it. The declared
 # directory is scanned for its .c/.h sources; the rest are single files.
 FIT_CONTRACT = ROOT / "contracts" / "fit_developer_fields.json"
@@ -59,6 +61,78 @@ _FIT_SOURCE_SUFFIXES = {".c", ".h", ".cpp", ".hpp"}
 # other allowed address needs a committed sdkconfig.defaults profile so the
 # firmware-band CI step proves it compiles. None = the Kconfig default itself.
 IMU_ADDR_PROFILE_FILES: dict[int, str | None] = {0x68: None, 0x69: "sdkconfig.defaults.ad0"}
+
+
+def _flash_variant_defaults() -> dict[str, tuple[str, ...]]:
+    """Read ``VARIANT_DEFAULTS`` from the flash script without importing it."""
+    tree = ast.parse(BUILD_SCRIPT.read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Assign) or not isinstance(node.value, ast.Dict):
+            continue
+        if not any(
+            isinstance(target, ast.Name) and target.id == "VARIANT_DEFAULTS"
+            for target in node.targets
+        ):
+            continue
+        result: dict[str, tuple[str, ...]] = {}
+        for key, value in zip(node.value.keys, node.value.values):
+            if not isinstance(key, ast.Constant) or not isinstance(value, (ast.List, ast.Tuple)):
+                continue
+            files = tuple(
+                element.value
+                for element in value.elts
+                if isinstance(element, ast.Constant) and isinstance(element.value, str)
+            )
+            result[str(key.value)] = files
+        return result
+    return {}
+
+
+def _host_expected_readback_keys(source: str) -> set[str]:
+    """Keys of the ``result`` dict the host actually compares in T04.
+
+    Only keys of that dict count: a string in a comment, error message or an
+    unrelated literal must not satisfy the check.
+    """
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.FunctionDef) or node.name != "_expected_flashed_config":
+            continue
+        for child in ast.walk(node):
+            value = child.value if isinstance(child, (ast.Assign, ast.AnnAssign)) else None
+            if not isinstance(value, ast.Dict):
+                continue
+            targets = child.targets if isinstance(child, ast.Assign) else [child.target]
+            if not any(isinstance(t, ast.Name) and t.id == "result" for t in targets):
+                continue
+            expected = {
+                str(key.value)
+                for key in value.keys
+                if isinstance(key, ast.Constant) and isinstance(key.value, str)
+            }
+            # Some calibration fields are added later through `for key in (...)`
+            # or `result["key"] = ...`; collect those literal names too.
+            for item in ast.walk(node):
+                if isinstance(item, ast.Subscript) and isinstance(item.value, ast.Name):
+                    if item.value.id == "result" and isinstance(item.slice, ast.Constant):
+                        if isinstance(item.slice.value, str):
+                            expected.add(item.slice.value)
+                if isinstance(item, ast.For) and isinstance(item.target, ast.Name):
+                    if item.target.id == "key" and isinstance(item.iter, (ast.Tuple, ast.List)):
+                        for element in item.iter.elts:
+                            if isinstance(element, ast.Constant) and isinstance(element.value, str):
+                                expected.add(element.value)
+            return expected
+    return set()
+
+
+def _ci_firmware_band_commands() -> tuple[str, ...]:
+    """Commands of the firmware-band CI step, or an empty tuple."""
+    data = yaml.safe_load(CI_YAML.read_text(encoding="utf-8")) or {}
+    for step in data.get("steps", []):
+        if isinstance(step, dict) and step.get("name") == "firmware-band":
+            return tuple(str(command) for command in step.get("commands", []))
+    return ()
 
 
 # MAX30102 SPO2_SR code (SPO2_CONFIG bits 4:2) -> Hz, from the datasheet.
@@ -332,6 +406,20 @@ def check_sensor_config(hw: dict, report: Report) -> None:  # noqa: PLR0915 - on
                     _kconfig_default("SYNAPSE_IMU_I2C_ADDR") == addr,
                     f"{pid}: Kconfig default of SYNAPSE_IMU_I2C_ADDR must be {addr:#x}",
                 )
+                address_profiles = [str(item) for item in IMU_ADDR_PROFILE_FILES.values() if item]
+                variants = [
+                    name
+                    for name, files in _flash_variant_defaults().items()
+                    if not any(item in files for item in address_profiles)
+                ]
+                report.check(
+                    bool(variants),
+                    f"{pid}: no flashable --variant uses the default {addr:#x} address",
+                )
+                report.check(
+                    any("sdkconfig.defaults.core" in c for c in _ci_firmware_band_commands()),
+                    f"{pid}: {CI_YAML.relative_to(ROOT)} does not build a default-address profile",
+                )
             else:
                 path = FIRMWARE_DIR / str(profile)
                 text = path.read_text(encoding="utf-8") if path.is_file() else ""
@@ -339,6 +427,22 @@ def check_sensor_config(hw: dict, report: Report) -> None:  # noqa: PLR0915 - on
                     re.search(rf"^CONFIG_SYNAPSE_IMU_I2C_ADDR={addr:#04x}$", text, re.MULTILINE)
                     is not None,
                     f"{pid}: {profile} must set CONFIG_SYNAPSE_IMU_I2C_ADDR={addr:#04x}",
+                )
+                # A profile that is not flashable and built in CI is only a
+                # documented intention: the tester could not use it on a real
+                # device and the build could regress unnoticed.
+                variants = [
+                    name
+                    for name, files in _flash_variant_defaults().items()
+                    if str(profile) in files
+                ]
+                report.check(
+                    bool(variants),
+                    f"{pid}: no flashable --variant maps to {profile} in {BUILD_SCRIPT.name}",
+                )
+                report.check(
+                    any(str(profile) in command for command in _ci_firmware_band_commands()),
+                    f"{pid}: {CI_YAML.relative_to(ROOT)} does not build {profile}",
                 )
         eq(imu.get("gpio_int"), "SYNAPSE_IMU_GPIO_INT", "imu_config.gpio_int")
         eq(imu.get("accel_range_g"), "SYNAPSE_IMU_ACCEL_FSR_G", "imu_config.accel_range_g")
@@ -849,6 +953,7 @@ def check_config_readback(report: Report) -> None:
     # published by the firmware. A field dropped from either side used to make
     # CI green and G1 fail on the bench.
     keys = (
+        "build_variant",
         "ecg_hz",
         "ppg_hz",
         "imu_hz",
@@ -888,9 +993,14 @@ def check_config_readback(report: Report) -> None:
         "cal_uncertainty_pct_x100",
         "cal_noise_std_uv_x10",
     )
+    # Parse the emitted JSON literals instead of searching for a key anywhere
+    # in the file: a key in a comment or an unused string used to satisfy the
+    # check while the readback never carried it.
+    emitted = set(re.findall(r'\\"([A-Za-z_]\w*)\\"', src))
+    missing = sorted(set(keys) - emitted)
     report.check(
-        "build_config_readback" in src and all(f'\\"{key}\\"' in src for key in keys),
-        "the device-config characteristic must publish every field the host gate checks",
+        "build_config_readback" in src and not missing,
+        f"the device-config readback must publish every checked field (missing: {missing})",
     )
     report.check(
         "synapse_calibration_load" in src,
@@ -904,10 +1014,14 @@ def check_config_readback(report: Report) -> None:
     )
     # feature_rate_hz is session-only and i2c_hz is reported but not a contract
     # field; every other published key must be expected by the host gate.
-    host_keys = tuple(key for key in keys if key not in ("feature_rate_hz", "i2c_hz"))
+    # feature_rate_hz/i2c_hz/pending_reboot are status fields, not contract
+    # values: the host reads them separately, not through _expected_flashed_config.
+    host_keys = set(keys) - {"feature_rate_hz", "i2c_hz", "pending_reboot"}
+    expected_in_host = _host_expected_readback_keys(host)
+    missing_host = sorted(host_keys - expected_in_host)
     report.check(
-        all(f'"{key}"' in host for key in host_keys),
-        "the host validator must expect every readback key the firmware publishes",
+        not missing_host,
+        f"the host validator must expect every published readback key (missing: {missing_host})",
     )
 
 

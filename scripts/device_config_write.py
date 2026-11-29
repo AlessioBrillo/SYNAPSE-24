@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Write the whitelisted per-unit profile and commit it atomically.
+"""Write the whitelisted per-unit profile over BLE, after host-side bounds checks.
 
 The firmware accepts only the values its calibration record already owns
 (ECG gain, PPG LED currents, IMU biases, fitted cell capacity) plus the
-consumer feature rate, and only in factory mode. A whole profile can be sent
-in one write; the host reads everything back and updates the manufacturing
-record only when EVERY field matches. A mismatch leaves the host file
-untouched and exits non-zero.
+consumer feature rate, and only in factory mode. Bounds are validated here
+with the same rules as ``device_profile.py`` so an illegal value never reaches
+the radio. This command reads everything back; it does NOT commit the host
+manufacturing record. Commit belongs to ``device_profile.py verify``, which
+runs after the reboot that applies the NVS record.
 
     uv run python scripts/device_config_write.py --address AA:BB:... \
         --serial SYN-... --led 1F,1F --gain 1100 --battery 1000
@@ -86,7 +87,11 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
             "nothing to write: use --led, --gain, --battery, --accel-bias, "
             "--gyro-bias or --feature-rate"
         )
-    return payload
+    # One validation rule shared with the USB/factory path (import here: the
+    # module imports this one, so a top-level import would be circular).
+    from scripts.device_profile import validate_profile  # noqa: PLC0415
+
+    return validate_profile(payload)
 
 
 def expected_from_payload(payload: dict[str, Any]) -> dict[str, Any]:

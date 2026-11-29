@@ -46,6 +46,12 @@ uv run python tools/generate_contracts.py --check
 
 Nota: il gate completo su questa macchina Windows può esaurire la memoria. La prova verde di riferimento è quella eseguita su Linux dal server. Tu la usi come verità, non devi ripeterla sul PC.
 
+5. Installa **nRF Connect** (Android o iOS, gratis): serve per vedere il servizio di ricerca e le caratteristiche (§4) e per scoprire l'indirizzo BLE della banda. Senza app non puoi compilare T02/T03.
+6. Scopri la porta seriale reale invece di dare per scontato `COM3`: apri `Gerenciador de Dispositivos`/Device Manager, oppure esegui
+   `uv run python -m serial.tools.list_ports`. Sostituisci `COM3` in tutti i comandi con la porta trovata.
+7. Installa **LabRecorderCLI**: upstream distribuisce uno ZIP (`LabRecorder-1.18.1-Win_x86_64.zip`), non un installer. Estrailo in `C:\Program Files\LabRecorder\` (percorso già cercato dal codice) e installa il **Visual C++ Redistributable** se richiesto. Se lo estrai altrove il soak non trova l'eseguibile.
+8. Tieni a portata di mano il **log di fabbrica** della banda: il firmware stampa sempre `I2C scan: 0x.. answers`, ma il test T03 richiede un log fresco. Salva l'output del comando successivo in `data/live_validation/boot_<data>.log`.
+
 ---
 
 ## 2. Controllare il kit appena arriva (incoming inspection)
@@ -85,6 +91,8 @@ Perché: un `sdkconfig` vecchio conserva valori vecchi (ad esempio il gain). È 
 ```powershell
 uv run python scripts/build_and_flash_firmware.py --variant band-bench --port COM3 --clean --monitor
 ```
+
+   Il `--monitor` apre `idf.py monitor` e tiene occupata la porta: **chiudi il monitor (Ctrl+]) prima di qualunque comando successivo** che usa `--port COM3` (calibrazione, factory dump). Se l'IMU è cablata con AD0 alto, chiedi al responsabile la variante `band-bench-ad0` e cambia `build_variant` nel file di configurazione di bringup: non modificare Kconfig e non scrivere a mano l'indirizzo nel log.
 
 3. Nel log devi vedere, nell'ordine:
    - `port 0 up: SDA=8 SCL=9`

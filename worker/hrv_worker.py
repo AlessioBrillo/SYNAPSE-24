@@ -726,7 +726,7 @@ _RUNNERS = {
 }
 
 
-def dispatch(job_json: str, file_path: Path) -> str:
+def dispatch(job_json: str, file_path: Path, *, allow_unverified_hash: bool = False) -> str:
     """Entry point for standalone / container testing.
 
     Never raises on malformed input: an unparseable or unknown-typed job
@@ -743,20 +743,27 @@ def dispatch(job_json: str, file_path: Path) -> str:
         )
         return result.to_json()
 
-    # file_sha256 integrity check: refuse to process a tampered file. Only
-    # enforced when the caller actually supplied a sha256 (placeholder values
-    # such as "" or "x" are skipped so lab/dispatch tests are not coupled to
-    # file hashing).
-    if (
-        job.file_sha256
-        and len(job.file_sha256) == 64
-        and all(c in "0123456789abcdefABCDEF" for c in job.file_sha256)
-    ):
+    # A production job must carry the digest the backend computed. Treating a
+    # missing/placeholder hash as "no check requested" let a tampered file be
+    # processed whenever a caller forgot the field. The bypass is an explicit
+    # dispatch/CLI argument, never a field an arbitrary caller can put in the
+    # job JSON.
+    supplied = str(job.file_sha256 or "")
+    valid_hash = len(supplied) == 64 and all(c in "0123456789abcdefABCDEF" for c in supplied)
+    if not valid_hash and not allow_unverified_hash:
+        result = JobResult(
+            job_id=job.job_id,
+            ok=False,
+            error="file_sha256 is required (a 64-character digest) to process this file",
+            algorithm_version="synapse-worker-v1",
+        )
+        return result.to_json()
+    if valid_hash:
         try:
             digest = hashlib.sha256(Path(file_path).read_bytes()).hexdigest()
         except OSError:
             digest = ""
-        if digest != job.file_sha256.lower():
+        if digest != supplied.lower():
             result = JobResult(
                 job_id=job.job_id,
                 ok=False,
@@ -795,9 +802,14 @@ def main() -> int:
     parser.add_argument(
         "--file", required=True, type=Path, help="Stored file (FIT or XDF) to process"
     )
+    parser.add_argument(
+        "--allow-unverified-hash",
+        action="store_true",
+        help="test-only: process a job without a valid SHA-256 (never use in production)",
+    )
     args = parser.parse_args()
 
-    print(dispatch(args.job, args.file))
+    print(dispatch(args.job, args.file, allow_unverified_hash=args.allow_unverified_hash))
     return 0
 
 

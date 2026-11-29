@@ -234,7 +234,7 @@ def test_dispatch_routes_all_jobs(tmp_path: Path) -> None:
     ]
     for ctype, fpath in cases:
         job = _make_job(ctype, str(fpath))
-        out = dispatch(job.to_json(), fpath)
+        out = dispatch(job.to_json(), fpath, allow_unverified_hash=True)
         res = json.loads(out)
         assert res["ok"] is True, res.get("error")
         assert "payload" in res

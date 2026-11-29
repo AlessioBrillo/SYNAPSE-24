@@ -50,9 +50,15 @@ reason.
 | 10 | **ESP32-S3 DevKitC-1 (second pod)** | 1 | N8R8, same as row 1 | 12–15 | The G1→G2 sync criterion is **pod↔pod** (head pod vs forearm hub) — impossible with one board. A second devkit running the same `band-core` firmware, wired GPIO 10 between them (not 27: GPIO 26-37 are flash/PSRAM on the N8R8), exercises the real scenario and produces the first two-pod XDF *before* the €350 Cerelog is ordered. |
 | 11 | Resistor/capacitor kit + 4,7 kΩ pull-ups (pack) | 1 | — | 5–10 | The SOP assumes SDA/SCL pull-ups if your breakouts lack them (missing pull-ups read as `ESP_ERR_NOT_FOUND` on the PPG), and the INA219 check in §4a needs a known load. Not "if needed": they ARE needed the day the first sensor is silent. |
 | 12 | LiPo 3.7 V **1000+ mAh**, JST-PH 2-pin, with protection PCB | 1 | — | 8–12 | The kit envelope draws 150–600 mW (`docs/hardware/POWER_BUDGET.md`): on 500 mAh (about 1.85 Wh) that is 3.1–12.3 h of runtime, and the MVP **6-hour** soak must not die mid-run. One bigger cell makes the soak a gate instead of a coin flip. |
+| 13 | **LiPo charger/protection board, JST-PH 2-pin** | 2 | 1 A charge, LiPo cut-off | 4–8 ea | BLOCKER for rows 8/12 and the 6 h soak: the SOP forbids charging a cell on the body or unattended, but a bare cell cannot be charged safely from the devkit. One per cell, so a soak can run while the spare charges. |
+| 14 | **USB BLE adapter (dongle)** | 1 | BLE 5 central, Linux/Windows | 8–15 | BLOCKER for row 10 and G2: `FIRST_HARDWARE_DAY.md` only proved central *discovery* with the PC radio; it never proved GATT notifications, and the virtual-band radio rehearsal needs a dongle too. Without it the ≤10 ms pod↔pod result that gates the €350 order cannot be produced. |
+| 15 | Isopropyl alcohol swabs | 1 pack | 70 % IPA | 2–4 | `BRINGUP_SOP.md` §3 cleans the skin before electrodes; it was assumed, never in the kit. |
+| 16 | 1 % resistors for the 1000:1 divider | 1 pack | 10 kΩ + 10 Ω at 1 % | 3–6 | Row 11's generic pack is not guaranteed to be 1 %; the optional gain calibration (`BRINGUP_SOP.md` §4a.2) depends on it and is mandatory for the product. |
 
-**Subtotal: ~€90–140.** Budget **€140** (was €125; the two additions above
-are the pull-up/load kit and the soak battery).
+**Subtotal: ~€115–190.** Budget **€190** (was €140; the four additions above
+are charging, the second radio, skin prep and the 1 % divider). Rows 13 and 14
+are **blocking**: without them the power measurement and the pod↔pod sync gate
+cannot be closed even if every other row is green.
 
 ### Two additions to the kit, and the evidence for them
 
@@ -68,9 +74,9 @@ with it, the recording carries the measurement, and the SOP's power rows
 become data instead of a single spot check. At 1 Hz it costs ~28 B/s against
 its declared 64 B/s budget.
 
-Budget: the rows above bring the original ~€100 contingency to
-**budget €140**, ordered in one shipment (CN shipping is ~€5–7 per item, 2–4
-weeks lead time).
+Budget: the rows above (including the four blocking prerequisites) bring the
+original ~€100 contingency to **budget €190**, ordered in one shipment (CN
+shipping is ~€5–7 per item, 2–4 weeks lead time).
 
 ### Not needed yet (deliberately excluded)
 

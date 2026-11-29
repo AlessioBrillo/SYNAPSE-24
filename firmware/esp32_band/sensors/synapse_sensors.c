@@ -403,11 +403,11 @@ esp_err_t synapse_sensors_init(void) {
     note_temp_init(temp_tmp117_init(&g_sensors.temp_config));
 #endif
 
-    // A PPG or IMU that did not come up: show who does answer on the bus, so a wiring fault is
-    // told from a wrong address or a missing part without a debugger. (The ECG is on the ADC.)
-    if (!(s_sensor_health & (1u << SENSOR_TYPE_PPG)) || !(s_sensor_health & (1u << SENSOR_TYPE_IMU))) {
-        log_bus_scan(&hw_cfg);
-    }
+    // Always report who answers on the bus, not only when a sensor failed.
+    // T03 of the G1 matrix uses these lines as evidence that the PPG (0x57),
+    // IMU (0x68/0x69) and INA219 (0x40) are wired to the configured address;
+    // a healthy band that printed nothing made a correct rig fail the gate.
+    log_bus_scan(&hw_cfg);
 
     // Initialize latest data
 #ifdef CONFIG_SYNAPSE_FEATURE_GPS

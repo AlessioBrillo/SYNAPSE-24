@@ -126,11 +126,11 @@ def test_session_overlay_resolves_reference_relative_to_itself(tmp_path: Path) -
     assert loaded["verified_by"] == "A. B"
 
 
-def test_manual_hr_in_overlay_requires_a_verifier(tmp_path: Path) -> None:
+def test_manual_hr_overlay_is_readable_without_a_self_signature(tmp_path: Path) -> None:
+    """The verifier is collected from --verified-by, not from the overlay itself."""
     path = tmp_path / "session_overrides.yaml"
     path.write_text(yaml.safe_dump({"validation": {"manual_hr_bpm": 68}}), encoding="utf-8")
-    with pytest.raises(ValueError, match="requires verified_by"):
-        load_session_overrides(path)
+    assert load_session_overrides(path)["manual_hr_bpm"] == 68
 
 
 def test_validator_merges_the_overlay_into_validation_config(tmp_path: Path) -> None:

@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 GATT = (ROOT / "firmware" / "esp32_band" / "ble" / "ble_gatt_server.c").read_text(encoding="utf-8")
 
 READBACK_KEYS = (
+    "build_variant",
     "ecg_hz",
     "ppg_hz",
     "imu_hz",

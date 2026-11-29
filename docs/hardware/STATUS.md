@@ -4,10 +4,11 @@ This file is the authoritative status of the project. README, Roadmap,
 AGENTS.md, CONTRIBUTING.md and the compliance documents point here instead of
 keeping their own copy. If a number below changes, change it here first.
 
-**Latest increment:** MVP-2.12 (IMU address as a build variant). **Last gate:** see
-`docs/increments/MVP2_12_IMU_ADDRESS_VARIANT.md` and
-`docs/increments/MVP2_11_HOST_ONBOARDING_FIXES.md` for the exact command sequence
-and result. MVP-2.11 (host onboarding fixes) is recorded in
+**Latest increment:** MVP-2.13 (real-device unblock). **Last gate:** see
+`docs/increments/MVP2_13_REAL_DEVICE_UNBLOCK.md` for the exact command sequence
+and result. MVP-2.12 (IMU address as a build variant) is recorded in
+`docs/increments/MVP2_12_IMU_ADDRESS_VARIANT.md`; MVP-2.11 (host onboarding
+fixes) in
 `docs/increments/MVP2_11_HOST_ONBOARDING_FIXES.md`; MVP-2.10 (real-device onboarding
 truth) in `docs/increments/MVP2_10_DEVICE_ONBOARDING_TRUTH.md`.
 The previous increment (MVP-2.9, first-device readiness hardening)
@@ -53,7 +54,12 @@ MVP-2.6 (readiness governance) is recorded in
   own UTC/LSL anchor (canonical `lsl_t0_s`, with an alias for old reports).
 - Both ICM-20948 AD0 addresses are build profiles (`band-bench` 0x68,
   `band-bench-ad0` 0x69), CI-built and contract-enforced; no bench operator
-  edits Kconfig.
+  edits Kconfig. The bringup config selects the profile and the gate compares
+  the flashed `build_variant` and IMU address against it.
+- Per-unit calibration now travels with the band as a hash- and serial-bound
+  bundle; a missing, corrupt or foreign record fails T04 instead of falling
+  back to nominal values. Consent is bound to the connected DIS serial, and a
+  human reference requires a CLI signature independent of the overlay.
 
 ## What is not proven
 

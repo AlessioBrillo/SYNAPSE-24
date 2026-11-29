@@ -415,3 +415,38 @@ def test_reboot_fails_loudly_when_the_band_never_answers(
     transport = fc.SerialTransport("COM9")
     with pytest.raises(RuntimeError, match="did not answer `cal dump` within"):
         transport.reboot(timeout=0.05)
+
+
+def test_export_bundle_is_hash_and_serial_bound(tmp_path: Path) -> None:
+    sys.path.insert(0, str(ROOT))
+    from scripts.calibration_record import record_digest, transport_bundle, verify_transport
+
+    record = fc.canonical_record(
+        {"serial": "SYN-A1B2C3D4E5F6", "ecg_gain_x100": 110000, "battery_mah": 1000}
+    )
+    bundle = transport_bundle("SYN-A1B2C3D4E5F6", record)
+    path = tmp_path / "record.transport.json"
+    path.write_text(json.dumps(bundle), encoding="utf-8")
+    assert verify_transport(json.loads(path.read_text(encoding="utf-8"))) == record
+    assert bundle["sha256"] == record_digest(record)
+    with pytest.raises(ValueError, match="hash mismatch"):
+        verify_transport({**bundle, "record": {**record, "battery_mah": 2000}})
+    with pytest.raises(ValueError, match="does not match record serial"):
+        verify_transport({**bundle, "serial": "SYN-000000000000"})
+
+
+def test_export_cli_writes_the_bundle_without_a_board(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cal_dir = tmp_path / "calibration"
+    cal_dir.mkdir()
+    serial = "SYN-A1B2C3D4E5F6"
+    (cal_dir / f"{serial}.json").write_text(
+        json.dumps({"serial": serial, "ecg_gain_x100": 110000}), encoding="utf-8"
+    )
+    monkeypatch.setattr(fc, "CAL_DIR", cal_dir)
+    out = tmp_path / "transport.json"
+    assert fc.main(["--serial", serial, "--export", str(out)]) == 0
+    from scripts.calibration_record import verify_transport
+
+    assert verify_transport(json.loads(out.read_text(encoding="utf-8")), serial)["serial"] == serial

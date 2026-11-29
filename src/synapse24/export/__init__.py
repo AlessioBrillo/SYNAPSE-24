@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -130,6 +131,8 @@ class StreamView:
     nominal_srate: float
     #: anchor declared by the file itself, if any (self-describing session).
     time_anchor: TimeAnchor | None = None
+    #: LSL source_id, which carries the bonded device serial for live sessions.
+    source_id: str = ""
 
     @property
     def n_samples(self) -> int:
@@ -205,6 +208,7 @@ def load_xdf_streams(path: Path | str) -> list[StreamView]:
                 data=data,
                 nominal_srate=float(_first("nominal_srate", 0.0) or 0.0),
                 time_anchor=_anchor_from_xdf_info(info),
+                source_id=str(_first("source_id")),
             )
         )
     return out
@@ -230,6 +234,21 @@ def select_primary_stream(streams: list[StreamView]) -> StreamView:
 
 #: Timestamps from 2017 on are wall-clock seconds; a local LSL clock never gets there.
 _UNIX_EPOCH_PLAUSIBLE_S = 1_500_000_000.0
+
+_SERIAL_RE = re.compile(r"SYN-[0-9A-F]{12}")
+_PLACEHOLDER_SERIAL = "SYN-000000"
+# The DIS identity is SYN- + 12 hex digits; an all-zero identity is the
+# firmware's unavailable-serial fallback, not a bonded band.
+_PLACEHOLDER_FULL_SERIAL = "SYN-000000000000"
+
+
+def _serial_from_sources(sources: list[str]) -> str | None:
+    """Recover the bonded band serial from live XDF source_ids, if present."""
+    for source in sources:
+        match = _SERIAL_RE.search(source)
+        if match and match.group(0) not in (_PLACEHOLDER_SERIAL, _PLACEHOLDER_FULL_SERIAL):
+            return match.group(0)
+    return None
 
 
 def export_session_fit(  # noqa: PLR0915 - complex export pipeline (decode, anchor, HRV, write)
@@ -275,6 +294,16 @@ def export_session_fit(  # noqa: PLR0915 - complex export pipeline (decode, anch
     if not streams:
         raise ExportError(f"no usable stream found in {xdf_path}")
     primary = select_primary_stream(streams)
+    # A live XDF carries the bonded serial in source_id. Writing the default
+    # placeholder would silently attribute the health data to no device.
+    inferred = _serial_from_sources([s.source_id for s in streams])
+    if serial == _PLACEHOLDER_SERIAL and inferred:
+        serial = inferred
+    if serial in (_PLACEHOLDER_SERIAL, _PLACEHOLDER_FULL_SERIAL):
+        raise ExportError(
+            "no device serial: pass --device-id SYN-XXXXXXXXXXXX "
+            "(the XDF source_ids did not name a bonded band)"
+        )
 
     signal = primary.data
     if signal.ndim > 1:
@@ -451,7 +480,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("xdf", type=Path, help="Input XDF file")
     parser.add_argument("out", type=Path, help="Output FIT file")
-    parser.add_argument("--device-id", default="SYN-000000", help="Device serial (SYN-XXXXXX)")
+    parser.add_argument(
+        "--device-id",
+        default="SYN-000000",
+        help=(
+            "Device serial (SYN-<12 hex>). Live XDFs carry it in source_id; "
+            "a placeholder is refused unless the XDF identifies the band"
+        ),
+    )
     parser.add_argument("--window-s", type=float, default=30.0, help="HRV window in seconds")
     parser.add_argument(
         "--utc0-s",

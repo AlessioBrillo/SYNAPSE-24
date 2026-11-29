@@ -148,6 +148,19 @@ offsets and the fitted cell capacity. `cal erase` returns the band to Kconfig
 defaults. A profile write sets `pending_reboot: 1` in the readback: reboot the
 band before recording, or `device_profile.py verify` fails. The resulting
 `data/calibration/<serial>.json` is manufacturing data and is not committed.
+Because the host gate T04 trusts that file, it must travel with the band: on the
+calibrating PC export a hash-bound bundle, hand it to the tester with the unit,
+and pass it to every live run on the other machine.
+
+```bash
+uv run python scripts/factory_calibrate.py --serial <serial> \
+    --export data/calibration/<serial>.transport.json
+uv run python scripts/validate_phase1_entry.py --live-hardware --manifest <manifest> \
+    --calibration-record data/calibration/<serial>.transport.json
+```
+
+A missing bundle, a wrong serial or a modified record fails the gate instead
+of silently falling back to nominal Kconfig values.
 Writing per-unit values over BLE is allowed **only when a USB-factory-calibrated
 record with complete provenance already exists** for that serial (operator,
 instrument, firmware version, gain uncertainty); BLE may then edit only that

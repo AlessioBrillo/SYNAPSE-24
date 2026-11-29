@@ -181,6 +181,11 @@ def check_sidecars(
         per_stream: dict[str, list[bytes]] = {n: [] for n in RAW_NAMES}
         unknown = 0
         for _, frame in records:
+            # A truncated/corrupt record must be reported as bad evidence, not
+            # crash the recovery command with IndexError.
+            if len(frame) < 2:
+                findings.append(error("raw sidecar holds a truncated frame (no stream id)"))
+                continue
             name = STREAM_IDS.get(frame[1])
             if name is None:
                 unknown += 1
@@ -250,11 +255,20 @@ def _is_set_time(rec: dict) -> bool:
 # --------------------------------------------------------------------------- adb
 
 
+SIDECAR_SUFFIXES = (".synapse.bin", ".synapse-raw.bin")
+
+
 def newest_activity(ls_output: str) -> str | None:
-    """The id of the newest activity that has a features sidecar (``ls -t`` output)."""
+    """Newest activity with any sidecar (``ls -t`` output).
+
+    A session that consented to ``raw_signals`` but not ``signal_quality`` has
+    only a ``.synapse-raw.bin``. Requiring the features sidecar made ``pull``
+    report "no activity" and recover nothing for a legitimate consent set.
+    """
     for name in ls_output.split():
-        if name.endswith(".synapse.bin"):
-            return name.removesuffix(".synapse.bin")
+        for suffix in SIDECAR_SUFFIXES:
+            if name.endswith(suffix):
+                return name[: -len(suffix)]
     return None
 
 
@@ -267,7 +281,7 @@ def pull(out: Path) -> list[Path]:
     listing = _adb("shell", f"run-as {APP_ID} ls -t {ACTIVITIES}").decode()
     activity = newest_activity(listing)
     if activity is None:
-        raise SystemExit("no activity with a .synapse.bin sidecar on the phone")
+        raise SystemExit("no activity with a .synapse.bin or .synapse-raw.bin sidecar on the phone")
     out.mkdir(parents=True, exist_ok=True)
     written = []
     for suffix in (".synapse.bin", ".synapse-raw.bin"):

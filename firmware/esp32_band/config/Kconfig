@@ -288,8 +288,11 @@ config SYNAPSE_IMU_I2C_PORT
 config SYNAPSE_IMU_I2C_ADDR
     hex "IMU I2C Address"
     default 0x68
+    range 0x68 0x69
     help
-        I2C address for ICM-20948.
+        I2C address for ICM-20948. AD0 low answers at 0x68, AD0 high at 0x69.
+        This is a wiring property: select it with the band-bench-ad0 build
+        profile, never by editing a unit's Kconfig on the bench.
 
 config SYNAPSE_IMU_GPIO_INT
     int "IMU Interrupt GPIO (-1 if not wired)"

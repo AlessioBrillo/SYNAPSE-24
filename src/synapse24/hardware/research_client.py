@@ -292,6 +292,13 @@ class ResearchStreamDecoder:
             raise
 
         if header.sample_count and header.stream in STREAM_CHANNELS:
+            # Validate before advancing the sequence: a malformed frame is
+            # rejected and its samples are NOT accounted for as received. The
+            # gap recorded on the next good frame is the honest loss evidence.
+            channels = STREAM_CHANNELS[header.stream]
+            if samples.size % channels:
+                self.frames_rejected += 1
+                return header
             if not self._check_sequence(header):
                 return header  # a repeat or a late frame: counted apart, adds no samples
             self._buffer(header, samples)
@@ -384,11 +391,9 @@ class ResearchStreamDecoder:
         return fell_us > (back + 2) * frame_us
 
     def _buffer(self, header: RawHeader, samples: np.ndarray) -> None:
+        # Channel alignment is checked in ingest() before the sequence moves.
+        # Re-checking here would count the same frame as both seen and rejected.
         channels = STREAM_CHANNELS.get(header.stream, 1)
-        if samples.size % channels:
-            self.frames_rejected += 1
-            return
-
         device_clock = self.clocks.setdefault(header.stream, DeviceClock())
         first_us = device_clock.extend(header.timestamp_us, header.flags)
         self.last_first_us = first_us
