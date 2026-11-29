@@ -360,11 +360,16 @@ esp_err_t synapse_config_load(void) {
     // The Kconfig defaults reach the drivers without any check when NVS holds nothing: a value
     // menuconfig let through that the hardware cannot take must be visible at boot, not found as a
     // sensor that quietly does not start.
-    if (validate_config(&g_config) != ESP_OK) {
-        // Only reported here: the values are still handed on. The PPG and IMU drivers refuse codes and
-        // ranges the part cannot take, and the I2C driver refuses a pin that is not a pin; for the
-        // rest the error is this line, not a silent failure later.
-        ESP_LOGE(TAG, "The active configuration is invalid (reason above): fix it in menuconfig");
+    esp_err_t validation = validate_config(&g_config);
+    if (validation != ESP_OK) {
+        // Fail closed. A band that boots with an invalid rate, pin, address or
+        // gain is worse than a band that does not boot: sensors silently do not
+        // start while every gate reads nominal values from the manifest. Keep
+        // the config unloaded so every consumer gets INVALID_STATE and the
+        // caller can refuse to advertise or write a calibration record.
+        ESP_LOGE(TAG, "The active configuration is invalid (reason above): refusing to load it");
+        memset(&g_config, 0, sizeof(g_config));
+        return validation;
     }
 
     g_config_loaded = true;

@@ -39,7 +39,7 @@ from synapse24.contracts_generated import UUIDS as CONTRACT_UUIDS
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from scripts.calibration_record import canonical_record  # noqa: E402
+from scripts.calibration_record import canonical_record, verify_transport  # noqa: E402
 from synapse24.acquisition.clock_sync import MultiPodClockSync, SyncConfig, TierSyncBudget
 from synapse24.acquisition.coordinator import SensorPodCoordinator
 from synapse24.acquisition.immobility import ImmobilityDetector
@@ -83,6 +83,52 @@ DIS_SERIAL_UUID = "00002a25-0000-1000-8000-00805f9b34fb"
 # firmware, so the host can prove the flashed configuration on the bench.
 DEVICE_CONFIG_UUID = CONTRACT_UUIDS["CONSUMER_DEVICE_CONFIG"]
 ROOT = Path(__file__).resolve().parents[1]
+
+# AD0 is a wiring property, not a per-unit calibration value: the flashed build
+# variant decides which ICM-20948 address the band talks to. The bringup config
+# selects that variant, so it is the host's source of truth for the expected
+# address (MVP-2.12). An unmapped variant is a configuration error, never a
+# free pass: the gate must fail rather than compare against a guessed address.
+VARIANT_IMU_ADDR: dict[str, int] = {
+    "band-core": 0x68,
+    "band-bench": 0x68,
+    "band-full": 0x68,
+    "band-product": 0x68,
+    "band-bench-ad0": 0x69,
+}
+
+
+def expected_build_variant(bring: dict[str, object]) -> str:
+    """The build variant the bringup config says this unit runs.
+
+    An absent variant is a configuration error, not an implicit `band-bench`:
+    the bringup config is the source of truth for which image is on the band.
+    """
+    firmware = bring.get("firmware")
+    if not isinstance(firmware, dict):
+        raise ValueError("bringup.firmware must be a mapping with build_variant")  # noqa: TRY004
+    variant = str(firmware.get("build_variant") or "").strip()
+    if not variant:
+        raise ValueError("bringup.firmware.build_variant is required for a live run")
+    return variant
+
+
+def expected_imu_address(bring: dict[str, object], imu_cfg: dict[str, object]) -> int:
+    """Resolve the expected IMU address from the configured build variant."""
+    variant = expected_build_variant(bring)
+    if variant not in VARIANT_IMU_ADDR:
+        raise ValueError(
+            f"unsupported build variant {variant!r}; expected one of {sorted(VARIANT_IMU_ADDR)}"
+        )
+    address = VARIANT_IMU_ADDR[variant]
+    allowed = {int(addr) for addr in (imu_cfg.get("allowed_i2c_addrs") or [])}
+    if allowed and address not in allowed:
+        raise ValueError(
+            f"build variant {variant!r} implies 0x{address:02x}, "
+            f"not declared in hardware.yaml allowed_i2c_addrs={sorted(allowed)}"
+        )
+    return address
+
 
 # Sync-exchange failures that are EXPECTED noise (malformed reply, radio
 # hiccup). Everything else inside an exchange must surface: a blanket except
@@ -418,6 +464,12 @@ class Phase1Validator:
         self.client: Any = None
         self.device: BLEDevice | None = None
         self.device_serial: str | None = None
+        # The consent manifest names the band the human data belongs to. It is
+        # checked against the DIS serial before any LSL outlet or XDF exists.
+        self.session_device_serial: str | None = None
+        # Hash-bound copy of the manufacturing record, for a band calibrated on
+        # another PC. Unset means the local gitignored data/calibration record.
+        self.calibration_transport: Path | None = None
         self.running = False
         self.start_time = 0.0
         self.sample_counts = {"ecg": 0, "ppg": 0, "imu": 0, "eeg": 0}
@@ -1302,6 +1354,7 @@ class Phase1Validator:
         imu_cfg = meta["imu_config"]
         i2c = meta["i2c"]
         result: dict[str, Any] = {
+            "build_variant": expected_build_variant(bring),
             "ecg_hz": rates["SYNAPSE_ECG_T0"],
             "ppg_hz": rates["SYNAPSE_PPG_T0"],
             "imu_hz": rates["SYNAPSE_ACC_T0"],
@@ -1315,7 +1368,9 @@ class Phase1Validator:
             "ppg_sr": int(ppg_cfg_meta["sample_rate_reg"]),
             "ppg_pw": int(ppg_cfg_meta["pulse_width_reg"]),
             "ppg_adc": int(ppg_cfg_meta["adc_range_reg"]),
-            "imu_addr": int(imu_cfg["i2c_addr"]),
+            # Wiring, not calibration: an AD0-high band flashed with
+            # band-bench-ad0 must report 0x69 or T04 fails (MVP-2.12).
+            "imu_addr": expected_imu_address(bring, imu_cfg),
             "accel_g": int(imu_cfg["accel_range_g"]),
             "gyro_dps": int(imu_cfg["gyro_range_dps"]),
             "accel_hz": int(imu_cfg["accel_sensor_odr_hz"]),
@@ -1346,11 +1401,22 @@ class Phase1Validator:
         # The local manufacturing record must describe THIS device; the readback
         # gate below compares the serial and the state too.
         cal_source = self._calibration_source()
+        record: dict[str, Any] | None = None
         if cal_source:
-            try:
-                record = canonical_record(
-                    json.loads((ROOT / cal_source).read_text(encoding="utf-8"))
-                )
+            if self.calibration_transport is not None:
+                # A portable bundle is authoritative evidence for this unit.
+                # A corrupt, truncated or foreign bundle must abort the run:
+                # falling back to nominal values could match an uncalibrated
+                # band and turn T04 green over false evidence.
+                raw = json.loads((ROOT / cal_source).read_text(encoding="utf-8"))
+                record = verify_transport(raw, self.device_serial or None)
+            else:
+                try:
+                    raw = json.loads((ROOT / cal_source).read_text(encoding="utf-8"))
+                    record = canonical_record(raw)
+                except Exception:  # noqa: BLE001 - a bad local record is reported by the gate
+                    self.logger.warning("Calibration record unreadable", exc_info=True)
+            if record is not None:
                 for key in (
                     "ecg_gain_x100",
                     "ppg_led_red",
@@ -1380,8 +1446,6 @@ class Phase1Validator:
                             if key in ("cal_instrument", "cal_fw_version")
                             else int(record[key])
                         )
-            except Exception:  # noqa: BLE001 - a bad record is reported by the gate below
-                self.logger.warning("Calibration record unreadable", exc_info=True)
         return result
 
     def _flashed_config_gate(self) -> ValidationGateResult:
@@ -2156,6 +2220,12 @@ class Phase1Validator:
 
     def _calibration_source(self) -> str | None:
         """The per-unit calibration file used for this session, if any."""
+        if self.calibration_transport is not None:
+            if not self.calibration_transport.is_file():
+                raise FileNotFoundError(
+                    f"calibration transport not found: {self.calibration_transport}"
+                )
+            return str(self.calibration_transport)
         serial = (
             self.device_serial or str(self.config["bringup"]["ble"].get("serial") or "").strip()
         )
@@ -2517,13 +2587,24 @@ class Phase1Validator:
         try:
             raw = await self.client.read_gatt_char(DIS_SERIAL_UUID)
             serial = bytes(raw).decode("ascii", errors="replace").strip("\x00 ")
-        except Exception as exc:  # noqa: BLE001 - a missing DIS must not kill the session
+        except Exception as exc:  # noqa: BLE001 - on a live run a missing identity is fatal
+            if self.live_hardware:
+                raise RuntimeError(
+                    f"DIS serial number unavailable on a live run: {exc}; "
+                    "refusing to attribute data to the manifest band"
+                ) from exc
             self.logger.warning(f"DIS serial number unavailable: {exc}")
         if not serial:
             return
-        expected = str(self.config["bringup"]["ble"].get("serial") or "").strip()
-        if expected and serial != expected:
-            raise RuntimeError(f"connected to serial {serial}, expected {expected}")
+        for label, expected in (
+            ("bringup.ble.serial", str(self.config["bringup"]["ble"].get("serial") or "").strip()),
+            ("session manifest device_serial", str(self.session_device_serial or "").strip()),
+        ):
+            if expected and serial != expected:
+                raise RuntimeError(
+                    f"connected to serial {serial}, but {label} names {expected}; "
+                    "refusing to bind consent to another band"
+                )
         self.device_serial = serial
         self.logger.info(f"Device serial: {serial}")
 
@@ -2700,7 +2781,9 @@ HAND_MEASURED_ROWS = ("idle_current_ma", "tier0_avg_current_ma")
 # count and a reference R-peak file). They live in an untracked per-session
 # overlay so the tester never edits a tracked config file. The allowlist is a
 # security boundary: a wider merge would let a failing run raise its own
-# sample rates or drop its own required gates.
+# sample rates or drop its own required gates. `verified_by` is accepted for
+# historical overlays but is informational only: the gate signature must come
+# from --verified-by so the measurement and its verifier are not one file.
 SESSION_OVERRIDE_KEYS = ("manual_hr_bpm", "ground_truth_ecg_path", "verified_by")
 
 
@@ -2719,8 +2802,10 @@ def load_session_overrides(path: Path) -> dict[str, Any]:
     if extra:
         raise ValueError(f"session overrides may only set {SESSION_OVERRIDE_KEYS}, got {extra}")
     result = dict(validation)
-    if "manual_hr_bpm" in result and not str(result.get("verified_by") or "").strip():
-        raise ValueError("manual_hr_bpm in a session overlay requires verified_by")
+    # A `verified_by` inside the overlay is informational only. The independent
+    # signature comes from --verified-by (checked in main_async), so the same
+    # file cannot supply both a measurement and its verifier. Older overlays
+    # that still carry the field remain readable.
     reference = result.get("ground_truth_ecg_path")
     if reference is not None:
         ref_path = Path(str(reference))
@@ -2865,6 +2950,29 @@ async def main_async(args: argparse.Namespace) -> int:  # noqa: PLR0911, PLR0915
     except (ValueError, OSError, yaml.YAMLError) as exc:
         return reject(f"configuration refused: {exc}")
     validator.session_kind = str(session.get("kind", "human")) if session else "human"
+    validator.session_device_serial = (
+        str(session.get("device_serial") or "").strip() or None if session else None
+    )
+    if getattr(args, "calibration_record", None):
+        validator.calibration_transport = Path(args.calibration_record).resolve()
+    if validator.session_device_serial:
+        # The manifest is authoritative for which band the consent belongs to:
+        # bind discovery to it when the bringup config did not already name a
+        # serial. _read_device_serial then fails closed on any mismatch.
+        ble_cfg = validator.config["bringup"]["ble"]
+        if not str(ble_cfg.get("serial") or "").strip():
+            ble_cfg["serial"] = validator.session_device_serial
+    validation_cfg = validator.config["bringup"]["validation"]
+    needs_human_reference = bool(
+        validation_cfg.get("manual_hr_bpm") is not None
+        or validation_cfg.get("ground_truth_ecg_path") is not None
+    )
+    signer = str(getattr(args, "verified_by", None) or "").strip()
+    if needs_human_reference and not signer:
+        return reject(
+            "a human-reference gate needs --verified-by on the command line; "
+            "a value inside the session overlay cannot sign its own measurement"
+        )
 
     try:
         report = await validator.run(
@@ -2888,11 +2996,9 @@ async def main_async(args: argparse.Namespace) -> int:  # noqa: PLR0911, PLR0915
         # SOP evidence: the ten measurements PROCUREMENT.md gates G1 on.
         gate_report = validator._build_gate_report(report)
         gate_report["session"] = session
-        gate_report["verified_by"] = (
-            getattr(args, "verified_by", None)
-            or validator.config["bringup"]["validation"].get("verified_by")
-            or None
-        )
+        # Only the CLI signer can certify hand-filled rows. The overlay may
+        # carry the measurement, never the independent second signature.
+        gate_report["verified_by"] = signer or None
         if getattr(args, "bench_values", None):
             try:
                 merge_bench_values(gate_report, args.bench_values)
@@ -2902,10 +3008,12 @@ async def main_async(args: argparse.Namespace) -> int:  # noqa: PLR0911, PLR0915
         # signature it stays visible but cannot turn the run green (G1 matrix
         # rule 3). This applies to bench runs too: an operator still measured
         # the known load or the manual pulse count.
+        manual_sources = ("bench", "manual pulse count", "NeuroKit2 reference")
         hand_filled = [
             name
             for name, row in gate_report["measurements"].items()
-            if row.get("source") == "bench" and row.get("value") is not None
+            if row.get("value") is not None
+            and any(str(row.get("source", "")).startswith(prefix) for prefix in manual_sources)
         ]
         gate_report["unverified_manual_rows"] = [] if gate_report["verified_by"] else hand_filled
         if hand_filled and not gate_report["verified_by"]:
@@ -3038,7 +3146,19 @@ def main() -> int:
     )
     parser.add_argument(
         "--verified-by",
-        help="Maintainer who verified the hand-filled rows of this run",
+        help=(
+            "Maintainer who independently verified the hand-filled rows "
+            "(required when a human reference is supplied; an overlay cannot sign itself)"
+        ),
+    )
+    parser.add_argument(
+        "--calibration-record",
+        type=Path,
+        default=None,
+        help=(
+            "hash-bound calibration bundle exported with factory_calibrate.py --export "
+            "(use this when the band was calibrated on another PC)"
+        ),
     )
     parser.add_argument(
         "--session-overrides",

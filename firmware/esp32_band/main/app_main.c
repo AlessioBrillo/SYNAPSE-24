@@ -168,7 +168,10 @@ void app_main(void)
     // 3. Load hardware configuration
     ret = synapse_config_load();
     if (ret != ESP_OK) {
-        ESP_LOGW(TAG, "Config load failed, using defaults: %s", esp_err_to_name(ret));
+        // No advertising, no sensors, no factory writes: a band whose saved or
+        // compiled configuration is invalid must not look healthy on a bench.
+        ESP_LOGE(TAG, "Config load failed, refusing to boot: %s", esp_err_to_name(ret));
+        return;
     }
 
     // 3a. Device identity must exist before the factory shell or the sensor
@@ -183,7 +186,10 @@ void app_main(void)
                  mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
         id_err = synapse_identity_init(serial);
         if (id_err != ESP_OK) {
-            ESP_LOGE(TAG, "identity init failed: %s", esp_err_to_name(id_err));
+            // Never advertise the placeholder serial and never let the factory
+            // shell seal a calibration record with it.
+            ESP_LOGE(TAG, "identity init failed, refusing to boot: %s", esp_err_to_name(id_err));
+            return;
         }
         synapse_ble_gatt_set_device_info("Synapse", "Band v1", synapse_identity_serial(),
                                          CONFIG_SYNAPSE_FIRMWARE_VERSION,

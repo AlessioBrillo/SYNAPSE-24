@@ -71,43 +71,26 @@ def check_lint(root: Path) -> CheckResult:
 
 
 def check_typecheck(root: Path) -> CheckResult:
-    """Mypy --strict src/synapse24"""
+    """Run exactly the mypy commands of the CI gate (no local error-code disables)."""
     start = time.perf_counter()
-    rc, out, err = run_cmd(
-        [
-            "uv",
-            "run",
-            "python",
-            "-m",
-            "mypy",
-            "--strict",
-            "--disable-error-code=import-untyped",
-            "--disable-error-code=no-untyped-def",
-            "--disable-error-code=type-arg",
-            "--disable-error-code=no-any-return",
-            "--disable-error-code=import-not-found",
-            "--disable-error-code=attr-defined",
-            "--disable-error-code=union-attr",
-            "--disable-error-code=arg-type",
-            "--disable-error-code=assignment",
-            "--disable-error-code=var-annotated",
-            "--disable-error-code=valid-type",
-            "--disable-error-code=no-untyped-def",
-            "--disable-error-code=operator",
-            "--disable-error-code=name-defined",
-            "--disable-error-code=index",
-            "--disable-error-code=return-value",
-            "--no-site-packages",
-            "--config-file",
-            "pyproject.toml",
-            "src/synapse24",
-        ],
-        root,
+    base = ["uv", "run", "python", "-m", "mypy"]
+    config = ["--config-file", "pyproject.toml"]
+    commands = (
+        ("src", [*base, "--package", "synapse24", *config]),
+        ("sdk", [*base, "sdk/python/synapse_device", *config]),
+        ("worker/backend", [*base, "--explicit-package-bases", "worker", "backend", *config]),
     )
+    failures: list[str] = []
+    for label, command in commands:
+        rc, out, err = run_cmd(command, root)
+        if rc != 0:
+            failures.append(f"{label}:\n{out}\n{err}")
     duration = int((time.perf_counter() - start) * 1000)
-    if rc == 0:
+    if not failures:
         return CheckResult("Typecheck (mypy)", CheckStatus.PASS, "No type errors", duration)
-    return CheckResult("Typecheck (mypy)", CheckStatus.FAIL, f"Type errors:\n{out}", duration)
+    return CheckResult(
+        "Typecheck (mypy)", CheckStatus.FAIL, "Type errors:\n" + "\n".join(failures), duration
+    )
 
 
 def check_unit_tests(root: Path) -> CheckResult:
@@ -170,14 +153,9 @@ def check_integration_tests(root: Path) -> CheckResult:
         return CheckResult(
             "Integration Tests", CheckStatus.PASS, "All integration tests passed", duration
         )
-    if "No module named" in out or "FileNotFoundError" in out or "not found" in out:
-        return CheckResult(
-            "Integration Tests",
-            CheckStatus.SKIP,
-            "Datasets not cached locally",
-            duration,
-            blocking=False,
-        )
+    # Only an explicit "all deselected" result is a dataset SKIP. A traceback
+    # containing "not found" can be a real defect in a data-recovery test: it
+    # must FAIL, not quietly become a green run with a skipped check.
     return CheckResult("Integration Tests", CheckStatus.FAIL, f"Test failures:\n{out}", duration)
 
 
@@ -208,15 +186,12 @@ def check_baseline_validation(root: Path) -> CheckResult:
             duration,
         )
     combined = out + err
-    if any(
-        x in combined
-        for x in [
-            "FileNotFoundError",
-            "not found",
-            "No module named",
-            "HTTPError",
-            "404 Client Error",
-        ]
+    # Only the fail-closed integrity refusal means "datasets absent". Any
+    # other failure (including a missing module or an HTTP error) is a real
+    # failure and must be reported as such.
+    if (
+        "Dataset integrity failed for:" in combined
+        and "Refusing to score unverified input" in combined
     ):
         return CheckResult(
             "Baseline Validation",

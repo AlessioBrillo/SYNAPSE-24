@@ -23,7 +23,12 @@ UTC0 = 1_735_689_600.0  # 2025-01-01T00:00:00Z
 LSL_T0 = 12_345.0
 
 
-def _write_ecg_xdf(path: Path, lsl_t0: float, metadata: dict | None = None) -> None:
+def _write_ecg_xdf(
+    path: Path,
+    lsl_t0: float,
+    metadata: dict | None = None,
+    source_id: str = "synapse24_ecg_t0_SYN-000123",
+) -> None:
     fs = 100.0
     duration = 60.0
     n = int(fs * duration)
@@ -45,7 +50,7 @@ def _write_ecg_xdf(path: Path, lsl_t0: float, metadata: dict | None = None) -> N
                     sampling_rate=fs,
                     channel_names=["ECG"],
                     channel_units=["mV"],
-                    source_id="synapse24_ecg_t0_SYN-000123",
+                    source_id=source_id,
                     metadata=metadata or {},
                 ),
             }
@@ -174,7 +179,10 @@ def test_cli_accepts_session_metadata_and_explicit_override(tmp_path: Path) -> N
     report = tmp_path / "gate.json"
     report.write_text(json.dumps({"utc0_s": UTC0, "lsl_t0_s": LSL_T0}))
 
-    assert main([str(xdf), str(out), "--session-metadata", str(report)]) == 0
+    assert (
+        main([str(xdf), str(out), "--device-id", "SYN-000123", "--session-metadata", str(report)])
+        == 0
+    )
     assert out.is_file()
 
     override_out = tmp_path / "override.fit"
@@ -183,6 +191,8 @@ def test_cli_accepts_session_metadata_and_explicit_override(tmp_path: Path) -> N
             [
                 str(xdf),
                 str(override_out),
+                "--device-id",
+                "SYN-000123",
                 "--session-metadata",
                 str(report),
                 "--utc0-s",

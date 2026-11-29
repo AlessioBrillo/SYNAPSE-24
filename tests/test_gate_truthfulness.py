@@ -52,6 +52,7 @@ def _validator() -> Phase1Validator:
 
 _FULL_READBACK = {
     "v": 1,
+    "build_variant": "band-bench",
     "ecg_hz": 500,
     "ppg_hz": 50,
     "imu_hz": 50,

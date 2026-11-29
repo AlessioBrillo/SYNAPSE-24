@@ -467,8 +467,8 @@ def test_the_factory_mode_is_off_everywhere_it_could_be_forced_on() -> None:
     assert '#include "synapse_factory.h"' in main
 
 
-def test_a_sensor_that_does_not_come_up_scans_the_bus_by_itself() -> None:
-    """No factory mode needed to learn 'nothing answers' from 'something answers at another address'."""
+def test_the_bus_scan_always_reports_who_answers() -> None:
+    """T03 needs the I2C evidence even when every sensor came up healthy."""
     code = _text(BAND / "sensors" / "synapse_sensors.c")
     helper = code[code.index("static void log_bus_scan(") :]
     helper = helper[: helper.index("\n}\n")]
@@ -477,9 +477,9 @@ def test_a_sensor_that_does_not_come_up_scans_the_bus_by_itself() -> None:
     )
     assert "synapse_diag_i2c_scan(" in helper
     assert "synapse_i2c_release(" in helper, "and the reference taken for the scan is given back"
-    call = code[code.index("log_bus_scan(&hw_cfg)") - 200 : code.index("log_bus_scan(&hw_cfg)")]
-    assert "SENSOR_TYPE_PPG" in call
-    assert "SENSOR_TYPE_IMU" in call
+    assert code.count("log_bus_scan(&hw_cfg)") == 1
+    call = code[code.index("log_bus_scan(&hw_cfg)") - 300 : code.index("log_bus_scan(&hw_cfg)")]
+    assert "report who answers on the bus" in call
 
 
 def test_the_new_sources_are_in_the_build() -> None:

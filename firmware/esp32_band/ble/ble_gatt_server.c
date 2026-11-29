@@ -309,7 +309,8 @@ static void build_config_readback(uint8_t *buf, size_t cap) {
      * here, with short keys so a long BLE read stays compact. A stale
      * sdkconfig can no longer change an unchecked sensor setting. */
     snprintf((char *)buf, cap,
-             "{\"v\":1,\"fw\":\"%s\",\"ecg_hz\":%u,\"ppg_hz\":%u,\"imu_hz\":%u,"
+             "{\"v\":1,\"fw\":\"%s\",\"build_variant\":\"%s\","
+             "\"ecg_hz\":%u,\"ppg_hz\":%u,\"imu_hz\":%u,"
              "\"ecg_gain_x100\":%lu,\"ppg_led_red\":%u,\"ppg_led_ir\":%u,"
              "\"battery_mah\":%u,\"feature_rate_hz\":%u,\"pending_reboot\":%u,"
              "\"accel_bias_mg\":[%d,%d,%d],\"gyro_bias_mdps\":[%d,%d,%d],"
@@ -324,7 +325,7 @@ static void build_config_readback(uint8_t *buf, size_t cap) {
              "\"cal_date\":\"%s\",\"cal_operator\":\"%s\","
              "\"cal_instrument\":\"%s\",\"cal_fw_version\":\"%s\","
              "\"cal_uncertainty_pct_x100\":%u,\"cal_noise_std_uv_x10\":%d}",
-             synapse_config_get_fw_version(),
+             synapse_config_get_fw_version(), CONFIG_SYNAPSE_BUILD_VARIANT,
              (unsigned)SYNAPSE_CONTRACT_RATE_ECG_HZ,
              (unsigned)synapse_ppg_rate_hz(cfg.ppg_sample_rate),
              (unsigned)cfg.imu_accel_odr_hz,

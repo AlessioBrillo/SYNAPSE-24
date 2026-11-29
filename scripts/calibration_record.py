@@ -9,6 +9,8 @@ so a factory write, a BLE write and the validator cannot disagree about what
 
 from __future__ import annotations
 
+import hashlib
+import json
 from typing import Any
 
 PROFILE_KEYS = (
@@ -43,3 +45,40 @@ def canonical_record(raw: dict[str, Any]) -> dict[str, Any]:
         if target not in out or out[target] in (None, "", 0, [], ()):
             out[target] = value
     return out
+
+
+def canonical_bytes(record: dict[str, Any]) -> bytes:
+    """One byte representation for hashing a record across machines."""
+    return json.dumps(record, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
+def record_digest(record: dict[str, Any]) -> str:
+    return hashlib.sha256(canonical_bytes(record)).hexdigest()
+
+
+def transport_bundle(serial: str, record: dict[str, Any]) -> dict[str, Any]:
+    """A portable, hash-bound copy of a manufacturing record for a device hand-over."""
+    canonical = canonical_record(record)
+    return {"serial": serial, "sha256": record_digest(canonical), "record": canonical}
+
+
+def verify_transport(bundle: Any, expected_serial: str | None = None) -> dict[str, Any]:
+    """Fail closed on a corrupt record or one that describes another band."""
+    if not isinstance(bundle, dict):
+        raise ValueError("calibration transport must be a JSON object")  # noqa: TRY004
+    record = bundle.get("record")
+    if not isinstance(record, dict):
+        raise ValueError("calibration transport has no 'record' object")  # noqa: TRY004
+    serial = str(bundle.get("serial") or "")
+    record_serial = str(record.get("serial") or "")
+    if not serial or serial != record_serial:
+        raise ValueError(
+            f"calibration transport serial {serial!r} does not match record serial {record_serial!r}"
+        )
+    if expected_serial and serial != expected_serial:
+        raise ValueError(f"calibration transport is for {serial}, expected {expected_serial}")
+    digest = str(bundle.get("sha256") or "")
+    actual = record_digest(canonical_record(record))
+    if len(digest) != 64 or digest != actual:
+        raise ValueError(f"calibration transport hash mismatch: got {digest!r}, expected {actual}")
+    return canonical_record(record)

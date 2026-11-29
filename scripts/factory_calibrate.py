@@ -26,7 +26,10 @@ from typing import Protocol
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from scripts.calibration_record import canonical_record  # noqa: E402
+from scripts.calibration_record import (  # noqa: E402
+    canonical_record,
+    transport_bundle,
+)
 
 CAL_DIR = ROOT / "data" / "calibration"
 SERIAL_RE = re.compile(r"^SYN-[0-9A-F]{12}$")
@@ -392,7 +395,7 @@ def write_record(record: dict[str, object]) -> Path:
     return path
 
 
-def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915 - CLI argument surface
+def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911, PLR0915 - CLI surface
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", default="COM3", help="USB serial port of the band")
     parser.add_argument("--baud", type=int, default=115200)
@@ -412,11 +415,38 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915 - CLI argument 
     parser.add_argument("--date", help="YYYY-MM-DD")
     parser.add_argument("--operator", help="who performed the calibration")
     parser.add_argument("--dump", action="store_true", help="only print the current record")
+    parser.add_argument("--serial", help="serial of the host record to export with --export")
+    parser.add_argument(
+        "--export",
+        type=Path,
+        help="write a hash-bound transport bundle for handing this unit to another PC",
+    )
     parser.add_argument("--erase", action="store_true", help="drop the NVS record")
     parser.add_argument(
         "--reboot", action="store_true", help="restart the band after saving so the profile applies"
     )
     args = parser.parse_args(argv)
+
+    if args.export:
+        serial = str(args.serial or "").strip()
+        if not SERIAL_RE.fullmatch(serial):
+            print("--export requires --serial SYN-<12 hex>", file=sys.stderr)
+            return 2
+        source = CAL_DIR / f"{serial}.json"
+        if not source.is_file():
+            print(f"no host calibration record for {serial}: {source}", file=sys.stderr)
+            return 2
+        record = canonical_record(json.loads(source.read_text(encoding="utf-8")))
+        if str(record.get("serial") or "") != serial:
+            print(f"record in {source} belongs to another serial", file=sys.stderr)
+            return 2
+        bundle = transport_bundle(serial, record)
+        args.export.parent.mkdir(parents=True, exist_ok=True)
+        args.export.write_text(
+            json.dumps(bundle, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+        print(f"calibration transport written to {args.export}")
+        return 0
 
     transport: Transport
     if args.dry_run:

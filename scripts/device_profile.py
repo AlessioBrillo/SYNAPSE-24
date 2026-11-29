@@ -83,10 +83,8 @@ def _require_bias(key: str, value: Any, limit: int) -> None:
             raise ValueError(f"{key} out of range -{limit}..{limit}: {item}")
 
 
-def load_profile(path: Path) -> dict[str, Any]:
-    payload = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(payload, dict):
-        raise ValueError("profile must be a JSON object")  # noqa: TRY004 - CLI error text
+def validate_profile(payload: dict[str, Any]) -> dict[str, Any]:
+    """Apply the firmware whitelist to an in-memory profile."""
     unknown = sorted(set(payload) - set(EXAMPLE) - {"feature_rate_hz"})
     if unknown:
         raise ValueError(f"unknown profile fields: {unknown}")
@@ -117,6 +115,13 @@ def load_profile(path: Path) -> dict[str, Any]:
     if "feature_rate_hz" in payload:
         _require_int("feature_rate_hz", payload["feature_rate_hz"], 1, 5)
     return payload
+
+
+def load_profile(path: Path) -> dict[str, Any]:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError("profile must be a JSON object")  # noqa: TRY004 - CLI error text
+    return validate_profile(payload)
 
 
 def diff_fields(readback: dict[str, Any], expected: dict[str, Any]) -> list[str]:
