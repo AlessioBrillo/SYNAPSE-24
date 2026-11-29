@@ -164,6 +164,12 @@ def test_parse_dump_refuses_an_empty_serial() -> None:
         fc.parse_dump('{"serial":"","ecg_gain_x100":110000}')
 
 
+def test_parse_dump_refuses_a_zeroed_efuse_serial() -> None:
+    """A failed MAC read formats as a well-shaped but unusable identity."""
+    with pytest.raises(ValueError, match="invalid serial"):
+        fc.parse_dump('{"serial":"SYN-000000000000","ecg_gain_x100":110000}')
+
+
 def test_fake_transport_round_trip() -> None:
     transport = fc.FakeTransport()
     for command in fc.build_commands(_args(gain=110000)):
@@ -171,7 +177,7 @@ def test_fake_transport_round_trip() -> None:
         assert not reply.startswith("ERR"), reply
     record = fc.parse_dump(reply)
     assert record["ecg_gain_x100"] == 110000
-    assert record["serial"] == "SYN-000000000000"  # the device owns its serial
+    assert record["serial"] == "SYN-A1B2C3D4E5F6"  # the device owns its serial
 
 
 def test_fake_transport_mirrors_the_real_firmware_text_parser() -> None:

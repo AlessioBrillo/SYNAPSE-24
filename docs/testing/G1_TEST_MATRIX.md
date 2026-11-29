@@ -9,7 +9,7 @@ The IDs match `docs/onboarding/TESTER_PLAYBOOK.md`.
 
 | ID | What it proves | Command | Pass criterion | Evidence |
 |---|---|---|---|---|
-| T01 | Kit and toolchain are usable | `bench_suite.py incoming --verified-by "<name>"` | Toolchain READY and contract green; five manual rows checked and `--verified-by` recorded (FAIL without it) | `evidence/T01_*.json` |
+| T01 | Kit and toolchain are usable | `bench_suite.py incoming --verified-by "<name>"` | Toolchain READY and contract green; four hand-measured rows carry **values** (N8R8 marking + photo, 3V3/GND ohms + meter id, cell voltages 3.6–4.2 V, INA219 0x40 via T03) in `incoming_observations.json` and are signed by `--verified-by` (FAIL without values or signature). The pin map is proved by T03, not hand-attested | `evidence/T01_*.json` |
 | T02 | The band has an identity and a factory record | `bench_suite.py factory --port COM3 --address <ble-addr>` | DIS/calibration serial `SYN-` + 12 hex, matching the boot log **and the DIS characteristic `2A25` read over BLE** | `evidence/T02_*.json` |
 | T03 | Sensors answer on the I²C bus | `bench_suite.py sensors --port COM3 --log boot.log` | **Fresh** boot/factory log with `answers` lines for 0x57 PPG, 0x68 **or 0x69** IMU (AD0 low/high), 0x40 INA219; the flashed variant must match the observed address (`band-bench` → 0x68, `band-bench-ad0` → 0x69) | `evidence/T03_*.json` |
 | T04 | The flashed config is the contract | `validate_phase1_entry.py --live-hardware …` + gate report | Every readback field matches the **contract + bringup overrides** (`config/hardware.yaml` and `config/hardware_bringup.yaml`); a missing field is FAIL | `data/live_validation/gate_report.json` |

@@ -42,6 +42,7 @@ step uv run python tools/check_baseline_claim.py
 step uv run python scripts/validate_phase1_entry.py --config config/hardware_bringup.yaml --dry-run --verbose
 step uv run python -m pytest tests/test_phase1_dry_run.py -v --no-cov
 step uv run python -m pytest tests/test_format_conformance.py -v --no-cov
+step uv run python -m pytest tests/test_ota_sign.py -v --no-cov
 step uv run python -m pytest --cov=src --cov=worker --cov=backend --cov-fail-under=80 --cov-report=term-missing tests
 step uv run python -m pytest tests/test_device_profile.py tests/test_bench_suite_truthfulness.py tests/test_g1_measure.py tests/test_factory_calibrate.py tests/test_device_config_write.py tests/test_bench_suite.py --cov=scripts --cov-fail-under=80 --cov-report=term-missing -v
 step uv run python -m pytest sdk/python/tests --cov=sdk/python --cov-fail-under=80 --cov-report=term-missing -v

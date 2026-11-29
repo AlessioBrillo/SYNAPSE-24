@@ -29,12 +29,29 @@ static bool serial_valid(const char *value) {
     if (len != 16u || strncmp(value, "SYN-", 4) != 0) { /* SYN- + 12 hex */
         return false;
     }
+    bool any_nonzero = false;
     for (size_t i = 4; i < len; i++) {
         if (!isxdigit((unsigned char)value[i])) {
             return false;
         }
+        if (value[i] != '0') {
+            any_nonzero = true;
+        }
     }
-    return true;
+    // A failed eFuse read formatted as a serial is NOT an identity.
+    return any_nonzero;
+}
+
+bool synapse_identity_mac_is_valid(const uint8_t mac[6]) {
+    if (mac == NULL) {
+        return false;
+    }
+    for (size_t i = 0; i < 6u; i++) {
+        if (mac[i] != 0u) {
+            return true;
+        }
+    }
+    return false;
 }
 
 esp_err_t synapse_identity_init(const char *fallback) {

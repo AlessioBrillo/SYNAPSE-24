@@ -330,7 +330,7 @@ class TestEEGQualityGateForTier1:
             sampling_rate_hz=500,
             duration_s=60.0,
             spectral_flatness=0.2,
-            alpha_band_ratio=2.5,
+            alpha_band_ratio=0.5,  # alpha fraction 0..1
         )
         assert metrics.overall_pass()
 

@@ -87,18 +87,35 @@ class TestWESADIngestion:
         assert np.array_equal(result, labels)
 
     def test_resample_labels_upsample(self):
-        """Test label upsampling - current implementation returns fewer samples."""
+        """Upsampling produces more labels, aligned by nearest neighbour."""
         labels = np.array([1, 2, 3])
         result = resample_labels(labels, 10, 100)
-        # Current implementation: ratio = 10, indices = [0, 10, 20] clipped to [0, 2] -> 3 elements
-        assert len(result) == 3
+        assert len(result) == 30  # 3 labels at 10 Hz -> 30 labels at 100 Hz
+        assert result[0] == labels[0]
+        assert result[-1] == labels[-1]
+        # Each original label occupies its own tenth of the upsampled stream.
+        assert np.array_equal(result[:5], np.full(5, 1))
+        assert np.array_equal(result[5:15], np.full(10, 2))
+        assert np.array_equal(result[15:], np.full(15, 3))
 
     def test_resample_labels_downsample(self):
-        """Test label downsampling - current implementation returns same count."""
+        """Downsampling returns at most the input count, with no extra sample."""
         labels = np.array([1, 1, 2, 2, 3, 3])
         result = resample_labels(labels, 100, 10)
-        # Current implementation: ratio = 0.1, arange creates 7 indices due to float precision
-        assert len(result) == 7
+        assert len(result) == 1  # 6 labels at 100 Hz = 0.6 s -> 1 label at 10 Hz
+        assert result[0] == labels[0]
+
+    def test_resample_labels_downsample_exact(self):
+        """An exact 10:1 downsample keeps one label per input decade."""
+        labels = np.array([1, 1, 2, 2, 3, 3, 4, 4, 5, 5])
+        result = resample_labels(labels, 100, 10)
+        assert len(result) == 1
+        assert result[0] == labels[0]
+
+        labels_100 = np.repeat(np.arange(10) + 1, 10)
+        result_100 = resample_labels(labels_100, 100, 10)
+        assert len(result_100) == 10
+        assert np.array_equal(result_100, np.arange(10) + 1)
 
     def test_compute_accel_magnitude(self):
         """Test accelerometer magnitude computation."""

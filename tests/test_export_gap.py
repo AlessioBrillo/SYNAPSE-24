@@ -94,3 +94,37 @@ def test_a_hole_between_two_beats_does_not_change_the_heart_rate_or_invent_varia
 def test_the_gap_free_baseline_is_regular(tmp_path) -> None:
     clean = _export(tmp_path, None)
     assert all((_field(r, "synapse_rmssd") or 0) <= 5 for r in clean)
+
+
+def test_export_summary_distinguishes_placeholders_from_measurements(tmp_path) -> None:
+    """The summary says which FIT developer fields are placeholders, not measurements.
+
+    The wire values are unchanged (the invalid sentinel is still written), but
+    a consumer of the report must not read stress=3 or an invalid SQI as data.
+    """
+    from synapse24.export import export_session_fit
+
+    xdf = tmp_path / "s.xdf"
+    out = tmp_path / "s.fit"
+    _write(xdf, None)
+    summary = export_session_fit(xdf, out, "SYN-000001", window_s=30.0)
+    report = summary.to_dict()
+
+    assert report["quality_placeholder"] is True
+    expected_placeholders = {
+        "synapse_stress",
+        "synapse_sqi",
+        "synapse_map",
+        "synapse_ecg_quality",
+        "synapse_sleep_stage",
+    }
+    assert expected_placeholders <= set(report["placeholder_fields"])
+    assert all(report["quality_values"][name] is None for name in expected_placeholders)
+    # Real measurements from the ECG stream are numbers, not None or 0.
+    assert report["quality_values"]["synapse_rmssd"] is not None
+
+    # The FIT wire format is preserved: placeholders are still the sentinel.
+    records = _records(out)
+    assert records
+    assert _field(records[0], "synapse_stress") == 3
+    assert _field(records[0], "synapse_sqi") is None

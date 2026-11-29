@@ -27,6 +27,9 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from scripts.calibration_record import serial_is_valid  # noqa: E402
+
 # G1_TEST_MATRIX.md T12: a soak is six hours, not whatever duration was asked
 # for by a shorter streaming gate. A 60 s report must not close the soak row.
 SOAK_MIN_S = 21_600
@@ -185,7 +188,20 @@ def _report_verdict(
     return verdict(passed, "the SOP gate report of THIS run is live and PASS", details)
 
 
-def incoming(runner: Runner, verified_by: str | None = None) -> dict[str, Any]:
+def incoming(
+    runner: Runner,
+    verified_by: str | None = None,
+    *,
+    observations: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """T01: toolchain, contract and *auditable* hand measurements.
+
+    ``--verified-by`` is the signature, not the measurement. The old five
+    boolean rows could be "verified" by a name alone; now each row records the
+    observed value (marking + photo, ohms + meter id, cell voltages, I²C 0x40
+    source) and fails when the value is absent or out of range. The pin map is
+    deliberately not hand-attested: T03 proves it from the boot log.
+    """
     checks: dict[str, Any] = {}
     for test_id, command in (
         ("T01-toolchain", [sys.executable, "tools/check_toolchain.py"]),
@@ -194,32 +210,93 @@ def incoming(runner: Runner, verified_by: str | None = None) -> dict[str, Any]:
         checks[test_id] = _execute(
             test_id, command, runner, claim="toolchain and contract are green"
         )
-    # The five kit rows are hand-checked: an exit code cannot verify a chip
-    # marking or a multimeter measurement. Without a named verifier they are
-    # reported as unverified and T01 fails, whatever the subprocesses said.
-    verified = bool(verified_by)
-    manual_rows = [
-        {"item": item, "status": "verified" if verified else "unverified"}
-        for item in (
-            "ESP32-S3 is N8R8",
-            "no 3V3/GND short",
-            "SDA=8 SCL=9 ECG=1 PPG_INT=5 IMU_INT=6",
-            "battery 500 mAh and 1000+ mAh present",
-            "INA219 answers at 0x40",
+
+    if observations is None:
+        import os  # noqa: PLC0415 - only needed to locate the operator's file
+
+        path = Path(
+            os.environ.get(
+                "SYNAPSE_INCOMING_OBSERVATIONS",
+                str(ROOT / "data" / "live_validation" / "incoming_observations.json"),
+            )
         )
+        try:
+            observations = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+        except (json.JSONDecodeError, OSError):
+            observations = {}
+        source = str(path)
+    else:
+        source = "caller"
+    if not isinstance(observations, dict):
+        observations = {}
+
+    signed = bool(verified_by)
+    marking = str(observations.get("n8r8_marking") or "").strip()
+    photo = str(observations.get("n8r8_photo") or "").strip()
+    ohms = observations.get("v3v3_gnd_ohms")
+    meter = str(observations.get("meter_id") or "").strip()
+    voltages = observations.get("battery_voltages_v")
+    ina_source = str(observations.get("ina219_0x40_source") or "").strip()
+
+    def is_number(value: object) -> bool:
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+    ohms_ok = is_number(ohms) and float(ohms) > 100.0  # a short is a failure
+    volts_ok = (
+        isinstance(voltages, (list, tuple))
+        and len(voltages) >= 2
+        and all(is_number(v) and 3.6 <= float(v) <= 4.2 for v in voltages)
+    )
+    marking_ok = "N8R8" in marking.upper() and bool(photo)
+    ina_ok = bool(ina_source)  # e.g. "T03: 0x40 answers", or a signed manual check
+
+    def status(observed: bool) -> str:
+        return "attested" if observed and signed else ("unsigned" if observed else "missing")
+
+    manual_rows = [
+        {
+            "item": "ESP32-S3 N8R8 marking",
+            "observed_marking": marking or None,
+            "photo": photo or None,
+            "status": status(marking_ok),
+        },
+        {
+            "item": "3V3/GND not shorted",
+            "measured_ohms": ohms if ohms_ok else None,
+            "meter_id": meter or None,
+            "status": status(ohms_ok and bool(meter)),
+        },
+        {
+            "item": "LiPo cells 3.6-4.2 V",
+            "measured_v": list(voltages) if volts_ok else None,
+            "status": status(volts_ok),
+        },
+        {
+            "item": "INA219 0x40 on I2C (T03 path)",
+            "source": ina_source or None,
+            "status": status(ina_ok),
+        },
     ]
-    claim = "kit and toolchain are usable, including the hand-checked rows"
+    claim = "kit and toolchain are usable, including the audited hand measurements"
     details = {
-        "verified_by": verified_by if verified else None,
-        "unverified_rows": [row["item"] for row in manual_rows if row["status"] == "unverified"],
+        "verified_by": verified_by if signed else None,
+        "observations_source": source,
+        "pin_map": "proved by T03 (bench_suite.py sensors), not a hand-attested row",
+        "not_attested": [row["item"] for row in manual_rows if row["status"] != "attested"],
     }
     evidence = {
         "test_id": "T01",
         "timestamp": datetime.now(UTC).isoformat(),
         "manual_rows": manual_rows,
-        "verified_by": verified_by if verified else None,
+        "verified_by": verified_by if signed else None,
         "checks": checks,
-        **verdict(all(item["passed"] for item in checks.values()) and verified, claim, details),
+        **verdict(
+            all(item["passed"] for item in checks.values())
+            and signed
+            and all(row["status"] == "attested" for row in manual_rows),
+            claim,
+            details,
+        ),
     }
     write_evidence("T01", evidence)
     return evidence
@@ -260,7 +337,9 @@ def factory(
         dis_serial = ""
         evidence["observations"]["dis_error"] = str(exc)
     evidence["observations"].update({"serial": serial, "dis_serial": dis_serial})
-    valid = re.fullmatch(r"SYN-[0-9A-F]{12}", serial) is not None
+    # A zeroed eFuse MAC formats as SYN-000000000000 and is structurally valid.
+    # T02 must prove an identity, not just a shape.
+    valid = serial_is_valid(serial) and serial_is_valid(dis_serial)
     evidence.update(
         verdict(
             evidence["passed"] and valid and dis_serial == serial,

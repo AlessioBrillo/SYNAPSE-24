@@ -172,6 +172,20 @@ class TestEEGQuality:
         ratio = alpha_band_power_ratio(eeg, fs)
         assert ratio < 0.3
 
+    def test_alpha_ratio_is_a_fraction_and_the_tier1_threshold_is_coherent(self):
+        """The metric is alpha/total (<=1) and T1 compares it as a fraction."""
+        fs = 256
+        t = np.arange(0, 20, 1 / fs)
+        eeg = 20 * np.sin(2 * np.pi * 10 * t) + 5 * np.random.randn(len(t))
+        ratio = alpha_band_power_ratio(eeg, fs)
+        assert 0.0 <= ratio <= 1.0
+
+        thresholds = QualityThresholds.for_tier(Tier.T1)
+        assert thresholds.alpha_ratio_min == QualityThresholds().alpha_ratio_min == 0.3
+        assert 0.0 <= thresholds.alpha_ratio_min <= 1.0
+        metrics = SignalQualityMetrics(alpha_band_ratio=ratio, tier=Tier.T1, thresholds=thresholds)
+        assert metrics.evaluate()["alpha_ratio"] == (ratio >= 0.3)
+
 
 class TestYASASleepStaging:
     """Tests for YASA sleep staging validation (using synthetic data)."""
@@ -353,7 +367,7 @@ class TestSignalQualityMetrics:
             motion_artifact_prob=0.1,
             # EEG
             spectral_flatness=0.2,
-            alpha_band_ratio=2.0,
+            alpha_band_ratio=0.5,  # alpha fraction 0..1
             # fNIRS
             fnirs_cv_dc=0.03,
             fnirs_snr_db=15.0,

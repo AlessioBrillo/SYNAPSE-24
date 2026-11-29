@@ -10,6 +10,7 @@ flash mode/size/frequency belong to sdkconfig and are deliberately absent.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import logging
 import os
@@ -71,6 +72,9 @@ class FirmwareBuilder:
             "sdkconfig.defaults",
         ],
         "band-full": [],
+        # CI builds band-full with this overlay too (CONFIG_SYNAPSE_RR_ENABLE=y):
+        # the experiment must be flashable, not just compile in the pipeline.
+        "band-full+RR": ["sdkconfig.defaults", "sdkconfig.rr"],
         "band-product": ["sdkconfig.defaults.product", "sdkconfig.defaults"],
     }
 
@@ -242,8 +246,6 @@ class FirmwareBuilder:
         to be the single source of truth: a build could advertise 500/50/50 Hz
         with SDA 8 while the manifest said something else. Read the manifest.
         """
-        import hashlib
-
         with open(self.bin_path, "rb") as f:
             sha256 = hashlib.sha256(f.read()).hexdigest()
 
@@ -306,6 +308,36 @@ class FirmwareBuilder:
 
         logger.info(f"Metadata written to {self.metadata_path}")
 
+    def _flash_metadata_error(self) -> str | None:  # noqa: PLR0911 - each guard has its own reason
+        """Why the on-disk metadata does not prove this binary/variant, or None.
+
+        ``--flash-only`` skips the build, so without this check a stale image
+        (e.g. band-full left in the build dir after selecting band-bench-ad0)
+        would be silently flashed and the gate would compare the wrong truth.
+        """
+        if not self.metadata_path.is_file():
+            return "firmware_metadata.json is missing; build the selected variant first"
+        try:
+            data = json.loads(self.metadata_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            return f"firmware_metadata.json is unreadable: {exc}"
+        if not isinstance(data, dict):
+            return "firmware_metadata.json is not a JSON object"
+        variant = str(data.get("variant") or "")
+        if variant != self.build_variant:
+            return (
+                f"firmware metadata is for {variant!r}, not {self.build_variant!r}; "
+                "refusing to flash the wrong image"
+            )
+        digest = str(data.get("sha256") or "").strip().lower()
+        if re.fullmatch(r"[0-9a-f]{64}", digest) is None:
+            return f"firmware metadata has no valid sha256 (got {digest!r})"
+        with open(self.bin_path, "rb") as handle:
+            actual = hashlib.sha256(handle.read()).hexdigest()
+        if digest != actual:
+            return f"firmware binary SHA256 {actual} does not match metadata {digest}"
+        return None
+
     def flash(
         self,
         port: str,
@@ -313,9 +345,13 @@ class FirmwareBuilder:
         verify: bool = True,
         erase_flash: bool = False,
     ) -> bool:
-        """Flash firmware to device."""
+        """Flash firmware to device, refusing an image the metadata cannot prove."""
         if not self.bin_path.exists():
             logger.error(f"Binary not found: {self.bin_path}. Run build first.")
+            return False
+        error = self._flash_metadata_error()
+        if error is not None:
+            logger.error("Refusing to flash: %s", error)
             return False
 
         cmd = [*_idf_cmd(), "-p", port, "-b", str(baud), "flash"]

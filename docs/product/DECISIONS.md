@@ -2,7 +2,8 @@
 
 This file records **decisions and open risks**, not shipped features. It is the
 input to the first product design freeze; none of the items below is
-implemented by MVP-2.10. The authoritative engineering state is
+implemented by MVP-2.13. The freeze decision and its blocking gates are
+recorded in [`DESIGN_FREEZE.md`](DESIGN_FREEZE.md). The authoritative engineering state is
 [`../hardware/STATUS.md`](../hardware/STATUS.md) and the regulatory position is
 [`../../compliance/COMPLIANCE.md`](../../compliance/COMPLIANCE.md).
 
@@ -34,6 +35,8 @@ and remains **Open** for the commercial image.
 
 ## Link to the bench
 
-These risks are tracked here so the bench work stays focused: MVP-2.10 makes
+These risks are tracked here so the bench work stays focused: MVP-2.13 makes
 the live onboarding path and the per-unit configuration trustworthy; it does **not** claim
-that any of the rows above is closed.
+that any of the rows above is closed. Firmware design cannot be frozen before
+G1 (hardware) and G3 (power) are closed — see
+[`DESIGN_FREEZE.md`](DESIGN_FREEZE.md).

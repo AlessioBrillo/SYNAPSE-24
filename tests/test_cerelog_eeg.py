@@ -1,7 +1,7 @@
 """Test Cerelog ESP-EEG ingestion: XDF round-trip zero-drop, Tier 1 signal quality, impedance gating.
 
 Architecture.md §67: 8-ch EEG dry (ADS1299) on frontal + behind-ear.
-Architecture.md §74, §99: Tier 1 strict thresholds (flatness ≤0.3, alpha_ratio ≥1.5).
+Architecture.md §74, §99: Tier 1 strict thresholds (flatness ≤0.3, alpha fraction ≥0.3).
 Roadmap.md §151: LSL/XDF from day one - zero-drop gate.
 """
 
@@ -192,7 +192,7 @@ class TestCerelogEEGSignalQualityMetrics:
             sampling_rate_hz=500,
             duration_s=10.0,
             spectral_flatness=0.2,  # Pass (< 0.3)
-            alpha_band_ratio=2.0,  # Pass (> 1.5)
+            alpha_band_ratio=0.5,  # Pass: alpha fraction >= 0.3 and <= 1
         )
 
         evals = metrics.evaluate()

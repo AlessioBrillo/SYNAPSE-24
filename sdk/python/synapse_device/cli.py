@@ -31,7 +31,7 @@ command                      equivalent in the host pipeline
 ``synapse export``           ``synapse-export`` (XDF -> FIT)
 ``synapse index``            ``synapse-sessions index``
 ``synapse report``           ``synapse-report``
-``synapse analyze``          ``synapse-worker --job <type>``
+``synapse analyze``          ``python worker/hrv_worker.py --job <type>``
 ===========================  =========================================
 """
 

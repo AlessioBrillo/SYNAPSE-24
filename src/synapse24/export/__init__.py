@@ -158,9 +158,35 @@ class StreamView:
         return float(1.0 / np.median(diffs))
 
 
+#: Developer fields whose wire values are placeholders/unavailable, not measurements.
+#: ``stress_level=3`` means "unknown" on the band, and the SQI/MAP/ECG-quality
+#: fields are sent with the "not available" sentinel (firmware cannot compute
+#: them). ``sleep_stage`` is likewise unavailable on the host export path.
+_EXPORT_PLACEHOLDER_FIELDS: tuple[str, ...] = (
+    "synapse_stress",
+    "synapse_sqi",
+    "synapse_map",
+    "synapse_ecg_quality",
+    "synapse_sleep_stage",
+)
+#: Fields that can hold a real measurement computed here from the ECG stream.
+_EXPORT_MEASURED_FIELDS: tuple[str, ...] = (
+    "synapse_rmssd",
+    "synapse_sdnn",
+    "synapse_lf_hf",
+)
+
+
 @dataclass
 class ExportSummary:
-    """What an export produced."""
+    """What an export produced.
+
+    ``quality_values`` is the machine-readable view of the developer fields:
+    ``None`` means placeholder/unavailable (never a measurement of zero),
+    a number means the value written to FIT (RMSSD/SDNN in ms, LF/HF as the
+    contract's ratio x100). ``quality_placeholder``/``placeholder_fields``
+    make the distinction explicit without changing the FIT wire format.
+    """
 
     out_path: Path
     n_records: int
@@ -169,6 +195,24 @@ class ExportSummary:
     sample_rate_hz: float
     duration_s: float
     warnings: list[str] = field(default_factory=list)
+    quality_placeholder: bool = True
+    placeholder_fields: tuple[str, ...] = _EXPORT_PLACEHOLDER_FIELDS
+    quality_values: dict[str, float | None] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialise the summary for a machine-readable session report."""
+        return {
+            "out_path": str(self.out_path),
+            "n_records": self.n_records,
+            "n_windows": self.n_windows,
+            "primary_stream": self.primary_stream,
+            "sample_rate_hz": self.sample_rate_hz,
+            "duration_s": self.duration_s,
+            "warnings": list(self.warnings),
+            "quality_placeholder": self.quality_placeholder,
+            "placeholder_fields": list(self.placeholder_fields),
+            "quality_values": dict(self.quality_values),
+        }
 
 
 def load_xdf_streams(path: Path | str) -> list[StreamView]:
@@ -407,6 +451,9 @@ def export_session_fit(  # noqa: PLR0915 - complex export pipeline (decode, anch
     bounds = window_bounds(t0, t1, window_s)
     n_windows = len(bounds)
     n_records = 0
+    quality_values: dict[str, float | None] = dict.fromkeys(
+        (*_EXPORT_PLACEHOLDER_FIELDS, *_EXPORT_MEASURED_FIELDS), None
+    )
     for win_t0, win_t1 in bounds:
         mask = (peak_times >= win_t0) & (peak_times < win_t1)
         window_times = peak_times[mask]
@@ -440,6 +487,16 @@ def export_session_fit(  # noqa: PLR0915 - complex export pipeline (decode, anch
             dev["synapse_sdnn"] = int(round(metrics["sdnn_ms"]))
         if "lf_hf_ratio" in metrics:
             dev["synapse_lf_hf"] = int(round(metrics["lf_hf_ratio"] * 100))
+
+        # Record which developer fields are real measurements: the invalid
+        # sentinel written to FIT must never be reported downstream as a 0.
+        for field_name in _EXPORT_MEASURED_FIELDS:
+            if (
+                quality_values[field_name] is None
+                and dev[field_name] != DEV_FIELD_BY_NAME[field_name].invalid
+            ):
+                quality_values[field_name] = float(dev[field_name])
+
         heart_rate = int(round(metrics.get("hr_mean_bpm", 0))) if metrics else 0
 
         writer.write_record(
@@ -453,6 +510,7 @@ def export_session_fit(  # noqa: PLR0915 - complex export pipeline (decode, anch
 
     out = Path(out_path)
     writer.finalize(out)
+    placeholder_fields = tuple(field for field, value in quality_values.items() if value is None)
     return ExportSummary(
         out_path=out,
         n_records=n_records,
@@ -461,6 +519,9 @@ def export_session_fit(  # noqa: PLR0915 - complex export pipeline (decode, anch
         sample_rate_hz=fs,
         duration_s=duration_s,
         warnings=warnings,
+        quality_placeholder=bool(placeholder_fields),
+        placeholder_fields=placeholder_fields,
+        quality_values=quality_values,
     )
 
 
@@ -536,6 +597,11 @@ def main(argv: list[str] | None = None) -> int:
         f"from {summary.primary_stream} @ {summary.sample_rate_hz:.1f} Hz "
         f"({summary.duration_s:.1f} s)."
     )
+    if summary.quality_placeholder:
+        print(
+            "placeholder/unavailable developer fields (not measurements): "
+            + ", ".join(summary.placeholder_fields)
+        )
     return 0
 
 

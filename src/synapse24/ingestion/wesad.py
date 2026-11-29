@@ -177,13 +177,31 @@ def extract_wrist_signals(data: dict[str, Any]) -> dict[str, npt.NDArray[np.floa
 def resample_labels(
     labels: npt.NDArray[np.int64], original_rate: int, target_rate: int
 ) -> npt.NDArray[np.int64]:
-    """Resample labels to target rate using nearest neighbor."""
+    """Resample labels to ``target_rate`` by nearest-neighbour lookup.
+
+    The returned array has ``round(len(labels) * target_rate / original_rate)``
+    samples: upsampling produces *more* labels, downsampling at most as many as
+    the input. Target sample ``j`` sits at time ``j / target_rate`` and takes
+    the label of the nearest original sample, i.e. index
+    ``round(j * original_rate / target_rate)``. The old implementation built
+    ``arange(0, len(labels) * ratio, ratio)``, which always returned roughly
+    ``len(labels)`` samples regardless of direction (and up to one extra due to
+    floating-point precision on downsampling), so wrist labels were silently
+    misaligned with the wrist signals.
+    """
     if original_rate == target_rate:
         return labels
+    if original_rate <= 0 or target_rate <= 0:
+        raise ValueError("sampling rates must be positive")
+    labels = np.asarray(labels)
+    if labels.size == 0:
+        return labels
     ratio = target_rate / original_rate
-    indices = np.arange(0, len(labels) * ratio, ratio).astype(int)
-    indices = np.clip(indices, 0, len(labels) - 1)
-    return np.asarray(labels[indices])
+    n_target = max(1, int(round(labels.size * ratio)))
+    # Nearest original sample for each target time, clipped at the edges.
+    indices = np.floor(np.arange(n_target, dtype=np.float64) / ratio + 0.5).astype(np.int64)
+    np.clip(indices, 0, labels.size - 1, out=indices)
+    return np.asarray(labels[indices], dtype=np.int64)
 
 
 def compute_accel_magnitude(

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from typing import Any
 
 PROFILE_KEYS = (
@@ -56,8 +57,25 @@ def record_digest(record: dict[str, Any]) -> str:
     return hashlib.sha256(canonical_bytes(record)).hexdigest()
 
 
+SERIAL_PATTERN = re.compile(r"SYN-[0-9A-Fa-f]{12}\Z")
+
+
+def serial_is_valid(value: object) -> bool:
+    """True only for a real SYN- serial: 12 hex digits, at least one non-zero.
+
+    A failed eFuse read formats as SYN-000000000000. It is structurally well
+    formed, so a length/prefix check alone would accept a band with no identity.
+    """
+    serial = str(value or "").strip()
+    if SERIAL_PATTERN.fullmatch(serial) is None:
+        return False
+    return any(digit != "0" for digit in serial[4:])
+
+
 def transport_bundle(serial: str, record: dict[str, Any]) -> dict[str, Any]:
     """A portable, hash-bound copy of a manufacturing record for a device hand-over."""
+    if not serial_is_valid(serial):
+        raise ValueError(f"not a device serial: {serial!r}")
     canonical = canonical_record(record)
     return {"serial": serial, "sha256": record_digest(canonical), "record": canonical}
 
@@ -69,14 +87,21 @@ def verify_transport(bundle: Any, expected_serial: str | None = None) -> dict[st
     record = bundle.get("record")
     if not isinstance(record, dict):
         raise ValueError("calibration transport has no 'record' object")  # noqa: TRY004
-    serial = str(bundle.get("serial") or "")
-    record_serial = str(record.get("serial") or "")
-    if not serial or serial != record_serial:
+    serial = str(bundle.get("serial") or "").strip()
+    record_serial = str(record.get("serial") or "").strip()
+    if serial != record_serial:
         raise ValueError(
             f"calibration transport serial {serial!r} does not match record serial {record_serial!r}"
         )
-    if expected_serial and serial != expected_serial:
+    if not serial_is_valid(serial) or not serial_is_valid(record_serial):
+        raise ValueError(
+            f"calibration transport has no valid device serial: "
+            f"bundle {serial!r}, record {record_serial!r}"
+        )
+    if expected_serial is not None and serial != expected_serial:
         raise ValueError(f"calibration transport is for {serial}, expected {expected_serial}")
+    if expected_serial is not None and not serial_is_valid(expected_serial):
+        raise ValueError(f"expected device serial {expected_serial!r} is not valid")
     digest = str(bundle.get("sha256") or "")
     actual = record_digest(canonical_record(record))
     if len(digest) != 64 or digest != actual:
