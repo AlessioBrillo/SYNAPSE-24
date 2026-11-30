@@ -651,6 +651,59 @@ def run_xdf_validation_summary(output_dir: Path) -> dict:
     return summary
 
 
+def _expected_dataset_paths(data_dir: Path) -> dict[str, str]:
+    """Local paths the downloader/ingestion expects for each verified dataset."""
+    return {
+        "wesad": str(data_dir / "wesad" / "WESAD" / "S2" / "S2.pkl")
+        + f" (archive: {data_dir / 'wesad' / 'WESAD.zip'})",
+        "mitbih": str(data_dir / "mitbih" / "100.dat")
+        + f", {data_dir / 'mitbih' / '119.dat'} (with .atr annotations)",
+        "sleep_edf": str(data_dir / "sleep_edf" / "*.edf") + " (PSG + hypnogram EDF pairs)",
+    }
+
+
+def _checksum_pin_status(dataset: str) -> tuple[bool, str]:
+    """Whether the downloader pins a SHA-256 for ``dataset`` (and why, if not)."""
+    if dataset == "wesad":
+        try:
+            from scripts.download_datasets import WESAD_CHECKSUMS  # noqa: PLC0415
+
+            pinned = any(bool(h) for h in WESAD_CHECKSUMS.values())
+            note = (
+                "SHA-256 pinned"
+                if pinned
+                else "UCI publishes no SHA-256 for WESAD.zip; hash NOT pinned (manual check)"
+            )
+        except ImportError:
+            pinned, note = False, "checksum table unavailable; hash NOT pinned"
+        return pinned, note
+    if dataset == "mitbih":
+        return False, "no SHA-256 table; wfdb validation + flatline guard"
+    return False, "no SHA-256 table; EDF magic + minimum size on direct-HTTP pairs"
+
+
+def _verify_data_preflight(args: argparse.Namespace) -> int:
+    """Print the dataset preflight and fail closed, without scoring or writing files."""
+    selected = resolve_baseline_datasets(args.dataset)
+    paths = _expected_dataset_paths(args.data_dir)
+    print("DATASET PREFLIGHT (--verify-data)")
+    print(f"Data dir: {args.data_dir}")
+    print(f"Requested datasets: {', '.join(selected)}")
+    for name in selected:
+        pinned, note = _checksum_pin_status(name)
+        print(
+            f"  {name}: expected {paths[name]} | "
+            f"checksum_pinned={'YES' if pinned else 'NO'} ({note})"
+        )
+    try:
+        require_verified_datasets(args.data_dir, selected)
+    except DatasetIntegrityError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+    print("VERIFICATION: OK (no scoring performed, no output written)")
+    return 0
+
+
 def _parse_args() -> argparse.Namespace:
     """Parse command line arguments."""
     parser = argparse.ArgumentParser(description="Validate against published baselines")
@@ -682,6 +735,11 @@ def _parse_args() -> argparse.Namespace:
         "--use-cache",
         action="store_true",
         help="Read validation data from cached XDF/JSON files instead of re-ingesting",
+    )
+    parser.add_argument(
+        "--verify-data",
+        action="store_true",
+        help="Only verify dataset integrity and print a preflight summary (no scoring, no writes)",
     )
     return parser.parse_args()
 
@@ -845,6 +903,8 @@ def _print_report(
 def main() -> int:
     """Main entry point for baseline validation."""
     args = _parse_args()
+    if args.verify_data:
+        return _verify_data_preflight(args)
     tier = Tier(args.tier)
 
     # Fail closed on missing/unverified datasets: never score empty data.

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "sdk" / "python"))
 
+import virtual_band  # noqa: E402
 import virtual_band_core as vb  # noqa: E402
 from synapse_device import consumer  # noqa: E402
 
@@ -225,3 +227,49 @@ def test_restart_starts_every_raw_stream_over_at_zero() -> None:
     for ev in first_after.values():
         assert int.from_bytes(ev.data[2:4], "little") == 0  # sequence
         assert int.from_bytes(ev.data[4:8], "little") == 0  # device time
+
+
+# --- the radio probe guidance (pure, no Windows) --------------------------------------------
+
+
+def test_probe_guidance_reports_platform_and_hardware_prerequisites() -> None:
+    guidance = virtual_band.probe_guidance()
+    assert guidance["platform"] == sys.platform
+    assert guidance["windows_gatt_server_usable"] == (sys.platform == "win32")
+    assert guidance["peripheral_capable_dongle_required"] is True
+    blob = json.dumps(guidance)
+    assert "MVP-1.7" in blob
+    assert "central/peripheral mismatch" in blob
+    assert "0x180A" in blob
+    assert "DisabledByPolicy" in blob
+    assert "DIS" in blob
+
+
+def test_probe_guidance_next_steps_are_actionable() -> None:
+    steps = virtual_band.probe_guidance()["next_steps"]
+    assert any("disable" in s.lower() and "adapter" in s.lower() for s in steps)
+    assert any("--probe" in s for s in steps)
+    assert any("nRF Connect" in s for s in steps)
+    assert any("check_phone_capture.py pull" in s and "adb" in s for s in steps)
+
+
+def test_probe_guidance_does_not_require_windows(monkeypatch) -> None:
+    # Pretend to be a non-Windows host and make any `winrt` import fail outright.
+    monkeypatch.setattr(virtual_band, "sys", types.SimpleNamespace(platform="linux"))
+    monkeypatch.setitem(sys.modules, "winrt", None)
+    guidance = virtual_band.probe_guidance()
+    assert guidance["platform"] == "linux"
+    assert guidance["windows_gatt_server_usable"] is False
+
+
+def test_main_probe_prints_guidance_json_before_starting(monkeypatch, capsys) -> None:
+    called = []
+
+    async def fake_run_probe(log):
+        called.append("probe")
+
+    monkeypatch.setattr(virtual_band, "run_probe", fake_run_probe)
+    assert virtual_band.main(["--probe"]) == 0
+    assert called == ["probe"]
+    first_line = capsys.readouterr().out.splitlines()[0]
+    assert json.loads(first_line)["peripheral_capable_dongle_required"] is True

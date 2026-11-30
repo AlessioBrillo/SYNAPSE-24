@@ -12,11 +12,17 @@ from a previous run all produce a red evidence file.
     uv run python scripts/bench_suite.py stream --live --duration 60
     uv run python scripts/bench_suite.py g1-report --live \
         --manifest data/live_validation/bench.json
+    uv run python scripts/bench_suite.py drops-window --live \
+        --manifest data/live_validation/bench.json
+    uv run python scripts/bench_suite.py config-readback \
+        --serial SYN-A1B2C3D4E5F6 --address AA:BB:CC:DD:EE:FF
 """
 
 from __future__ import annotations
 
 import argparse
+import ast
+import hashlib
 import json
 import re
 import subprocess
@@ -33,6 +39,12 @@ from scripts.calibration_record import serial_is_valid  # noqa: E402
 # G1_TEST_MATRIX.md T12: a soak is six hours, not whatever duration was asked
 # for by a shorter streaming gate. A 60 s report must not close the soak row.
 SOAK_MIN_S = 21_600
+# G1_TEST_MATRIX.md T13: a 30-minute zero-drop window is not closed by a 60 s
+# streaming gate, however green its report is.
+DROP_WINDOW_MIN_S = 1_800
+# A complete readback carries tens of contract keys. A payload shorter than
+# this cannot be the full long-read, even if it happens to parse as JSON.
+MIN_READBACK_BYTES = 256
 EVIDENCE = ROOT / "evidence"
 # The addresses the bringup rig must answer on the shared I²C bus.
 REQUIRED_I2C = {"0x57": "MAX30102 PPG", "0x68": "ICM-20948 IMU", "0x40": "INA219"}
@@ -405,6 +417,144 @@ def sensors(port: str, log: Path | None, runner: Runner) -> dict[str, Any]:
     return evidence
 
 
+def _config_readback_keys() -> tuple[str, ...]:
+    """Read the authoritative key set from check_contract, never a stale copy."""
+    source = (ROOT / "tools" / "check_contract.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.FunctionDef) or node.name != "check_config_readback":
+            continue
+        for statement in ast.walk(node):
+            if not isinstance(statement, ast.Assign):
+                continue
+            if not any(
+                isinstance(target, ast.Name) and target.id == "keys" for target in statement.targets
+            ):
+                continue
+            value = ast.literal_eval(statement.value)
+            if isinstance(value, (tuple, list)):
+                return tuple(str(item) for item in value)
+    raise RuntimeError("the config readback key set is missing from tools/check_contract.py")
+
+
+def _last_json_object(output: str) -> tuple[dict[str, Any] | None, str]:
+    """Return the last JSON *object* printed by a command, with its raw text.
+
+    ``device_profile.py verify`` pretty-prints the readback and may print a
+    status line after it. Scanning for a line starting with ``{`` finds the
+    top-level object; nested keys are indented and cannot masquerade as one.
+    """
+    decoder = json.JSONDecoder()
+    found: dict[str, Any] | None = None
+    raw = ""
+    offset = 0
+    for line in output.splitlines(keepends=True):
+        if line.startswith("{"):
+            try:
+                payload, end = decoder.raw_decode(output, offset)
+            except json.JSONDecodeError:
+                pass
+            else:
+                if isinstance(payload, dict):
+                    found, raw = payload, output[offset:end]
+        offset += len(line)
+    return found, raw
+
+
+def config_readback(
+    serial: str,
+    address: str,
+    runner: Runner,
+    *,
+    attempts: int = 3,
+) -> dict[str, Any]:
+    """T04b: harness for the full device-config readback over the long read.
+
+    This proves what the host parsed, NOT that a real NimBLE read happened:
+    only an HIL run with a board can close that part of T04. Fail closed on a
+    missing/invalid JSON object, a missing contract key, a zero serial, a short
+    payload or every attempt failing. Every attempt is logged with its reason.
+    """
+    claim = "full device-config readback: all contract keys, a real serial, intact payload"
+    required = set(_config_readback_keys())
+    command = [
+        sys.executable,
+        "scripts/device_profile.py",
+        "verify",
+        serial,
+        "--address",
+        address,
+    ]
+    log: list[dict[str, Any]] = []
+    payload: dict[str, Any] | None = None
+    raw = ""
+    succeeded = False
+    for attempt in range(1, attempts + 1):
+        code, output = runner(command)
+        parsed, text = _last_json_object(output)
+        reasons: list[str] = []
+        if code != 0:
+            reasons.append(f"exit code {code}")
+        if parsed is None:
+            reasons.append("no complete JSON object in output")
+        entry: dict[str, Any] = {
+            "attempt": attempt,
+            "exit_code": code,
+            "reason": "; ".join(reasons) or "ok",
+            "output_tail": output[-2000:],
+        }
+        if parsed is not None:
+            entry["payload_length"] = len(text)
+            entry["payload_keys"] = sorted(parsed)
+        log.append(entry)
+        if code == 0 and parsed is not None:
+            payload, raw, succeeded = parsed, text, True
+            break
+
+    parsed_keys = set(payload) if payload is not None else set()
+    missing = sorted(required - parsed_keys)
+    serial_ok = bool(
+        payload is not None
+        and serial_is_valid(serial)
+        and serial_is_valid(payload.get("cal_serial"))
+    )
+    payload_length = len(raw)
+    sha256 = hashlib.sha256(raw.encode("utf-8")).hexdigest() if payload is not None else None
+    long_enough = payload_length >= MIN_READBACK_BYTES
+    passed = succeeded and not missing and serial_ok and long_enough
+    details: dict[str, Any] = {
+        "serial": serial,
+        "address": address,
+        "command": command,
+        "attempts": log,
+        "attempt_count": len(log),
+        "succeeded_on_attempt": next(
+            (item["attempt"] for item in log if item["reason"] == "ok"), None
+        ),
+        "required_keys": sorted(required),
+        "parsed_keys": sorted(parsed_keys),
+        "missing_keys": missing,
+        "payload_length": payload_length,
+        "payload_sha256": sha256,
+        "min_payload_bytes": MIN_READBACK_BYTES,
+        "serial_valid": serial_ok,
+        "payload_long_enough": long_enough,
+        "scope": "harness only: proves the host-side parse, not a real NimBLE long-read",
+    }
+    if not succeeded:
+        details["failure"] = f"all {len(log)} attempts failed"
+    evidence = {
+        "test_id": "T04b",
+        "timestamp": datetime.now(UTC).isoformat(),
+        "command": command,
+        "exit_code": log[-1]["exit_code"] if log else None,
+        "observations": {"serial": serial, "address": address, "parsed_keys": sorted(parsed_keys)},
+        **verdict(passed, claim, details),
+    }
+    write_evidence("T04b", evidence)
+    return evidence
+
+
 def _run_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--live", action="store_true", help="use --live-hardware")
     p.add_argument("--manifest", type=Path, help="session manifest (human or bench)")
@@ -478,6 +628,116 @@ def _stream_evidence(
     return evidence
 
 
+def _named_gate(report: dict[str, Any], name: str) -> dict[str, Any] | None:
+    gates = report.get("gates")
+    if isinstance(gates, list):
+        for row in gates:
+            if isinstance(row, dict) and row.get("name") == name:
+                return row
+    direct = report.get(name)
+    return direct if isinstance(direct, dict) else None
+
+
+def _drop_window_checks(report: dict[str, Any]) -> dict[str, Any]:
+    """Independently re-read the drop counters of THIS report.
+
+    A green overall verdict is not enough: a 60 s run or a run with a silent
+    hole in the research stream must not close T13. On a live run a missing
+    counter is a failure, not a blank row.
+    """
+
+    def number(*values: object) -> float | None:
+        for value in values:
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                return float(value)
+        return None
+
+    measurements = report.get("measurements")
+    measurements = measurements if isinstance(measurements, dict) else {}
+    frames_row = measurements.get("dropped_frames")
+    frames_row = frames_row if isinstance(frames_row, dict) else {}
+    xdf_row = measurements.get("xdf_integrity")
+    xdf_row = xdf_row if isinstance(xdf_row, dict) else {}
+    research_gate = _named_gate(report, "research_stream_zero_loss")
+    xdf_gate = _named_gate(report, "xdf_zero_drop")
+
+    dropped_frames = number(frames_row.get("value"), frames_row.get("total"))
+    dropped_bytes = number(
+        frames_row.get("samples_lost"),
+        frames_row.get("dropped_bytes"),
+        frames_row.get("bytes_dropped"),
+        frames_row.get("dropped"),
+    )
+    xdf_dropped = number(xdf_row.get("total_dropped"), xdf_row.get("value"))
+
+    def gate_zero(row: dict[str, Any] | None) -> bool:
+        return bool(
+            row is not None and row.get("passed") is True and number(row.get("value")) == 0.0
+        )
+
+    reported_duration = report.get("duration_s")
+    elapsed = report.get("elapsed_s")
+    duration_value = number(reported_duration)
+    elapsed_value = number(elapsed)
+    duration_ok = duration_value is not None and duration_value >= DROP_WINDOW_MIN_S
+    elapsed_ok = elapsed_value is None or elapsed_value >= DROP_WINDOW_MIN_S
+    return {
+        "duration_s": reported_duration,
+        "elapsed_s": elapsed,
+        "dropped_frames": dropped_frames,
+        "dropped_bytes": dropped_bytes,
+        "xdf_total_dropped": xdf_dropped,
+        "duration_long_enough": duration_ok,
+        "elapsed_long_enough": elapsed_ok,
+        "zero_dropped_frames": dropped_frames == 0.0,
+        "zero_dropped_bytes": dropped_bytes == 0.0,
+        "research_stream_zero_loss_ok": gate_zero(research_gate),
+        "xdf_zero_drop_ok": gate_zero(xdf_gate) and (xdf_dropped is None or xdf_dropped == 0.0),
+    }
+
+
+def _drop_window_evidence(args: argparse.Namespace, runner: Runner) -> dict[str, Any]:
+    claim = "a 30-minute live run with zero dropped frames and zero dropped bytes"
+    command = _validator_command(args)
+    previous = _read_report(args.gate_report)
+    code, output = runner(command)
+    result = _report_verdict(
+        args.gate_report, previous, command, duration=getattr(args, "duration", None)
+    )
+    checks = _drop_window_checks(_read_report(args.gate_report))
+    details = {**result["details"], **checks}
+    passed = (
+        code == 0
+        and result["passed"]
+        and all(
+            details[key]
+            for key in (
+                "duration_long_enough",
+                "elapsed_long_enough",
+                "zero_dropped_frames",
+                "zero_dropped_bytes",
+                "research_stream_zero_loss_ok",
+                "xdf_zero_drop_ok",
+            )
+        )
+    )
+    evidence = {
+        "test_id": "T13",
+        "timestamp": datetime.now(UTC).isoformat(),
+        "command": command,
+        "exit_code": code,
+        "output_tail": output[-4000:],
+        "observations": {"gate_report": str(args.gate_report)},
+        "claim": claim,
+        "status": "PASS" if passed else "FAIL",
+        "pass": passed,
+        "passed": passed,
+        "details": details,
+    }
+    write_evidence("T13", evidence)
+    return evidence
+
+
 def sync(pods: list[str], config: Path, out: Path, runner: Runner) -> dict[str, Any]:
     """T10: the pod↔pod residual that gates the Cerelog order."""
     import yaml  # noqa: PLC0415 - only for the sync budget lookup
@@ -529,7 +789,7 @@ def sync(pods: list[str], config: Path, out: Path, runner: Runner) -> dict[str, 
     return evidence
 
 
-def main(argv: list[str] | None = None) -> int:
+def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     incoming_parser = sub.add_parser("incoming", help="toolchain and contract preflight (T01)")
@@ -543,6 +803,14 @@ def main(argv: list[str] | None = None) -> int:
     _run_args(sub.add_parser("stream", help="60 s streaming gate (T05)"))
     _run_args(sub.add_parser("g1-report", help="SOP gate report (T11)"))
     _run_args(sub.add_parser("soak", help="six-hour soak (T12)"))
+    drops_parser = sub.add_parser("drops-window", help="30-minute zero-drop window (T13)")
+    _run_args(drops_parser)
+    drops_parser.set_defaults(duration=DROP_WINDOW_MIN_S)
+    config_readback_parser = sub.add_parser(
+        "config-readback", help="full device-config readback harness (T04b)"
+    )
+    config_readback_parser.add_argument("--serial", required=True)
+    config_readback_parser.add_argument("--address", required=True)
     sync_parser = sub.add_parser("sync", help="two-pod residual (T10)")
     sync_parser.add_argument("--pods", nargs=2, required=True, metavar=("XDF_A", "XDF_B"))
     # The sync thresholds live in the main contract; hardware_bringup.yaml
@@ -551,7 +819,24 @@ def main(argv: list[str] | None = None) -> int:
     sync_parser.add_argument(
         "--out", type=Path, default=ROOT / "data" / "live_validation" / "pod_pair_sync.json"
     )
-    args = parser.parse_args(argv)
+    return parser
+
+
+def _command_error_evidence(test_id: str, exc: ValueError) -> dict[str, Any]:
+    """An invalid command line is a FAIL evidence file, not a traceback."""
+    evidence = {
+        "test_id": test_id,
+        "timestamp": datetime.now(UTC).isoformat(),
+        "command": None,
+        "exit_code": None,
+        **verdict(False, str(exc), {"reason": str(exc)}),
+    }
+    write_evidence(test_id, evidence)
+    return evidence
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _build_parser().parse_args(argv)
 
     if getattr(args, "bench_values", None) and not getattr(args, "verified_by", None):
         print(
@@ -563,20 +848,16 @@ def main(argv: list[str] | None = None) -> int:
     runner: Runner = _subprocess_runner
 
     def stream_evidence(test_id: str, claim: str) -> dict[str, Any]:
-        # A missing manifest (or any other invalid command line) is a FAIL
-        # evidence file, not a traceback in the operator's face.
         try:
             return _stream_evidence(test_id, claim, args, runner)
         except ValueError as exc:
-            evidence = {
-                "test_id": test_id,
-                "timestamp": datetime.now(UTC).isoformat(),
-                "command": None,
-                "exit_code": None,
-                **verdict(False, str(exc), {"reason": str(exc)}),
-            }
-            write_evidence(test_id, evidence)
-            return evidence
+            return _command_error_evidence(test_id, exc)
+
+    def drop_window_evidence(test_id: str) -> dict[str, Any]:
+        try:
+            return _drop_window_evidence(args, runner)
+        except ValueError as exc:
+            return _command_error_evidence(test_id, exc)
 
     if args.command == "incoming":
         result = incoming(runner, getattr(args, "verified_by", None))
@@ -591,6 +872,10 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "soak":
         args.soak = True
         result = stream_evidence("T12", "six-hour soak: zero drops, monotonic XDF, real recording")
+    elif args.command == "drops-window":
+        result = drop_window_evidence("T13")
+    elif args.command == "config-readback":
+        result = config_readback(args.serial, args.address, runner)
     else:
         result = stream_evidence("T11", "the SOP gate report of THIS run is live and PASS")
     print(json.dumps(result, indent=2, sort_keys=True, default=str))

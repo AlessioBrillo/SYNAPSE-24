@@ -51,3 +51,21 @@ sessions and withdraws the advertisement. If the phone stays connected, the log 
 Per scenario: the checker output, `band.jsonl` (events only, not the binaries), the phone model and
 Android version. Anything Averyn does wrong becomes Averyn debt with the steps to reproduce; this
 repository does not fix it.
+
+## Appendix: Acceptance prerequisites for PR-4
+
+The radio rehearsal is **manual and outside the CI gate**. Before treating PR-4 radio evidence as
+acceptance, check all of these by hand:
+
+- A **peripheral-capable USB BLE dongle**, with the internal adapter disabled. The first dev PC's
+  built-in adapter was a central/peripheral mismatch (MVP-1.7) and could not advertise as a band.
+  On Windows the OS also reserves `0x180A` (`DisabledByPolicy`), so the Device Information Service
+  (DIS) is unavailable there — that is expected, not a failure of the consumer service.
+- **nRF Connect** on the phone, to look for the consumer service
+  `f9e08ffd-3d34-441f-97a6-1bf0958123f1` (`adv_status` `3` means the adapter refused to advertise).
+- An **Android phone with USB debugging enabled and a debug build of Averyn**:
+  `uv run python scripts/check_phone_capture.py pull` needs both `adb` and `run-as`, and `run-as`
+  only works on a debug build.
+
+The CI gate does not exercise the radio; these prerequisites are verified by hand before PR-4
+acceptance.
