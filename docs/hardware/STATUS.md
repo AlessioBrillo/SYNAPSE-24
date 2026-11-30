@@ -4,10 +4,13 @@ This file is the authoritative status of the project. README, Roadmap,
 AGENTS.md, CONTRIBUTING.md and the compliance documents point here instead of
 keeping their own copy. If a number below changes, change it here first.
 
-**Latest increment:** MVP-2.14 (first-device truth, recovery and signed-update
-chain). **Last gate:** see `docs/increments/MVP2_14_FIRST_DEVICE_TRUTH.md` for
-the exact command sequence and result. MVP-2.13 (real-device unblock) is
-recorded in `docs/increments/MVP2_13_REAL_DEVICE_UNBLOCK.md`;
+**Latest increment:** MVP-2.15 (executable acceptance for the first bench day,
+T09/T13/T04b and fail-closed power/RMSSD truth). **Last gate:** see
+`docs/increments/MVP2_15_ACCEPTANCE_EXECUTABLE.md` for the exact command
+sequence and result. MVP-2.14 (first-device truth, recovery and signed-update
+chain) is recorded in `docs/increments/MVP2_14_FIRST_DEVICE_TRUTH.md`;
+MVP-2.13 (real-device unblock) is recorded in
+`docs/increments/MVP2_13_REAL_DEVICE_UNBLOCK.md`;
 MVP-2.12 (IMU address as a build variant) is recorded in
 `docs/increments/MVP2_12_IMU_ADDRESS_VARIANT.md`; MVP-2.11 (host onboarding
 fixes) in
@@ -29,7 +32,7 @@ MVP-2.6 (readiness governance) is recorded in
 | G1 — smoke kit | ⛔ OPEN on hardware | Software side closed; no board, sensor or radio has run |
 | G2 — Cerelog EEG | ⛔ Not started | Blocked on G1 |
 | G3 — system power target (5 mW) | ⛔ Not started | Kit estimate 250–425 mW lies within the 150–600 mW envelope, but is a **model, not measured**; blocking for the design freeze |
-| Phase 0 baseline | ⚠️ PARTIAL | WESAD local data missing (issue #45), outside the CI gate |
+| Phase 0 baseline | ⚠️ PARTIAL | WESAD remains `partial` pending manual dataset verification (issue #45), outside the CI gate; fail-closed preflight: `uv run python scripts/validate_baseline.py --verify-data --dataset wesad` |
 
 ## What is proven
 
@@ -53,7 +56,13 @@ MVP-2.6 (readiness governance) is recorded in
   now compares the *physical* IMU ODR read back by the band with the contract,
   and the manifest names `band-bench`, the only image with factory writes.
 - Gate evidence is fail-closed: a short soak, a dry run, an all-skipped Phase-0
-  gate and a crashed run can no longer produce a green G1 verdict.
+  gate and a crashed run can no longer produce a green G1 verdict. The G1
+  acceptance rows are now executable: T09 (`g1_measure.py ina219`, ±5 % of
+  1000×V/R in mA), T13 (`bench_suite.py drops-window`, 1800 s, zero drops) and
+  T04b (`bench_suite.py config-readback`, three attempts, hashed payload) write
+  signed evidence, and the 150–600 mW kit envelope is a required validator
+  gate read from `config/hardware.yaml`. T08/RMSSD stays investigational in
+  every tester document.
 - Human HR/RMSSD references come from an allowlisted, untracked per-session
   overlay (`--session-overrides`); a first USB calibration cannot create a
   record the BLE path is forbidden to edit; the FIT export reads the session's
