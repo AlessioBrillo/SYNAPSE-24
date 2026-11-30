@@ -177,6 +177,7 @@ bringup:
         - ppg_completeness
         - sample_rate_accuracy
         - power_telemetry_measured
+        - measured_power_in_kit_envelope
         - flashed_config_matches_contract
         - hr_accuracy
         - ppg_sqi
@@ -192,6 +193,7 @@ bringup:
         - ppg_completeness
         - sample_rate_accuracy
         - power_telemetry_measured
+        - measured_power_in_kit_envelope
         - flashed_config_matches_contract
         - ppg_sqi
         - ppg_map

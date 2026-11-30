@@ -1131,6 +1131,20 @@ def check_bringup_truth(hw: dict, bringup: dict, report: Report) -> None:
         f"({power.get('hub_battery_mah')} vs {_kconfig_default('SYNAPSE_HUB_BATTERY_MAH')})",
     )
     check_hub_battery_capacity(bringup, report)
+    # The G1 acceptance band is one executable number pair in the manifest.
+    # A string, a missing bound or an inverted band would make the validator's
+    # measured-power gate unknowable (or silently always true).
+    envelope = power.get("kit_envelope_mw")
+    envelope = envelope if isinstance(envelope, dict) else {}
+    low, high = envelope.get("min"), envelope.get("max")
+    numeric = all(
+        isinstance(bound, (int, float)) and not isinstance(bound, bool) for bound in (low, high)
+    )
+    report.check(
+        numeric and 0 < low < high,
+        "hardware.yaml power_budget.kit_envelope_mw needs numeric min/max with "
+        f"0 < min < max (got {envelope!r})",
+    )
     report.check(
         "power_monitor" not in bring,
         "hardware_bringup.yaml still carries a dead power_monitor block; "
@@ -1162,6 +1176,7 @@ def check_bringup_truth(hw: dict, bringup: dict, report: Report) -> None:
     validation = bring.get("validation", {})
     required = validation.get("required_gates", {})
     live_required = set(required.get("live") or [])
+    bench_required = set(required.get("bench") or [])
     report.check(
         {
             "hr_accuracy",
@@ -1170,6 +1185,12 @@ def check_bringup_truth(hw: dict, bringup: dict, report: Report) -> None:
             "power_telemetry_measured",
         }.issubset(live_required),
         "the G1 live gate set must require HR, PPG quality and a measured POWER stream",
+    )
+    report.check(
+        "measured_power_in_kit_envelope" in live_required
+        and "measured_power_in_kit_envelope" in bench_required,
+        "bringup.validation.required_gates.live and .bench must both include "
+        "measured_power_in_kit_envelope (the executable power envelope)",
     )
     # T08 RMSSD from PPG is a known limit (~5x ECG on BIDMC 02). It stays in
     # the report with status and measured MAE, but must never be a blocking

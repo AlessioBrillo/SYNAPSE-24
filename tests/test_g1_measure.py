@@ -244,3 +244,89 @@ def test_an_xdf_with_dropped_samples_is_refused_not_fitted(tmp_path: Path) -> No
     )
     with pytest.raises(ValueError, match="gaps"):
         g1.load_capture(tmp_path / "hole.xdf", FS)
+
+
+def _ina219_argv(tmp_path: Path, *, with_load_ma: float = 330.0) -> list[str]:
+    return [
+        "g1_measure.py",
+        "ina219",
+        "--voltage-v",
+        "3.3",
+        "--resistance-ohm",
+        "10",
+        "--current-with-load-ma",
+        str(with_load_ma),
+        "--current-without-load-ma",
+        "5",
+        "--verified-by",
+        "bench-operator",
+        "--evidence-dir",
+        str(tmp_path),
+    ]
+
+
+def test_ina219_known_load_passes_within_five_percent() -> None:
+    # 3.3 V / 10 ohm = 330 mA; the monitor sees 330 - 5 = 325 mA (1.5 % low).
+    got = g1.ina219_known_load(3.3, 10.0, 330.0, 5.0, "bench-operator")
+    assert got["test_id"] == "T09"
+    assert got["status"] == "PASS"
+    assert got["passed"] is True
+    assert got["threshold"] == "±5%"
+    assert got["expected_ma"] == pytest.approx(330.0)
+    assert got["measured_delta_ma"] == pytest.approx(325.0)
+    assert got["ratio"] == pytest.approx(325.0 / 330.0)
+    assert got["verified_by"] == "bench-operator"
+
+
+def test_ina219_known_load_fails_just_outside_five_percent() -> None:
+    # 330 mA expected: 346.5 mA is the +5 % edge. 344.35 passes, 347 fails.
+    assert g1.ina219_known_load(3.3, 10.0, 349.35, 5.0, "op")["passed"] is True
+    got = g1.ina219_known_load(3.3, 10.0, 352.0, 5.0, "op")
+    assert got["passed"] is False
+    assert got["status"] == "FAIL"
+    assert got["ratio"] == pytest.approx(347.0 / 330.0)
+
+
+def test_ina219_known_load_refuses_bad_inputs() -> None:
+    with pytest.raises(ValueError, match="resistance_ohm"):
+        g1.ina219_known_load(3.3, 0.0, 330.0, 5.0, "op")
+    with pytest.raises(ValueError, match="resistance_ohm"):
+        g1.ina219_known_load(3.3, -10.0, 330.0, 5.0, "op")
+    with pytest.raises(ValueError, match="finite"):
+        g1.ina219_known_load(float("nan"), 10.0, 330.0, 5.0, "op")
+    with pytest.raises(ValueError, match="current with the load"):
+        g1.ina219_known_load(3.3, 10.0, 1.0, 5.0, "op")
+    with pytest.raises(ValueError, match="verified-by"):
+        g1.ina219_known_load(3.3, 10.0, 330.0, 5.0, "  ")
+
+
+def test_ina219_cli_requires_a_verifier(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    argv = _ina219_argv(tmp_path)
+    argv[argv.index("--verified-by") + 1] = ""
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(SystemExit) as exc:
+        g1.main()
+    assert exc.value.code == 2
+
+
+def test_ina219_cli_writes_evidence_to_the_requested_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, "argv", _ina219_argv(tmp_path))
+    assert g1.main() == 0
+    printed = json.loads(capsys.readouterr().out)
+    files = sorted((tmp_path).glob("T09_*.json"))
+    assert len(files) == 1
+    assert json.loads(files[0].read_text(encoding="utf-8")) == printed
+    assert printed["test_id"] == "T09"
+    assert printed["passed"] is True
+
+
+def test_noise_and_gain_still_require_a_capture(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["g1_measure.py", "noise"])
+    with pytest.raises(SystemExit) as exc:
+        g1.main()
+    assert exc.value.code == 2
+    assert "capture is required" in capsys.readouterr().err
