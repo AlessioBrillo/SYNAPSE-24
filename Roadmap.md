@@ -165,7 +165,7 @@ Add a **DIY few-channel EEG experiment** with gold cup electrodes into an ESP32/
 - **Phase 2 — Real EEG + synchronized multimodal (Months 5–12, +€300–500):** add PiEEG/Cerelog/Ganglion EEG; consider EmotiBit as reference and Muse S for Tier-0 continuous sleep EEG; get all modalities co-recording in XDF. *Milestone: a night of synchronized multimodal sleep data (EEG + PPG + IMU + temp) you can analyze end-to-end.* ⏳ Planned
 - **Phase 3 — Edge-AI fusion + fNIRS (Months 12–24+, +€300–700):** port fusion/personalization models to the ESP32 pods + Pi hub; attempt a DIY-fNIRS or OpenNIRScap channel for Tier-1 sessions; iterate on dry-electrode signal quality and 24/7 wearability. *Milestone: an on-device edge-AI pattern-recognition demo running on your own multimodal stream.* ⏳ Planned
 
-### Increment status (Phase 1 software, MVP-1.x)
+### Increment status (Phase 1 software, MVP-1.x / MVP-2.x — host-tested, no hardware run)
 
 Every row below is "closed" in the sense of *merged and tested on the host*; **none has run on a board, a sensor, a phone or a radio.**
 
@@ -184,7 +184,9 @@ Every row below is "closed" in the sense of *merged and tested on the host*; **n
 | MVP-2.10 | Real-device onboarding truth: BLE subscribe, readback keys, provenance, XDF units/anchor and fail-closed host-C gate | `docs/increments/MVP2_10_DEVICE_ONBOARDING_TRUTH.md` |
 | MVP-2.11 | Host onboarding fixes: allowlisted session overlay, USB provenance guard, canonical FIT anchor, 13-module gate count | `docs/increments/MVP2_11_HOST_ONBOARDING_FIXES.md` |
 | MVP-2.12 | IMU AD0 address as a sixth CI-built firmware variant, contract-enforced | `docs/increments/MVP2_12_IMU_ADDRESS_VARIANT.md` |
-| **Next** | The first bench day (`docs/hardware/FIRST_HARDWARE_DAY.md`); a BLE dongle (MVP-1.7 radio); a Mac (iOS) | |
+| MVP-2.13 | Real-device unblock: live onboarding evidence, known limits documented | `docs/increments/MVP2_13_REAL_DEVICE_UNBLOCK.md` |
+| MVP-2.14 | First-device truth: fail-closed identity, one image selector, recoverable captures, signed OTA verification/rollback, honest T08 | `docs/increments/MVP2_14_FIRST_DEVICE_TRUTH.md` |
+| **Next** | The first bench day (`docs/hardware/FIRST_HARDWARE_DAY.md`); a BLE dongle (MVP-1.7 radio); a Mac (iOS); signed OTA transfer and independent crypto review | |
 
 **Honest reality check:** 24/7 dry-electrode EEG at good signal quality is an unsolved problem even for funded labs; fNIRS DIY is genuinely hard analog/optical work; and long-term wearability/power are their own multi-month efforts. A solo, part-time researcher should treat the ECG+PPG+IMU+consumer-EEG stack as the achievable near-term win and treat dense dry-EEG and DIY-fNIRS as ambitious research spikes, not deliverables on a fixed schedule.
 

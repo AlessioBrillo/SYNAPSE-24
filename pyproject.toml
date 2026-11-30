@@ -311,6 +311,10 @@ omit = [
     "scripts/measure_two_pod_sync.py",
     "scripts/ppg_sweep.py",
     "scripts/preflight.py",
+    # Manually invoked recovery/signing CLIs with their own dedicated tests:
+    # they must not dilute the device-onboarding coverage step.
+    "scripts/ota_sign.py",
+    "scripts/recover_capture.py",
     "scripts/quantize_and_deploy.py",
     "scripts/real_ppg_replay.py",
     "scripts/real_signal_replay.py",

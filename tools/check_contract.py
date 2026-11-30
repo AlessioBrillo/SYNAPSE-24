@@ -135,6 +135,71 @@ def _ci_firmware_band_commands() -> tuple[str, ...]:
     return ()
 
 
+def _ci_built_defaults(commands: tuple[str, ...]) -> tuple[list[tuple[str, ...]], list[str]]:
+    """Which SDKCONFIG_DEFAULTS lists the firmware-band step actually builds.
+
+    A plain ``idf.py build`` is the base profile only when sdkconfig was just
+    removed; otherwise its defaults are the previous build's and cannot be
+    attributed to a variant (that ambiguity is reported, never guessed).
+    """
+    built: list[tuple[str, ...]] = []
+    ambiguous: list[str] = []
+    clean_slate = True
+    for command in commands:
+        text = str(command).strip()
+        # fullclean KEEPS sdkconfig, so it is not a clean slate by itself:
+        # only an explicit removal makes a following plain build attributable.
+        if "rm -f sdkconfig" in text:
+            clean_slate = True
+            continue
+        if "idf.py build" not in text:
+            continue
+        match = re.search(r'SDKCONFIG_DEFAULTS="([^"]*)"', text)
+        if match:
+            files = tuple(item.strip() for item in match.group(1).split(";") if item.strip())
+        elif clean_slate:
+            files = ()
+        else:
+            ambiguous.append(text)
+            clean_slate = False
+            continue
+        built.append(files)
+        clean_slate = False
+    return built, ambiguous
+
+
+def check_ci_variants_are_flashable(
+    report: Report, commands: tuple[str, ...] | None = None
+) -> None:
+    """A CI-built firmware configuration must be one a tester can flash."""
+    variants = _flash_variant_defaults()
+    by_files = {files: name for name, files in variants.items()}
+    built, ambiguous = _ci_built_defaults(
+        _ci_firmware_band_commands() if commands is None else commands
+    )
+    report.check(
+        not ambiguous,
+        f"cannot attribute these firmware-band builds to a variant: {ambiguous}",
+    )
+    report.check(bool(built), "the firmware-band CI step has no idf.py build command")
+    built_variants: set[str] = set()
+    for files in built:
+        name = by_files.get(files)
+        if name is None:
+            report.check(
+                False,
+                f"firmware-band CI builds SDKCONFIG_DEFAULTS={list(files)}, "
+                "which has no flashable --variant in the build script",
+            )
+        else:
+            built_variants.add(name)
+    missing = sorted(set(variants) - built_variants)
+    report.check(
+        not missing,
+        f"flashable variants are not built by firmware-band CI: {missing}",
+    )
+
+
 # MAX30102 SPO2_SR code (SPO2_CONFIG bits 4:2) -> Hz, from the datasheet.
 PPG_RATE_REGISTERS = {
     0x00: 50,
@@ -1078,18 +1143,47 @@ def check_bringup_truth(hw: dict, bringup: dict, report: Report) -> None:
         "every bringup LSL source_id must carry a {serial} template: two bands must not "
         "produce indistinguishable recordings",
     )
+    # The flashed image is a bringup choice, never a hardware-manifest property.
+    # A second copy in hardware.yaml used to let the gate expect band-bench
+    # while another image was on the band (MVP-2.13's AD0 incident).
+    duplicated = [pod.get("pod_id") for pod in hw.get("pods", []) if "build_variant" in pod]
+    report.check(
+        not duplicated,
+        f"hardware.yaml must not restate build_variant (found on {duplicated}); "
+        "bringup.firmware.build_variant is the single source of truth",
+    )
+    variant = str(bring.get("firmware", {}).get("build_variant") or "").strip()
+    report.check(
+        variant in _flash_variant_defaults(),
+        f"bringup.firmware.build_variant {variant!r} must be a flashable --variant "
+        f"(one of {sorted(_flash_variant_defaults())})",
+    )
+
     validation = bring.get("validation", {})
     required = validation.get("required_gates", {})
     live_required = set(required.get("live") or [])
     report.check(
         {
             "hr_accuracy",
-            "rmssd_accuracy",
             "ppg_sqi",
             "ppg_map",
             "power_telemetry_measured",
         }.issubset(live_required),
-        "the G1 live gate set must require the cardiac measurements and a measured POWER stream",
+        "the G1 live gate set must require HR, PPG quality and a measured POWER stream",
+    )
+    # T08 RMSSD from PPG is a known limit (~5x ECG on BIDMC 02). It stays in
+    # the report with status and measured MAE, but must never be a blocking
+    # gate or be silently promoted to PASS.
+    investigational = set(validation.get("investigational_gates") or [])
+    required_everywhere = set().union(*(set(names or []) for names in required.values()))
+    report.check(
+        "rmssd_accuracy" in investigational,
+        "bringup.validation.investigational_gates must name rmssd_accuracy (T08)",
+    )
+    overlap = sorted(investigational & required_everywhere)
+    report.check(
+        not overlap,
+        f"investigational gates must not also be required: {overlap}",
     )
 
 
@@ -1277,6 +1371,7 @@ def main() -> int:
     check_consumer_service_contract(hw, report)
     check_raw_frame_contract(hw, report)
     check_canonical_firmware_paths(report)
+    check_ci_variants_are_flashable(report)
     check_generated_hardware_values(hw, report)
     check_config_readback(report)
     check_bringup_truth(hw, bringup, report)

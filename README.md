@@ -2,7 +2,7 @@
 
 > **Software ready for the first bench day — nothing verified on hardware**
 >
-> The signal processing, edge AI, firmware (acquisition → BLE) and host pipeline are built and tested against public datasets, recorded signals and simulated pods. **No board, sensor, radio or phone has ever run this code**: read `docs/hardware/STATUS.md` for the authoritative state and `docs/increments/MVP2_10_DEVICE_ONBOARDING_TRUTH.md` for what is proven and what is not. Phase 0 baseline claims are still `partial`.
+> The signal processing, edge AI, firmware (acquisition → BLE) and host pipeline are built and tested against public datasets, recorded signals and simulated pods. **No board, sensor, radio or phone has ever run this code**: read `docs/hardware/STATUS.md`, in particular its **"What is proven"** and **"What is not proven"** sections, for the authoritative state (latest increment: MVP-2.14, `docs/increments/MVP2_14_FIRST_DEVICE_TRUTH.md`). Phase 0 baseline claims are still `partial`.
 
 [![License: AGPL-3.0-or-later / Commercial](https://img.shields.io/badge/license-AGPL--3.0--or--later%20%2F%20Commercial-blue.svg)](compliance/LICENSING.md)
 [![CI gate: Woodpecker](https://img.shields.io/badge/CI-Woodpecker-blue)](.woodpecker/ci.yml)
@@ -75,10 +75,13 @@ uv run python scripts/ingest_datasets.py --dataset both
 uv run python scripts/validate_baseline.py --dataset both
 
 # 3. Run test suite
-uv run pytest --cov=src --cov-fail-under=80
+uv run pytest --cov=src --cov=worker --cov=backend --cov-fail-under=80
 ```
 
-### Expected Baseline Results
+### Expected Baseline Results — targets, not measured on this tree
+
+These are acceptance **targets**, not measured results: the Phase 0 baseline
+artifact is still `partial` (see "Phase 0 Exit Criteria" below).
 
 | Metric | Target | Published Benchmark |
 |--------|--------|---------------------|
@@ -285,19 +288,23 @@ SYNAPSE-24/
 
 ## LSL / XDF Integration
 
-Every processed dataset outputs **XDF files** with:
+The band's research service produces these **actual LSL/XDF streams** (rates
+from `config/hardware.yaml`; none has been measured on hardware yet):
 
-```python
-# Stream types produced:
-- SYNAPSE_ECG (ECG, µV, 700Hz)
-- SYNAPSE_PPG (PPG, a.u., 64Hz)
-- SYNAPSE_ACC (ACC, g, 32/700Hz)
-- SYNAPSE_EDA (EDA, µS, 4/700Hz)
-- SYNAPSE_Markers (Markers, string, irregular)
-- SYNAPSE_Metadata (JSON quality metrics per segment)
+```
+SYNAPSE_ECG_T0   500 Hz   ECG, µV on the wire (µV = ADC counts / configured gain)
+SYNAPSE_PPG_T0    50 Hz   PPG, raw s32 counts (red + IR)
+SYNAPSE_ACC_T0    50 Hz   3-axis acceleration, g
+SYNAPSE_GYRO_T0   50 Hz   3-axis gyroscope, dps
+SYNAPSE_MAG_T0    50 Hz   3-axis magnetometer, µT
+SYNAPSE_Power      1 Hz   INA219 voltage/current/power/battery % (or a model bit)
 ```
 
-Validate XDF:
+Public-dataset ingestion writes its own dataset-specific XDF stream names and
+rates (see `.opencode/skill/synapse-dataset-ingestion/SKILL.md`); do not assume
+the band's stream layout applies to WESAD or MIT-BIH files.
+
+Validate an XDF:
 ```python
 from synapse24.utils import validate_xdf
 
@@ -330,8 +337,8 @@ uv run ruff check .
 # Type check
 uv run mypy --package synapse24 --config-file pyproject.toml
 
-# Test with coverage
-uv run pytest --cov=src --cov-fail-under=80
+# Test with coverage (the gate's three-package command)
+uv run pytest --cov=src --cov=worker --cov=backend --cov-fail-under=80
 ```
 
 ### Configuration
@@ -397,7 +404,7 @@ system target) are `docs/hardware/POWER_BUDGET.md`.
 | Phase | Timeline | Focus | Status |
 |-------|----------|-------|--------|
 | **Phase 0** | Weeks 1-4 | Software stack, public data, baselines | code complete; baseline claims `partial` |
-| Phase 1 | Months 2-5 | ECG+PPG+IMU rig, LSL sync, measured power | 🔄 **Software ready for the first bench day; nothing verified on hardware** (smoke kit per `docs/hardware/PROCUREMENT.md`, budget ~€140; authoritative state: `docs/hardware/STATUS.md`) |
+| Phase 1 | Months 2-5 | ECG+PPG+IMU rig, LSL sync, measured power | 🔄 **Software ready for the first bench day; nothing verified on hardware** (smoke kit per `docs/hardware/PROCUREMENT.md`, budget ~€190; authoritative state: `docs/hardware/STATUS.md`) |
 | Phase 2 | Months 5-12 | Real EEG (Cerelog/PiEEG), multimodal sync | ⏳ Planned |
 | Phase 3 | Months 12-24+ | Edge AI fusion, fNIRS, 24/7 wearability | ⏳ Planned |
 

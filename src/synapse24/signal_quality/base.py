@@ -42,7 +42,9 @@ class QualityThresholds:
 
     # EEG thresholds
     spectral_flatness_max: float = 0.5
-    alpha_ratio_min: float = 1.5
+    #: Alpha/total power fraction in 0..1 (see eeg.alpha_band_power_ratio), not
+    #: an alpha-over-other-bands ratio. 0.3 matches the Tier-1 factory value.
+    alpha_ratio_min: float = 0.3
 
     # fNIRS thresholds
     fnirs_cv_dc_max: float = 0.05
@@ -90,7 +92,8 @@ class QualityThresholds:
         - ECG Se/PPV ≥0.996 (MIT-BIH gold standard Moody 2001)
         - RMSSD MAE ≤5ms (HRV Task Force 1996 guidelines)
         - EEG flatness ≤0.3 (high-density scalp, eyes-closed alpha dominant)
-        - Alpha ratio ≥1.5 (resting eyes-closed alpha power > total)
+        - Alpha ratio ≥0.3 (alpha/total power *fraction* in 0..1; ~30-50%
+          for resting eyes-closed; the metric cannot exceed 1)
 
         Tier 2 (On-demand calibration):
         - Configurable: Protocol-specific, typically stricter than T1

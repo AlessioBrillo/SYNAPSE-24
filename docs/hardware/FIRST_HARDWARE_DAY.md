@@ -14,7 +14,7 @@ PROCUREMENT dà per posseduti "alimentatore da banco, multimetro, oscilloscopio"
 |---|---|---|---|
 | Righe 1-2 (corrente a riposo e in streaming) | **USB power meter** in linea (al posto dell'alimentatore da banco). L'INA219 del kit misura già la corrente durante la registrazione | ~10 € | No: c'è già l'INA219 |
 | Cablaggio e INA219 (carico noto, §0 e §4a della SOP) | **Multimetro** con scala mA | 15-25 € | Sì, per verificare l'INA219 e i collegamenti |
-| §4a.2 gain AD8232 (sinusoide nota 1 mVpp, 10 Hz) | Un **generatore di segnali** (modulo DDS da banco) più partitore 1000:1 con resistenze all'1 % (es. 10 kΩ + 10 Ω) | ~30-40 € | **No** per G1: la catena funziona con il gain nominale. Senza questa misura gli µV dell'ECG restano "non calibrati" (vedi §5) |
+| §4a.2 gain AD8232 (1 Vpp al generatore → 1 mVpp agli elettrodi, 10 Hz) | Un **generatore di segnali** (modulo DDS da banco) impostato a 1 Vpp, più partitore 1000:1 con resistenze all'1 % (es. 10 kΩ + 10 Ω) | ~30-40 € | **No** per G1: la catena funziona con il gain nominale. Senza questa misura gli µV dell'ECG restano "non calibrati" (vedi §5) |
 | Rumore AD8232 (§4a.1) | Nulla: ingresso in corto con un filo | 0 € | No |
 | Oscilloscopio | Nessuna riga della tabella G1 lo richiede | n.d. | No |
 | Telefono | App **nRF Connect** (Android o iOS) per vedere i servizi BLE | gratis | Sì |
@@ -48,7 +48,7 @@ Segui `BRINGUP_SOP.md` nell'ordine; i punti dove serve qualcosa in più:
 
    Dopo la misura del gain (§4a.2) scrivi il valore misurato **nell'NVS della banda**, non solo in Kconfig:
 
-   `uv run python scripts/factory_calibrate.py --port COM3 --gain-json data/calibration/gain.json --led 1F,1F --instrument GEN-42 --uncertainty 5 --fw 1.0.0 --operator "<nome>"`
+   `uv run python scripts/factory_calibrate.py --port COM3 --gain-json data/calibration/gain.json --led 1F,1F --battery 1000 --instrument GEN-42 --fw 1.0.0 --operator "<nome>" --uncertainty 5 --reboot`
 
    Il bias IMU si calcola con `scripts/calibrate_imu.py` su 10 s di banda ferma e si passa con `--imu-json`; lo sweep dei LED con `scripts/ppg_sweep.py`.
 
@@ -57,9 +57,9 @@ Segui `BRINGUP_SOP.md` nell'ordine; i punti dove serve qualcosa in più:
 6. **§4a.1 Rumore.** Cortocircuita RA, LA e RL con un filo (nessun elettrodo sul corpo), registra 60 s con il validatore e poi:
    `uv run python scripts/g1_measure.py noise data/processed/live_validation/synapse_live_<timestamp>.xdf`
    Il validatore potrà segnare FAIL sui gate di HR e qualità perché non c'è un battito: è atteso, interessa solo l'XDF. Se il file non viene scritto, registra con LabRecorder (SOP §5).
-7. **§4a.2 Gain (opzionale per G1, obbligatorio per il prodotto).** Con il generatore (1 mVpp a 10 Hz applicati tra RA e LA tramite il partitore, RL a massa del partitore) registra 60 s e poi:
-   `uv run python scripts/g1_measure.py gain <xdf> --freq 10 --applied-mvpp 1 --serial SYN-XXXXXXXXXXXX > data/calibration/gain.json`
-   Lo strumento stampa JSON su stdout: reindirizzalo come sopra. Il risultato contiene `gain_measured` e `sdkconfig_ecg_gain`: passa quest'ultimo a `factory_calibrate.py --gain-json` (passo 4). **Non** serve più ricompilare per ogni unità: il gain misurato vive nel record NVS. `CONFIG_SYNAPSE_ECG_GAIN` resta il default di fabbrica e `ecg_config.gain_measured` in `hardware.yaml` resta documentazione. Lo strumento rifiuta un flusso saturato o senza la sinusoide, invece di dare un numero.
+7. **§4a.2 Gain (opzionale per G1, obbligatorio per il prodotto).** Fuori dal corpo, imposta il generatore a **1 Vpp**, sinusoide a 10 Hz: il **partitore 1000:1** (resistenze all'1 %) porta **1 mVpp agli elettrodi** (RA e LA, con RL a massa del partitore). Non impostare il generatore a 1 mVpp: dopo il partitore sarebbero 1 µVpp. Registra 60 s e poi:
+   `uv run python scripts/g1_measure.py gain <xdf> --freq 10 --applied-mvpp 1 --configured-gain <gain-attualmente-in-uso> > data/calibration/gain.json`
+   `--applied-mvpp 1` è il segnale **agli elettrodi** (1 mVpp), non quello letto sul generatore (1 Vpp): passa `1`, non `1000`. `<gain-attualmente-in-uso>` è il gain che la banda sta usando adesso (quello del record NVS, o 1100 se non è ancora calibrata): senza questo valore il numero calcolato è sbagliato. Lo strumento stampa JSON su stdout: reindirizzalo esattamente come sopra in `data/calibration/gain.json`, l'unico percorso usato anche da `factory_calibrate.py --gain-json` (passo 4). Il risultato contiene `gain_measured` e `sdkconfig_ecg_gain`: passa quest'ultimo a `factory_calibrate.py --gain-json`. **Non** serve più ricompilare per ogni unità: il gain misurato vive nel record NVS. `CONFIG_SYNAPSE_ECG_GAIN` resta il default di fabbrica e `ecg_config.gain_measured` in `hardware.yaml` resta documentazione. Lo strumento rifiuta un flusso saturato o senza la sinusoide, invece di dare un numero.
 8. **Tabella G1 di PROCUREMENT.** Le righe 3, 4, 8, 9, 11 le scrive il validatore. Solo le righe **1 e 2** (corrente a riposo e in streaming misurate a mano) vanno in un file JSON passato con `--bench-values <file>` insieme a `--verified-by "<nome>"`: il validatore rifiuta qualsiasi altra chiave. Le righe 5 e 6 (HR e RMSSD) non si mettono lì: i riferimenti umani vanno in `validation.manual_hr_bpm` e `validation.ground_truth_ecg_path` di `--session-overrides`, e la firma indipendente **deve** venire da `--verified-by` in riga di comando (un `verified_by` dentro l'overlay non può firmare la propria misura). La riga 7 la calcola il gate di qualità; la 10 è N/A a G1. Usa `--gate-report <percorso>` per tenere un report per ogni tentativo: `gate_report.json` non si scrive mai a mano. HR contro il conteggio manuale (riga 5): 30 s di polso contati con un timer mentre il PPG registra.
 9. **Soak (6 ore, a batteria):** usa il comando eseguibile di PROCUREMENT, `uv run python scripts/bench_suite.py soak --live --manifest data/sessions/<data>/manifest.json --duration 21600`: è il bench suite a scrivere `evidence/T12_*.json`, non il solo validatore.
 

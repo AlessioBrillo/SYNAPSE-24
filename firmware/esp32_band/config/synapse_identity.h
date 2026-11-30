@@ -10,7 +10,9 @@
 #ifndef SYNAPSE_IDENTITY_H
 #define SYNAPSE_IDENTITY_H
 
+#include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include "esp_err.h"
 
 #ifdef __cplusplus
@@ -25,6 +27,14 @@ extern "C" {
  * @param fallback Serial to persist on first boot, e.g. from the six MAC bytes.
  */
 esp_err_t synapse_identity_init(const char *fallback);
+
+/**
+ * @brief Reject the all-zero MAC a failed eFuse read leaves behind.
+ *
+ * A zeroed MAC formats as SYN-000000000000, which looks structurally valid to
+ * a host reader. Identity creation must never be attempted from it.
+ */
+bool synapse_identity_mac_is_valid(const uint8_t mac[6]);
 
 /** @return the stable serial (never NULL after a successful init). */
 const char *synapse_identity_serial(void);

@@ -7,6 +7,7 @@ and provides multi-stream LSL synchronization for SYNAPSE-24 tiered acquisition.
 from __future__ import annotations
 
 import json
+import struct
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -519,41 +520,321 @@ def channel_units_from_info(info: dict[str, Any]) -> list[str]:
         return []
 
 
+# Numeric LSL/XDF channel formats -> bytes per channel value. This mirrors
+# ``xdf_correction._CHANNEL_FORMAT_BYTES``; it is local to avoid a circular
+# import (xdf_correction imports this module). ``double64`` is LSL's name for
+# float64 and is included because the SDK writer declares it in some fixtures.
+_NUMERIC_FORMAT_BYTES: dict[str, int] = {
+    "int8": 1,
+    "int16": 2,
+    "int32": 4,
+    "int64": 8,
+    "float32": 4,
+    "float64": 8,
+    "double64": 8,
+}
+_STRING_FORMATS = frozenset({"string", "string_utf8"})
+# Above this size the raw-chunk scan is skipped (see validate_xdf).
+MAX_RAW_SCAN_BYTES = 256 * 1024 * 1024
+
+
+@dataclass(frozen=True)
+class _RawXdfScan:
+    """Facts read straight from the XDF chunks, before pyxdf re-times anything."""
+
+    formats: dict[int, tuple[str, int]]
+    widths: dict[int, list[int | None]]
+    timestamps: dict[int, list[float]]
+
+
+def _read_varlen_at(data: bytes, offset: int) -> tuple[int, int]:
+    """Return ``(value, bytes consumed)`` of the XDF varlen int at ``offset``."""
+    sizes = {1: 1, 4: 4, 8: 8}
+    if offset >= len(data) or data[offset] not in sizes:
+        raise ValueError(f"invalid varlen prefix at byte {offset}")
+    size = sizes[data[offset]]
+    end = offset + 1 + size
+    if end > len(data):
+        raise ValueError(f"truncated varlen int at byte {offset}")
+    return int.from_bytes(data[offset + 1 : end], "little"), 1 + size
+
+
+def _scan_numeric_chunk(payload: bytes, n_channels: int) -> tuple[int | None, list[float]]:
+    """Infer the bytes per channel value from a SAMPLES chunk's exact byte count.
+
+    Every sample is ``[u8 timestamp flag][f64 timestamp if flag][values...]``.
+    Trying each plausible width and requiring the parse to end exactly at the
+    chunk end makes the inference independent of the *declared* format, which
+    is the point: the SDK writer encodes numeric values as float32 whatever
+    the header says, while the correction pass slices them by the declared
+    width.
+    """
+    try:
+        n_samples, cursor = _read_varlen_at(payload, 0)
+    except ValueError:
+        return None, []
+    for width in (1, 2, 4, 8):
+        pos = cursor
+        stamps: list[float] = []
+        ok = True
+        for _ in range(n_samples):
+            if pos >= len(payload):
+                ok = False
+                break
+            flag = payload[pos]
+            pos += 1
+            if flag:
+                if pos + 8 > len(payload):
+                    ok = False
+                    break
+                stamps.append(struct.unpack_from("<d", payload, pos)[0])
+                pos += 8
+            if pos + width * n_channels > len(payload):
+                ok = False
+                break
+            pos += width * n_channels
+        if ok and pos == len(payload):
+            return width, stamps
+    return None, []
+
+
+def _scan_string_chunk(payload: bytes, n_channels: int) -> list[float]:
+    """Extract sample timestamps from a string SAMPLES chunk (no width check)."""
+    try:
+        n_samples, cursor = _read_varlen_at(payload, 0)
+    except ValueError:
+        return []
+    pos = cursor
+    stamps: list[float] = []
+    for _ in range(n_samples):
+        if pos >= len(payload):
+            return []
+        flag = payload[pos]
+        pos += 1
+        if flag:
+            if pos + 8 > len(payload):
+                return []
+            stamps.append(struct.unpack_from("<d", payload, pos)[0])
+            pos += 8
+        for _channel in range(n_channels):
+            try:
+                length, size = _read_varlen_at(payload, pos)
+            except ValueError:
+                return []
+            pos += size + length
+            if pos > len(payload):
+                return []
+    return stamps if pos == len(payload) else []
+
+
+def _raw_scan_xdf(file_path: Path) -> _RawXdfScan:
+    """Read stream headers, encoded sample widths and raw sample timestamps."""
+    import xml.etree.ElementTree as ET
+
+    blob = file_path.read_bytes()
+    pos = len(XDF_MAGIC) if blob.startswith(XDF_MAGIC) else 0
+    formats: dict[int, tuple[str, int]] = {}
+    widths: dict[int, list[int | None]] = {}
+    timestamps: dict[int, list[float]] = {}
+
+    while pos + 2 <= len(blob):
+        try:
+            chunk_len, consumed = _read_varlen_at(blob, pos)
+        except ValueError:
+            break
+        pos += consumed
+        if pos + 2 > len(blob):
+            break
+        tag = struct.unpack_from("<H", blob, pos)[0]
+        pos += 2
+        stream_id: int | None = None
+        if tag in (
+            XDF_CHUNK_TAGS["STREAMHEADER"],
+            XDF_CHUNK_TAGS["SAMPLES"],
+            XDF_CHUNK_TAGS["CLOCK"],
+        ):
+            if pos + 4 > len(blob):
+                break
+            stream_id = struct.unpack_from("<I", blob, pos)[0]
+            pos += 4
+        data_len = chunk_len - 2 - (4 if stream_id is not None else 0)
+        if data_len < 0 or pos + data_len > len(blob):
+            break
+        data = blob[pos : pos + data_len]
+        pos += data_len
+        if stream_id is None:
+            continue
+
+        if tag == XDF_CHUNK_TAGS["STREAMHEADER"]:
+            try:
+                root = ET.fromstring(data)
+            except ET.ParseError:
+                continue
+            channel_format = (root.findtext("channel_format") or "float32").strip()
+            channel_count = int(root.findtext("channel_count") or "1")
+            formats[stream_id] = (channel_format, channel_count)
+        elif tag == XDF_CHUNK_TAGS["SAMPLES"]:
+            channel_format, channel_count = formats.get(stream_id, ("float32", 1))
+            if channel_format in _STRING_FORMATS:
+                stamps = _scan_string_chunk(data, channel_count)
+                if stamps:
+                    timestamps.setdefault(stream_id, []).extend(stamps)
+            else:
+                width, stamps = _scan_numeric_chunk(data, channel_count)
+                widths.setdefault(stream_id, []).append(width)
+                if stamps:
+                    timestamps.setdefault(stream_id, []).extend(stamps)
+
+    return _RawXdfScan(formats=formats, widths=widths, timestamps=timestamps)
+
+
+def _gap_stats(timestamps: npt.NDArray[np.float64], nominal_srate: float) -> dict[str, Any]:
+    """Count sample-time holes larger than the stream's own sample interval."""
+    ts = np.asarray(timestamps, dtype=np.float64)
+    ts = ts[np.isfinite(ts)]
+    if ts.size < 2:
+        return {"gap_count": 0, "max_gap_s": 0.0, "total_gap_s": 0.0}
+    diffs = np.diff(ts)
+    if nominal_srate > 0:
+        expected = 1.0 / nominal_srate
+        threshold = 1.5 * expected  # tolerate jitter, not a missing frame
+    else:
+        positive = diffs[diffs > 0]
+        expected = float(np.median(positive)) if positive.size else 0.0
+        threshold = 2.0 * expected if expected > 0 else float("inf")
+    gaps = diffs[diffs > threshold]
+    excess = np.maximum(gaps - expected, 0.0) if expected > 0 else gaps
+    return {
+        "gap_count": int(gaps.size),
+        "max_gap_s": float(np.max(gaps)) if gaps.size else 0.0,
+        "total_gap_s": float(np.sum(excess)),
+    }
+
+
+def _overlap_stats(stream_summaries: list[dict[str, Any]]) -> dict[str, Any]:
+    """Pairwise time-range overlap between streams (irregular streams included)."""
+    ranges = [
+        (str(s["name"]), float(s["first_timestamp"]), float(s["last_timestamp"]))
+        for s in stream_summaries
+        if s.get("first_timestamp") is not None and s.get("last_timestamp") is not None
+    ]
+    pairwise: dict[str, float] = {}
+    for i, (name_a, start_a, end_a) in enumerate(ranges):
+        for name_b, start_b, end_b in ranges[i + 1 :]:
+            key = f"{name_a} | {name_b}"
+            pairwise[key] = max(0.0, min(end_a, end_b) - max(start_a, start_b))
+    overlaps = list(pairwise.values())
+    return {
+        "pairwise_s": pairwise,
+        "min_pairwise_s": min(overlaps) if overlaps else None,
+        "all_overlap": bool(overlaps) and all(value > 0 for value in overlaps),
+    }
+
+
 def validate_xdf(file_path: Path) -> dict[str, Any]:
-    """Validate an XDF file and return stream summary."""
+    """Validate an XDF file and return a machine-readable stream summary.
+
+    Besides timestamp monotonicity and sample/timestamp counts, the summary
+    reports per-stream gap statistics (holes larger than the stream's own
+    sample interval), pairwise cross-stream time overlap, and a consistency
+    check between each stream's declared ``channel_format`` and the byte width
+    actually encoded in its SAMPLES chunks. The SDK writer encodes numeric
+    values as float32; a header that declares a different width makes the
+    correction pass slice samples at the wrong offsets, so that file is
+    marked invalid. Gaps and missing overlap are reported as *statistics*
+    (they can be legitimate for irregular streams) and do not by themselves
+    fail validation.
+    """
     file_path = Path(file_path)
     if not file_path.exists():
         raise FileNotFoundError(f"XDF file not found: {file_path}")
 
     streams, header = pyxdf.load_xdf(str(file_path))
+    # The raw scan reads the whole file to infer encoded widths. A 6 h soak is
+    # ~50 MB, but a 24/7 recording would be far larger: do not turn validation
+    # into an out-of-memory failure on the very files it is meant to check.
+    file_size = file_path.stat().st_size
+    raw_scan_skipped = file_size > MAX_RAW_SCAN_BYTES
+    raw = (
+        _RawXdfScan(formats={}, widths={}, timestamps={})
+        if raw_scan_skipped
+        else _raw_scan_xdf(file_path)
+    )
 
-    summary = {
+    summary: dict[str, Any] = {
         "file": str(file_path),
         "header": header,
         "n_streams": len(streams),
         "streams": [],
+        "raw_scan_skipped": raw_scan_skipped,
         "validation": {
             "timestamp_monotonic": True,
             "sample_count_match": True,
+            # None = not checked (oversized file), False = a real mismatch.
+            "format_width_match": None if raw_scan_skipped else True,
+            "validation_scope": "partial" if raw_scan_skipped else "full",
             "all_streams_valid": True,
         },
     }
+    if raw_scan_skipped:
+        summary.setdefault("warnings", []).append(
+            f"file is {file_size} bytes; format-width check skipped above "
+            f"{MAX_RAW_SCAN_BYTES} bytes (validation_scope=partial)"
+        )
 
     for stream in streams:
         info = stream["info"]
         time_series = stream["time_series"]
         time_stamps = stream["time_stamps"]
 
+        def _first(key: str, default: Any) -> Any:
+            value = info.get(key, default)
+            if isinstance(value, list):
+                return value[0] if value else default
+            return value if value is not None else default
+
         # Check timestamp monotonicity
         is_monotonic = np.all(np.diff(time_stamps) >= -1e-9)  # Allow tiny numerical noise
 
         duration_s = float(time_stamps[-1] - time_stamps[0]) if len(time_stamps) > 1 else 0.0
-        stream_summary = {
-            "name": info.get("name", [""])[0],
-            "type": info.get("type", [""])[0],
-            "channel_count": info.get("channel_count", [0])[0],
-            "nominal_srate": info.get("nominal_srate", [0])[0],
-            "source_id": info.get("source_id", [""])[0],
+        nominal_srate = float(_first("nominal_srate", 0.0) or 0.0)
+        channel_format = str(_first("channel_format", "float32"))
+        raw_id = info.get("stream_id")
+        if isinstance(raw_id, list | tuple | np.ndarray) and len(raw_id):
+            raw_id = raw_id[0]
+        # pyxdf returns a plain int for stream_id (other keys are 1-element lists).
+        stream_id = int(raw_id) if isinstance(raw_id, int | np.integer) else None
+
+        declared_width = _NUMERIC_FORMAT_BYTES.get(channel_format)
+        encoded_widths = raw.widths.get(stream_id, []) if stream_id is not None else []
+        encoded_width = encoded_widths[0] if encoded_widths else None
+        if channel_format in _STRING_FORMATS or declared_width is None or not encoded_widths:
+            width_match: bool | None = None  # not checkable
+        else:
+            width_match = all(width == declared_width for width in encoded_widths)
+            if not width_match:
+                summary["validation"]["format_width_match"] = False
+
+        # Raw (un-dejittered) sample timestamps reveal holes that pyxdf's
+        # default dejitter pass would otherwise smooth away.
+        raw_timestamps = raw.timestamps.get(stream_id, []) if stream_id is not None else []
+        gap_source = (
+            np.asarray(raw_timestamps, dtype=np.float64)
+            if len(raw_timestamps) >= 2
+            else np.asarray(time_stamps, dtype=np.float64)
+        )
+        gaps = _gap_stats(gap_source, nominal_srate)
+
+        stream_summary: dict[str, Any] = {
+            "name": str(_first("name", "")),
+            "type": str(_first("type", "")),
+            "channel_count": int(_first("channel_count", 0)),
+            "nominal_srate": nominal_srate,
+            "source_id": str(_first("source_id", "")),
+            "channel_format": channel_format,
+            "declared_bytes_per_value": declared_width,
+            "encoded_bytes_per_value": encoded_width,
+            "format_width_match": width_match,
             "channel_units": channel_units_from_info(info),
             "n_samples": len(time_series),
             "duration_s": duration_s,
@@ -563,6 +844,7 @@ def validate_xdf(file_path: Path) -> dict[str, Any]:
             "last_timestamp": float(np.max(time_stamps)) if len(time_stamps) else None,
             "actual_srate": len(time_series) / duration_s if duration_s > 0 else 0.0,
             "timestamp_monotonic": bool(is_monotonic),
+            **gaps,
         }
 
         if not is_monotonic:
@@ -573,8 +855,12 @@ def validate_xdf(file_path: Path) -> dict[str, Any]:
 
         summary["streams"].append(stream_summary)
 
+    summary["overlap"] = _overlap_stats(summary["streams"])
+    summary["validation"]["cross_stream_overlap"] = bool(summary["overlap"]["all_overlap"])
     summary["validation"]["all_streams_valid"] = (
-        summary["validation"]["timestamp_monotonic"] and summary["validation"]["sample_count_match"]
+        summary["validation"]["timestamp_monotonic"]
+        and summary["validation"]["sample_count_match"]
+        and summary["validation"]["format_width_match"] is not False
     )
 
     return summary

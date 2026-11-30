@@ -46,18 +46,21 @@ def spectral_flatness(eeg_signal: npt.NDArray[np.float64], sampling_rate: int) -
 
 
 def alpha_band_power_ratio(eeg_signal: npt.NDArray[np.float64], sampling_rate: int) -> float:
-    """Compute alpha band power ratio (alpha / total power).
+    """Compute the alpha-band power *fraction* (alpha power / total power).
 
-    For eyes-closed resting state, alpha (8-13 Hz) should dominate.
-    Ratio > 1.5 indicates good quality alpha rhythm.
-    Ratio < 1.0 suggests poor signal or eyes-open/drowsy state.
+    The result is a fraction in 0..1: alpha is part of the total, so it can
+    never exceed 1. For eyes-closed resting state alpha (8-13 Hz) dominates
+    (~0.3-0.5 of total power in the physiological band); ``QualityThresholds``
+    therefore compares this fraction against ``alpha_ratio_min`` (0.3 at
+    Tier 1), never against the old, impossible ">= 1.5" threshold.
 
     Args:
         eeg_signal: EEG signal (1D array)
         sampling_rate: Sampling rate in Hz
 
     Returns:
-        Alpha band power ratio
+        Alpha power fraction in 0..1 (0 when the signal is too short or has no
+        power in the physiological band)
     """
     if len(eeg_signal) < sampling_rate:
         return 0.0

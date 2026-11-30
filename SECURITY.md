@@ -1,4 +1,8 @@
-# Security Policy
+# Security Policy — canonical
+
+This is the single canonical security policy for SYNAPSE-24.
+[`compliance/SECURITY.md`](compliance/SECURITY.md) is a short pointer to it.
+The data-handling position is in [`compliance/PRIVACY.md`](compliance/PRIVACY.md).
 
 ## Supported Versions
 
@@ -15,9 +19,11 @@ If you discover a security vulnerability, please report it responsibly:
 
 1. **Do not open a public issue.** Public issues expose the vulnerability before
    it can be fixed.
-2. Send details to the maintainer via GitHub Security Advisories
-   (https://github.com/AlessioBrillo/SYNAPSE-24/security/advisories/new) or
-   email the repository owner directly.
+2. Preferred: report privately via GitHub Security Advisories
+   (https://github.com/AlessioBrillo/SYNAPSE-24/security/advisories/new), or
+   email the repository owner directly. If private reporting is unavailable,
+   open a public issue titled **"Security contact request"** with **no
+   technical details**; the maintainer will move the conversation private.
 3. Include:
    - A clear description of the vulnerability and its impact
    - Steps to reproduce (firmware, host SDK, backend API, or CI/CD path)
@@ -36,9 +42,22 @@ In scope:
 
 Out of scope:
 - Third-party data imported into the repository (public datasets such as
-  WESAD, MIT-BIH, Sleep-EDF, DEAP, fNIRS) — report dataset issues to their
-  original authors.
+  WESAD, MIT-BIH, Sleep-EDF, DEAP) — report dataset issues to their original
+  authors.
+- Vulnerabilities in third-party dependencies that are not exploitable through
+  SYNAPSE-24 (report those upstream).
 - Physical hardware security (side-channel, JTAG, physical access to the pod).
+
+Given the data handled (recorded XDF/LSL biosignals, BLE/Wi-Fi provisioning and
+OTA flows), see [`compliance/PRIVACY.md`](compliance/PRIVACY.md) for the
+data-handling position.
+
+## What to expect
+
+This is a small-maintainer research project: there is no contractual SLA. We
+aim to acknowledge reports within 7 days and to agree a disclosure date with
+the reporter, typically within 90 days. No bounties are offered (see Policy
+below).
 
 ## Security Features
 

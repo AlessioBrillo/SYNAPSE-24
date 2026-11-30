@@ -1,200 +1,151 @@
 ---
 name: synapse-dataset-ingestion
-description: Unified pipeline for PhysioNet (MIT-BIH, Sleep-EDF, PTB-XL), WESAD, DEAP, fNIRS datasets with LSL/XDF output and quality metrics.
-when_to_use: Adding new public datasets, processing PhysioNet archives, WESAD/DEAP multimodal fusion, Sleep-EDF sleep staging, fNIRS motion artifact data.
+description: Ingest the implemented public datasets (MIT-BIH, Sleep-EDF, DEAP, WESAD) into XDF with quality metrics; WESAD needs a manual download.
+when_to_use: Adding or running a public-dataset ingestion pipeline, processing PhysioNet archives, checking XDF output and baseline claims.
 user-invocable: true
 ---
 
 # SYNAPSE Dataset Ingestion Skill
 
-This skill standardizes ingestion of all public datasets used in SYNAPSE-24 Phase 0. Every dataset follows the same pipeline: **Download → Extract → Quality Assessment → LSL Stream → XDF Export**.
+This skill covers **only the datasets and APIs that exist in this repository**.
+The pipeline is **download/extract → load → process (quality metrics) → XDF
+export**. Ingestion writes XDF files; it does not start LSL streams. Live LSL
+sources belong to `synapse24.acquisition` (`lsl_gateway.py`, `live_lsl_sync.py`).
 
-## Supported Datasets
+## What is implemented
 
-| Dataset | Modalities | Subjects/Records | Sampling Rates | Use Case |
-|---------|------------|------------------|----------------|----------|
-| **MIT-BIH Arrhythmia** | ECG (MLII, V1) | 48 records | 360 Hz | R-peak validation, arrhythmia detection |
-| **PTB-XL** | 12-lead ECG | 21,837 records | 100/500 Hz | Large-scale ECG pretraining |
-| **Sleep-EDF Expanded** | EEG (Fpz-Cz, Pz-Oz), EOG, EMG | 197 PSGs | 100 Hz | Sleep staging, EEG quality |
-| **WESAD** | Chest: ECG/EDA/EMG/Resp/Temp/ACC (700Hz); Wrist: BVP/EDA/Temp/ACC (64/4/32Hz) | 15 subjects | Multi-rate | Multimodal stress/affect fusion |
-| **DEAP** | EEG (32ch), Peripheral (PPG, EDA, Resp, Temp) | 32 subjects | 128 Hz | EEG+peripheral fusion, valence/arousal |
-| **fNIRS Motion Artifact** | fNIRS + EEG + ACC | Multiple | 10 Hz / 1 kHz | fNIRS artifact removal benchmark |
+| Dataset | Module | Modalities | Notes |
+|---|---|---|---|
+| **MIT-BIH Arrhythmia** | `synapse24.ingestion.mitbih` | ECG (MLII), gold R-peak annotations | 48 records, 360 Hz; downloaded with `wfdb` |
+| **Sleep-EDF Expanded** | `synapse24.ingestion.sleep_edf` | EEG (Fpz-Cz, Pz-Oz), EOG, EMG + hypnogram | Direct HTTP download of PSG/hypnogram EDF pairs; closure subjects `SC4001`, `SC4101` by default |
+| **DEAP** | `synapse24.ingestion.deap` | 32-channel EEG + peripheral (PPG, EDA, Resp, Temp) | 128 Hz; `download_deap()` exists; check availability before a full run |
+| **WESAD** | `synapse24.ingestion.wesad` | Chest ECG/EDA/EMG/Resp/Temp/ACC (700 Hz), wrist BVP/EDA/Temp/ACC | UCI mirrors are frequently unavailable: **manual download required** — fetch `wesad.zip` for dataset 465 from <https://archive.ics.uci.edu/dataset/465/wesad>, place/extract it under `data/wesad/WESAD/` (subjects `S2`–`S17` except `S12`), then ingest offline. `download_wesad()` is a best-effort helper, not a guarantee. |
+| **Cerelog EEG** | `synapse24.ingestion.cerelog_eeg` | Bench EEG from the Cerelog device | Hardware-gated (G2); not a public dataset |
 
-## Unified Ingestion Interface
+**Not implemented — do not claim these work:** PTB-XL ingestion, fNIRS motion
+artifact ingestion, `DatasetIngestionPipeline`, `QualityThresholds` as a public
+ingestion facade, and any `LSLReplayServer`/replay server. There is no unified
+`pipeline.ingest(dataset=...)` entry point: call the `ingest_<dataset>()`
+function for the dataset you actually need.
+
+## Exported API (`src/synapse24/ingestion/__init__.py`)
 
 ```python
-from synapse24.ingestion import DatasetIngestionPipeline
-
-pipeline = DatasetIngestionPipeline(
-    data_root=Path("data"),
-    output_root=Path("data/processed"),
-    quality_thresholds=QualityThresholds.for_tier(Tier.T1),  # Strict for validation
+from synapse24.ingestion import (
+    ingest_mitbih,  # (data_dir, output_dir, records=None, tier=Tier.T1)
+    ingest_sleep_edf,  # (data_dir, output_dir, records=None, tier=Tier.T1)
+    ingest_deap,  # (data_dir, output_dir, subjects=None, tier=Tier.T1)
+    ingest_wesad,  # (data_dir, output_dir, subjects=None, tier=Tier.T1)
+    download_mitbih,
+    download_sleep_edf,
+    download_deap,
+    download_wesad,
+    load_mitbih_record,
+    process_mitbih_record,
+    load_sleep_edf_record,
+    process_sleep_edf_subject,
+    load_deap_subject,
+    process_deap_subject,
+    load_wesad_subject,
+    process_wesad_subject,
+    extract_chest_signals,
+    extract_wrist_signals,
+    segment_by_label,
+    resample_labels,
+    compute_accel_magnitude,
+    fusion_window_passes_quality_gate,
+    fusion_window_quality_to_features,
+    filter_fusion_windows_by_quality,
+    extract_native_rate_fusion_windows,
+    ingest_cerelog_eeg,
+    create_cerelog_eeg_config,
+    spectral_flatness,
+    alpha_band_power_ratio,
+    band_power,
+    write_surrogate_xdf,
+    surrogate_fusion_windows,
+    generate_surrogate_subject_results,
 )
-
-# Ingest any supported dataset
-results = pipeline.ingest(
-    dataset="wesad",
-    subjects=["S2", "S3", "S4"],  # Optional subset
-    export_xdf=True,
-    export_lsl=True,  # Stream via LSL for real-time testing
-)
-
-# Results contain:
-# - Per-subject quality metrics (JSON)
-# - XDF file path
-# - LSL stream metadata
-# - Baseline validation results
+from synapse24.signal_quality import Tier
 ```
 
-## Dataset-Specific Processing
+`ingest_<dataset>()` returns a list of per-record/per-subject dictionaries with
+the XDF path and the computed quality metrics. Exact parameter names and
+defaults are in each module's docstring; do not invent extra keyword arguments.
 
-### MIT-BIH Arrhythmia
+Example:
+
 ```python
-from synapse24.ingestion.mitbih import ingest_mitbih
+from pathlib import Path
+
+from synapse24.ingestion import ingest_mitbih
+from synapse24.signal_quality import Tier
 
 results = ingest_mitbih(
     data_dir=Path("data/mitbih"),
     output_dir=Path("data/processed"),
-    records=["100", "101", "102"],  # Or None for all 48
+    records=["100", "101", "102"],
+    tier=Tier.T1,
 )
-
-# Output per record:
-# - {record_id}_quality.json: Se, PPV, RMSSD MAE, HRV metrics
-# - {record_id}_mitbih.xdf: ECG stream + reference annotations + quality metadata
-# - mitbih_summary.json: Aggregate statistics
 ```
 
-### WESAD
+For WESAD, after the manual download:
+
 ```python
-from synapse24.ingestion.wesad import ingest_wesad
+from pathlib import Path
+
+from synapse24.ingestion import ingest_wesad
 
 results = ingest_wesad(
     data_dir=Path("data/wesad"),
     output_dir=Path("data/processed"),
-    subjects=["S2", "S3"],  # S12 missing
+    subjects=["S2", "S3"],
 )
-
-# Output per subject:
-# - {subject_id}_quality.json: ECG/PPG quality per activity segment
-# - {subject_id}_wesad.xdf: 7 streams (ECG, EDA, EMG, Resp, Temp, ACC_chest, BVP_wrist, ACC_wrist) + markers + quality
-# - wesad_summary.json: Subject list, processing status
 ```
 
-### Sleep-EDF (New)
-```python
-from synapse24.ingestion.sleep_edf import ingest_sleep_edf
+## Scripts (the supported entry points)
 
-results = ingest_sleep_edf(
-    data_dir=Path("data/sleep_edf"),
-    output_dir=Path("data/processed"),
-    subjects=["SC4001E0", "SC4002E0"],  # Or all
-)
+- `uv run python scripts/ingest_datasets.py --dataset wesad|mitbih|both --data-dir data --output-dir data/processed --subjects S2 S3 --records 100 101 --tier 1`
+  — the batch driver; only WESAD and MIT-BIH are accepted by `--dataset`.
+- `uv run python scripts/validate_baseline.py --dataset wesad|mitbih|sleep_edf|both|all`
+  — baseline checks against `docs/baselines/phase0_results.json`.
+- `uv run python scripts/download_datasets.py --datasets mitbih sleep_edf`
+  — best-effort downloads with integrity checks; WESAD hashes are **not pinned**
+  (the script fails closed with a clear message rather than accepting an
+  unverified archive — use the manual download above).
+- `uv run python -c "from synapse24.utils import validate_xdf; print(validate_xdf(Path('data/processed/S2_wesad.xdf')))"`
+  — third-party-parser validation of the XDF that was written.
 
-# Output:
-# - EEG streams (Fpz-Cz, Pz-Oz) at 100Hz
-# - Hypnogram annotations as LSL Marker stream
-# - Sleep staging quality (YASA) per epoch
-# - Spectral flatness / alpha ratio per 30s epoch
-```
+## XDF output
 
-### DEAP (New)
-```python
-from synapse24.ingestion.deap import ingest_deap
+Each `ingest_<dataset>()` writes an XDF file per record/subject through
+`synapse24.utils.io.write_xdf`. Stream names and rates are dataset-specific
+(e.g. `SYNAPSE_ECG_MITBIH_100` at 360 Hz, `SYNAPSE_ECG_WESAD_S2` at 700 Hz);
+there is no single nine-stream `SYNAPSE_*` layout shared by every dataset.
+Quality metrics live in stream metadata / the returned dictionaries, not in a
+guaranteed `SYNAPSE_Metadata` marker stream. Validate the produced file with
+`synapse24.utils.validate_xdf` before treating a baseline as measured.
 
-results = ingest_deap(
-    data_dir=Path("data/deap"),
-    output_dir=Path("data/processed"),
-    subjects=range(1, 33),
-)
+## Rules
 
-# Output:
-# - 32-channel EEG streams (128Hz)
-# - Peripheral: PPG, EDA, Resp, Temp
-# - Valence/Arousal/Dominance labels as markers
-# - EEG quality per trial (3s baseline + 60s stimulus)
-```
-
-## LSL Streaming for Real-Time Testing
-
-```python
-from synapse24.ingestion import LSLReplayServer
-
-# Replay any processed dataset via LSL for algorithm testing
-server = LSLReplayServer(
-    xdf_path=Path("data/processed/S2_wesad.xdf"),
-    real_time=True,  # Match original timing
-    loop=False,
-)
-
-server.start()
-# Streams available: SYNAPSE_ECG, SYNAPSE_PPG, SYNAPSE_ACC, SYNAPSE_Markers, SYNAPSE_Metadata
-# Connect with any LSL client (BrainFlow, MNE, OpenViBE, custom)
-```
-
-## XDF Export Specification
-
-Every dataset exports to XDF 1.0 with standardized streams:
-
-```
-XDF File Structure:
-├── Stream 0: SYNAPSE_ECG (ECG, µV, 700Hz/360Hz/100Hz)
-├── Stream 1: SYNAPSE_PPG (PPG, a.u., 64Hz/128Hz)
-├── Stream 2: SYNAPSE_EEG (EEG, µV, 100Hz/128Hz/500Hz) [multi-channel]
-├── Stream 3: SYNAPSE_ACC (ACC, g, 32Hz/700Hz) [3-channel]
-├── Stream 4: SYNAPSE_EDA (EDA, µS, 4Hz/700Hz)
-├── Stream 5: SYNAPSE_Resp (Resp, a.u., 700Hz)
-├── Stream 6: SYNAPSE_Temp (Temp, °C, 1Hz/4Hz/700Hz)
-├── Stream 7: SYNAPSE_Markers (Markers, string, irregular) [annotations, events]
-└── Stream 8: SYNAPSE_Metadata (Metadata, JSON, irregular) [quality metrics per segment]
-```
-
-Each stream's `info.desc()` contains:
-```xml
-<channels>
-  <channel>
-    <label>ECG</label>
-    <unit>µV</unit>
-    <type>ECG</type>
-  </channel>
-</channels>
-<device>
-  <manufacturer>SYNAPSE-24</manufacturer>
-  <model>Phase0-PublicData</model>
-</device>
-<acquisition>
-  <software>synapse24.ingestion</software>
-  <version>0.1.0</version>
-  <tier>1</tier>          <!-- Tier 0/1/2 -->
-  <dataset>WESAD</dataset> <!-- Source dataset -->
-  <subject>S2</subject>    <!-- Subject ID -->
-  <session>baseline</session> <!-- Segment label -->
-</acquisition>
-```
-
-## Quality Gates
-
-- [ ] All datasets download via script (no manual steps)
-- [ ] XDF validates with `pyxdf.load_xdf()` — zero errors
-- [ ] LSL replay produces monotonic timestamps per stream
-- [ ] Quality metrics match published baselines (WESAD ≥80%, MIT-BIH ≥99.6%)
-- [ ] Per-segment quality embedded in XDF metadata stream
-- [ ] New datasets follow same interface (single `ingest_<dataset>()` function)
-- [ ] Synthetic data fallback for CI (no network dependency)
-
-## Implementation Checklist for New Dataset
-
-1. Create `src/synapse24/ingestion/<dataset>.py`
-2. Implement: `download_<dataset>()`, `load_<dataset>_subject()`, `extract_<dataset>_signals()`, `process_<dataset>_subject()`, `ingest_<dataset>()`
-3. Add to `src/synapse24/ingestion/__init__.py`
-4. Add tests in `tests/test_ingestion.py` (synthetic data)
-5. Add baseline validation in `scripts/validate_baseline.py`
-6. Document in README.md dataset table
-7. Update CI workflow to cache new dataset
+1. Never claim a dataset was ingested when a download failed or the cache is a
+   poison HTML page: check the returned paths and the XDF validation result.
+2. WESAD is a **manual download**: no automatic mirror is reliable enough to
+   promise an unattended run.
+3. Do not add PTB-XL, fNIRS or a replay server to the documentation as if they
+   existed; implement (and test) them first.
+4. A new dataset follows the real module pattern: `download_<dataset>()`,
+   `load_<dataset>_*()`, `process_<dataset>_*()`, `ingest_<dataset>()`, export
+   from `synapse24.ingestion.__init__`, tests in `tests/test_<dataset>.py`, and
+   a documented baseline. Update `scripts/ingest_datasets.py`/CI caches only
+   for datasets the code actually supports.
 
 ## References
-- Roadmap.md §116-121 (dataset list), §129-133 (order of operations)
-- PhysioNet: https://physionet.org/
-- WESAD: UCI ML Repository 00465
-- DEAP: http://www.eecs.qmul.ac.uk/mmv/datasets/deap/
-- Sleep-EDF: https://physionet.org/content/sleep-edfx/1.0.0/
-- fNIRS Motion Artifact: https://physionet.org/content/fnirs-motion-artifact/1.0.0/
+
+- `src/synapse24/ingestion/__init__.py` — the authoritative API list.
+- `docs/baselines/phase0_results.json` and `scripts/validate_baseline.py` —
+  baseline claim (currently `partial`).
+- `README.md` and `Roadmap.md` — dataset inventory and sequencing.
+- PhysioNet: <https://physionet.org/> · WESAD: UCI dataset 465 ·
+  DEAP: <http://www.eecs.qmul.ac.uk/mmv/datasets/deap/> ·
+  Sleep-EDF: <https://physionet.org/content/sleep-edfx/1.0.0/>

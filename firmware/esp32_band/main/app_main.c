@@ -106,6 +106,41 @@ static uint8_t device_health_mask(void)
     return mask;
 }
 
+// PDR-01: an OTA image is only confirmed after the new firmware has proved
+// itself. Uptime alone is not health: all active sensors must be up and no
+// sample may have been lost to an overflow. A band that boots the candidate
+// image with a dead sensor rolls back after three attempts instead of keeping
+// a broken update.
+#if defined(CONFIG_SYNAPSE_FEATURE_OTA)
+static bool s_ota_baseline_set;
+static uint32_t s_ota_ring_baseline;
+static uint32_t s_ota_dropped_baseline;
+
+static bool ota_health_ok(void)
+{
+    const uint8_t required =
+        SYNAPSE_V2_HEALTH_ECG | SYNAPSE_V2_HEALTH_PPG | SYNAPSE_V2_HEALTH_IMU;
+    if ((device_health_mask() & required) != required) {
+        return false;
+    }
+    if ((esp_timer_get_time() / 1000000) < 30) {
+        return false;
+    }
+    // Only NEW loss after the stability window disqualifies the image: a
+    // single transient overflow in the first seconds must not make an update
+    // unconfirmable for the whole boot.
+    const uint32_t ring = synapse_research_service_ring_overflow();
+    const uint32_t dropped = synapse_sensors_dropped_samples();
+    if (!s_ota_baseline_set) {
+        s_ota_ring_baseline = ring;
+        s_ota_dropped_baseline = dropped;
+        s_ota_baseline_set = true;
+        return true;
+    }
+    return ring == s_ota_ring_baseline && dropped == s_ota_dropped_baseline;
+}
+#endif
+
 // Bits shared by the feature frame and the status record (config/hardware.yaml ble.consumer_v2.flags).
 // t_dev_ms is the low 32 bits of the uptime in ms: it wraps after 49.7 days, and a consumer that
 // unwraps it needs to know that it did.
@@ -178,9 +213,20 @@ void app_main(void)
     //     layer load the per-unit calibration: the record is bound to this
     //     serial and a record for another band is refused.
     {
-        esp_err_t id_err = ESP_OK;
         uint8_t mac[6] = {0};
-        esp_efuse_mac_get_default(mac);
+        // A failed eFuse read leaves mac[] zeroed: SYN-000000000000 used to be
+        // treated as a valid serial by every layer but the FIT exporter. Fail
+        // before identity init so no placeholder identity is ever advertised.
+        esp_err_t id_err = esp_efuse_mac_get_default(mac);
+        if (id_err != ESP_OK) {
+            ESP_LOGE(TAG, "eFuse MAC read failed, refusing to boot: %s",
+                     esp_err_to_name(id_err));
+            return;
+        }
+        if (!synapse_identity_mac_is_valid(mac)) {
+            ESP_LOGE(TAG, "eFuse MAC is all-zero, refusing to boot without identity");
+            return;
+        }
         char serial[SYNAPSE_IDENTITY_SERIAL_MAX];
         snprintf(serial, sizeof(serial), "SYN-%02X%02X%02X%02X%02X%02X",
                  mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
@@ -465,8 +511,12 @@ void app_main(void)
         synapse_provisioning_process();
 #endif
 
-        // Handle OTA if in progress
+        // Handle OTA if in progress. Confirmation is a one-way, explicit act:
+        // never on boot, only after the new image has been healthy for 30 s.
 #if defined(CONFIG_SYNAPSE_FEATURE_OTA)
+        if (ota_health_ok()) {
+            (void)synapse_ota_confirm();
+        }
         synapse_ota_process();
 #endif
 

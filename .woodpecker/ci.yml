@@ -2,7 +2,8 @@
 # contract, phase 1 dry-run, tests cov>=80, onboarding cov>=80, SDK tests,
 # format conformance, fail-on-skip firmware host gate and ESP-IDF band build.
 # Not included: baseline-validation
-# (downloads datasets), triage-model, PyPI release, firmware-ci.yml matrix.
+# (downloads datasets), triage-model, PyPI release, or firmware builds beyond
+# the firmware-band step below (there is no separate firmware-ci.yml).
 # Local: `ci-local`.
 when:
   - event: [push, manual]
@@ -44,6 +45,9 @@ steps:
       # the XDF ones. A format that only this project can read is not a
       # product format.
       - uv run --no-sync pytest tests/test_format_conformance.py -v --no-cov
+      # Signed OTA verification/rollback chain: a tampered image or a wrong key
+      # must fail here, before firmware ever sees the bundle.
+      - uv run --no-sync pytest tests/test_ota_sign.py -v --no-cov
       # The device layer has its own suite and its own coverage target: the
       # SDK is a separate package (Apache-2.0) with its own tests.
       # --no-sync: the environment is already synced, and a test step must not

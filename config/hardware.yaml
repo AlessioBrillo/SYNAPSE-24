@@ -23,8 +23,10 @@ pods:
     status: active                    # check_contract validates every active pod
     name: "Forearm Hub (Tier 0 Continuous)"
     board_type: "ESP32_BAND"          # firmware/esp32_band
-    build_variant: "band-bench"       # G1 image: smoke-kit core + USB factory shell;
-                                       # band-product is the (later) commercial image
+    # The flashed image is NOT a property of the hardware manifest: the single
+    # source of truth is bringup.firmware.build_variant in hardware_bringup.yaml
+    # (G1: band-bench, smoke-kit core + USB factory shell). A second copy here
+    # used to let the gate expect a different image than the one on the band.
 
     modalities: ["ecg", "ppg", "imu"]
     tier: 0

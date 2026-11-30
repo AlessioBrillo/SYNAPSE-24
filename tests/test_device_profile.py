@@ -84,8 +84,11 @@ def test_the_configured_image_is_the_one_that_allows_configuration() -> None:
 
     hw = yaml.safe_load((ROOT / "config" / "hardware.yaml").read_text(encoding="utf-8"))
     bring = yaml.safe_load((ROOT / "config" / "hardware_bringup.yaml").read_text(encoding="utf-8"))
-    variant = hw["pods"][0]["build_variant"]
-    assert variant == bring["bringup"]["firmware"]["build_variant"] == "band-bench"
+    # The flashed image is a bringup choice; hardware.yaml must not carry a
+    # second copy that can disagree with what is on the band.
+    assert "build_variant" not in hw["pods"][0]
+    variant = bring["bringup"]["firmware"]["build_variant"]
+    assert variant == "band-bench"
     defaults_file = variant.removeprefix("band-")
     defaults = (ROOT / "firmware" / "esp32_band" / f"sdkconfig.defaults.{defaults_file}").read_text(
         encoding="utf-8"

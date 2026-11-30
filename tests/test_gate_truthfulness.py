@@ -125,7 +125,6 @@ class TestGateStates:
 
         for name in (
             "hr_accuracy",
-            "rmssd_accuracy",
             "ppg_sqi",
             "ppg_map",
             "power_telemetry_measured",
@@ -133,6 +132,10 @@ class TestGateStates:
         ):
             assert by_name[name].required is True, name
             assert by_name[name].passed is False, name
+        # T08 RMSSD is investigational: visible, failing, never a blocking gate.
+        assert by_name["rmssd_accuracy"].investigational is True
+        assert by_name["rmssd_accuracy"].required is False
+        assert by_name["rmssd_accuracy"].passed is False
         assert by_name["tier1_sync_1ms"].required is False
         assert _overall_pass(gates) is False
 
@@ -414,7 +417,8 @@ class TestSessionGovernance:
         validator.session_kind = "bench"
         bench = validator._required_gates()
         assert "hr_accuracy" in human
-        assert "rmssd_accuracy" in human
+        assert "rmssd_accuracy" not in human  # T08 is investigational, not blocking
+        assert "rmssd_accuracy" in validator._investigational_gates()
         assert "hr_accuracy" not in bench
         assert "rmssd_accuracy" not in bench
         assert "flashed_config_matches_contract" in bench

@@ -49,7 +49,7 @@ Nota: il gate completo su questa macchina Windows può esaurire la memoria. La p
 5. Installa **nRF Connect** (Android o iOS, gratis): serve per vedere il servizio di ricerca e le caratteristiche (§4) e per scoprire l'indirizzo BLE della banda. Senza app non puoi compilare T02/T03.
 6. Scopri la porta seriale reale invece di dare per scontato `COM3`: apri `Gerenciador de Dispositivos`/Device Manager, oppure esegui
    `uv run python -m serial.tools.list_ports`. Sostituisci `COM3` in tutti i comandi con la porta trovata.
-7. Installa **LabRecorderCLI**: upstream distribuisce uno ZIP (`LabRecorder-1.18.1-Win_x86_64.zip`), non un installer. Estrailo in `C:\Program Files\LabRecorder\` (percorso già cercato dal codice) e installa il **Visual C++ Redistributable** se richiesto. Se lo estrai altrove il soak non trova l'eseguibile.
+7. Installa **LabRecorderCLI**: upstream distribuisce uno ZIP (`LabRecorder-1.18.1-Win_x86_64.zip`), non un installer. Scaricalo da <https://github.com/labstreaminglayer/App-LabRecorder/releases> ed estrailo in `C:\Program Files\LabRecorder\`, così che esista `C:\Program Files\LabRecorder\LabRecorderCLI.exe` (il primo percorso cercato da `src/synapse24/utils/labrecorder.py`). Installa il **Visual C++ Redistributable** se richiesto. Se lo estrai altrove il soak non trova l'eseguibile, a meno che non imposti `SYNAPSE_LABRECORDER_CLI` sul `.exe`.
 8. Tieni a portata di mano il **log di fabbrica** della banda: il firmware stampa sempre `I2C scan: 0x.. answers`, ma il test T03 richiede un log fresco. Salva l'output del comando successivo in `data/live_validation/boot_<data>.log`.
 
 ---
@@ -69,9 +69,22 @@ Prima di dare corrente, controlla fisicamente ogni pezzo. Segna ogni riga con OK
 | 7 | INA219 | Controlla l'indirizzo 0x40 e lo shunt 0,1 Ω | Deve rispondere sull'I²C |
 | 8 | Elettrodi | Confezione integra | Monouso, pelle integra |
 
-Prima di alimentare: con il multimetro verifica che **3V3 non sia in corto con GND** e che i pin usati siano quelli giusti: SDA **8**, SCL **9**, ECG **1**, INT PPG **5**, INT IMU **6**, lead-off **15**, sync **10**. Non usare mai i GPIO 26-37: su questa scheda sono flash e PSRAM.
+Prima di alimentare: con il multimetro verifica che **3V3 non sia in corto con GND** e che i pin usati siano quelli giusti: SDA **8**, SCL **9**, ECG **1**, INT PPG **5**, INT IMU **6**, lead-off **15**, sync **10**. Non usare mai i GPIO 26-37: su questa scheda sono flash e PSRAM. Il pin map lo verifica T03 dal log `answers`: non è una riga da firmare a mano in T01.
 
-Dove scriverlo: `data/live_validation/incoming_<data>.json`.
+Dove scriverlo: la tabella con OK/KO in `data/live_validation/incoming_<data>.json`. I **valori misurati** che T01 deve poter controllare vanno invece in `data/live_validation/incoming_observations.json` (percorso alternabile con la variabile d'ambiente `SYNAPSE_INCOMING_OBSERVATIONS`):
+
+```json
+{
+  "n8r8_marking": "ESP32-S3-WROOM-1 N8R8",
+  "n8r8_photo": "data/live_validation/incoming_<data>/n8r8.jpg",
+  "v3v3_gnd_ohms": 120000,
+  "meter_id": "DMM-17",
+  "battery_voltages_v": [3.9, 4.05],
+  "ina219_0x40_source": "T03: 0x40 answers"
+}
+```
+
+Senza questi valori (o senza `--verified-by`) T01 è FAIL: un nome da solo non è una misura. La tensione di ogni cella deve essere tra **3,6 e 4,2 V**; una resistenza 3V3/GND bassa è un corto e fa fallire la riga.
 
 ---
 
@@ -92,7 +105,7 @@ Perché: un `sdkconfig` vecchio conserva valori vecchi (ad esempio il gain). È 
 uv run python scripts/build_and_flash_firmware.py --variant band-bench --port COM3 --clean --monitor
 ```
 
-   Il `--monitor` apre `idf.py monitor` e tiene occupata la porta: **chiudi il monitor (Ctrl+]) prima di qualunque comando successivo** che usa `--port COM3` (calibrazione, factory dump). Se l'IMU è cablata con AD0 alto, chiedi al responsabile la variante `band-bench-ad0` e cambia `build_variant` nel file di configurazione di bringup: non modificare Kconfig e non scrivere a mano l'indirizzo nel log.
+   Il `--monitor` apre `idf.py monitor` e tiene occupata la porta: **chiudi il monitor (Ctrl+]) prima di qualunque comando successivo** che usa `--port COM3` (calibrazione, factory dump). Se l'IMU è cablata con AD0 alto (0x69), **è il responsabile a scegliere la variante**: ti consegna la banda già flashata con l'immagine `band-bench-ad0`, che lui compila con `uv run python scripts/build_and_flash_firmware.py --variant band-bench-ad0 --port COM3 --clean --monitor`. Tu non modifichi `build_variant`, `config/hardware_bringup.yaml`, Kconfig o l'indirizzo nel log: se la boot log dice `0x68` su una scheda AD0-alto, fermati e segnala che è stata flashata l'immagine sbagliata (vedi T03).
 
 3. Nel log devi vedere, nell'ordine:
    - `port 0 up: SDA=8 SCL=9`
@@ -126,10 +139,10 @@ La regola è: **si misura, si scrive nel record, si verifica che la banda legga 
 
 ```powershell
 # 1. Scrittura USB: crea il record host con provenance completa (prima di ogni scrittura BLE)
-uv run python scripts/factory_calibrate.py --port COM3 --gain-json data/live_validation/gain.json --led 1F,1F --operator "A. Brillo" --instrument "GEN-42" --fw "v1.0.0" --uncertainty 2 --battery 1000 --reboot
+uv run python scripts/factory_calibrate.py --port COM3 --gain-json data/calibration/gain.json --led 1F,1F --operator "A. Brillo" --instrument "GEN-42" --fw "v1.0.0" --uncertainty 5 --battery 1000 --reboot
 ```
 
-**Prima di scrivere via BLE, associa la banda nel sistema operativo** (impostazioni Bluetooth del PC → "Pair"/"Aggiungi dispositivo"). La characteristic del device-config è marcata `WRITE_ENC`: senza pairing il client BLE non può scriverla. Il firmware usa Just Works (`sm_mitm = 0`) e **nessun bonding** (`sm_bonding = 0`, nessun key store): l'associazione vale per quella connessione, quindi ripetila su ogni host o adapter che scrive il profilo. Protegge da un ascoltatore passivo, ma non è protezione MITM: non descrivere questa configurazione come una postura di sicurezza definitiva (vedi `../../compliance/PRIVACY.md`).
+**PREFLIGHT — prima di scrivere via BLE, associa la banda nel sistema operativo** (impostazioni Bluetooth del PC → "Pair"/"Aggiungi dispositivo"). La characteristic del device-config è marcata `WRITE_ENC`: senza pairing il client BLE non può scriverla. Controlla che la banda risulti "pairata" nelle impostazioni, poi esegui il comando. **Se la scrittura fallisce con errore di pairing/autenticazione** (per esempio `NotPairedError`, "Insufficient Authentication" o errore ATT `0x05`), fermati: non modificare config e non rifare il flash; associa la banda su *questo* host e *questo* adapter, poi ripeti. Il firmware usa Just Works (`sm_mitm = 0`) e **nessun bonding** (`sm_bonding = 0`, nessun key store): l'associazione vale per quella connessione, quindi ripetila su ogni host o adapter che scrive il profilo. **Il firmware non riporta né verifica lo stato di cifratura del link**: un `verify` verde prova il record NVS, non una proprietà di sicurezza. Just Works protegge da un ascoltatore passivo, ma non è protezione MITM: non descrivere questa configurazione come una postura di sicurezza definitiva (vedi `../../compliance/PRIVACY.md`).
 
 ```powershell
 # 2. Profilo BLE: ammesso solo su unita gia calibrata via USB, dopo il pairing dell'OS
@@ -150,12 +163,12 @@ Una scrittura BLE di valori per-unità è ammessa solo se esiste già un record 
 3. Calcola:
 
 ```powershell
-uv run python scripts/g1_measure.py gain <xdf> --freq 10 --applied-mvpp 1 --configured-gain <valore-attuale>
+uv run python scripts/g1_measure.py gain <xdf> --freq 10 --applied-mvpp 1 --configured-gain <valore-attuale> > data/calibration/gain.json
 ```
 
- `--applied-mvpp 1` è il segnale **agli elettrodi** (1 mVpp), non quello letto sul generatore (1 Vpp): passa `1`, non `1000`.
+ `--applied-mvpp 1` è il segnale **agli elettrodi** (1 mVpp), non quello letto sul generatore (1 Vpp, dopo il partitore 1000:1): passa `1`, non `1000`. Lo strumento stampa JSON su stdout: reindirizzalo esattamente come sopra in `data/calibration/gain.json`, lo stesso unico file che passi a `factory_calibrate.py --gain-json` nel passo 1.
 
- Il `<valore-attuale>` è il gain che la banda sta usando adesso (quello del record, se già calibrata). Se lo lasci fuori e la banda è già calibrata, il numero sarà sbagliato.
+ Il `<valore-attuale>` è il gain che la banda sta usando adesso (quello del record, se già calibrata, altrimenti 1100). Se lo lasci fuori e la banda è già calibrata, il numero sarà sbagliato. L'incertezza da registrare è sempre `--uncertainty 5` (±5 %), come nel passo 1.
 
 **Criterio:** tre misure consecutive devono concordare entro il **5 %**. Un valore fino a ±15 % dal nominale 1100 è accettato ma va annotato; oltre il doppio significa cablaggio o Kconfig sbagliato.
 
@@ -202,7 +215,7 @@ Ogni test ha un ID. Quando lo esegui, salva l'esito in `evidence/<ID>.json`. T05
 
 | ID | Test | Comando / azione | Criterio di passaggio |
 |---|---|---|---|
-| T01 | Controllo kit | `bench_suite.py incoming --verified-by "nome verificatore"` + tabella del paragrafo 2 | Tutte le righe OK, **cinque righe manuali verificate con `--verified-by`** (senza verificatore T01 è FAIL) |
+| T01 | Controllo kit | `bench_suite.py incoming --verified-by "nome verificatore"` + tabella del paragrafo 2 | Toolchain e contratto verdi e **quattro righe manuali con valori** (marking N8R8 + foto, 3V3/GND in ohm + `meter_id`, tensioni celle 3,6–4,2 V, 0x40 via T03) nel file `incoming_observations.json`, firmate con `--verified-by`. Il pin map non è una riga manuale: lo prova T03. Senza valori o firma T01 è FAIL |
 | T02 | Identità e record | `bench_suite.py factory --port COM3 --address AA:BB:CC:DD:EE:FF` | Seriale `SYN-` + 12 hex, uguale al log **e alla characteristic DIS `2A25` letta via BLE** |
 | T03 | I²C scan | `bench_suite.py sensors --port COM3 --log boot.log` | **Log fresco** con righe `answers` per 0x57, **0x68 o 0x69** (IMU, AD0 basso/alto), 0x40; la variante flashata deve essere coerente con l'indirizzo (`band-bench` → 0x68, `band-bench-ad0` → 0x69) |
 | T04 | Configurazione flashed | `validate_phase1_entry.py --live-hardware …` | Ogni campo uguale al contratto; un campo mancante è FAIL |
@@ -215,7 +228,7 @@ Ogni test ha un ID. Quando lo esegui, salva l'esito in `evidence/<ID>.json`. T05
 | T11 | Gate report | `bench_suite.py g1-report --live --manifest <manifest.json>` (dopo un soak aggiungi `--duration 21600`) | Report fresco, `rehearsal: false`, PASS/FAIL esplicito, `duration` richiesta uguale a quella del report; **senza `--manifest` scrive un'evidenza FAIL, non si arresta** |
 | T12 | Soak 6 ore | `bench_suite.py soak --live --manifest <manifest.json> --duration 21600` con LabRecorderCLI | Report fresco, `rehearsal: false`, `duration_s == 21600` e **`elapsed_s >= 21600`** misurato, artifact da **LabRecorderCLI**, zero drop, XDF monotono |
 
-Le cinque righe manuali di T01 e le righe misurate a mano (T07, T09, `--bench-values`) le compili tu; io le verifico e aggiungo `--verified-by` nel report: il nome del verificatore resta nello storico del run.
+Le quattro righe manuali di T01 (con i valori misurati) e le righe misurate a mano (T07, T09, `--bench-values`) le compili tu; io le verifico e aggiungo `--verified-by` nel report: il nome del verificatore resta nello storico del run. Il pin map non va firmato a mano: la riga `answers` del log di avvio la prova in T03.
 
 ---
 

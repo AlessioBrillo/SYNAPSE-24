@@ -3,7 +3,7 @@
 
 """synapse-device — Host SDK for the Synapse Band v1.
 
-Discover, configure, record, stream, export and analyze bio-sensing sessions
+Discover, configure, record and stream bio-sensing sessions
 from a Synapse Band (ECG, PPG, IMU, GPS, temperature, power) without any
 hardware dependency: a synthetic transport lets every command run offline.
 

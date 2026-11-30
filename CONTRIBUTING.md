@@ -28,7 +28,7 @@ uv sync --dev
 uv run pre-commit install
 
 # Verify setup
-uv run pytest --cov=src --cov-fail-under=80 -q
+uv run pytest --cov=src --cov=worker --cov=backend --cov-fail-under=80 -q
 uv run ruff check .
 uv run mypy --package synapse24
 ```
@@ -95,7 +95,7 @@ test(acquisition): add tier transition integration tests
 
 1. **Run the full test suite locally:**
    ```bash
-   uv run pytest --cov=src --cov-fail-under=80
+   uv run pytest --cov=src --cov=worker --cov=backend --cov-fail-under=80
    uv run ruff check .
    uv run ruff format --check .
    uv run mypy --package synapse24
@@ -173,8 +173,8 @@ If a change affects architecture, update both documents and include the ADR (Arc
 ### Running Tests
 
 ```bash
-# All tests with coverage
-uv run pytest --cov=src --cov-fail-under=80
+# All tests with coverage (the gate's three-package command)
+uv run pytest --cov=src --cov=worker --cov=backend --cov-fail-under=80
 
 # Specific module
 uv run pytest tests/test_signal_quality.py -v

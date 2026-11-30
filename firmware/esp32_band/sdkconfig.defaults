@@ -21,6 +21,15 @@ CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 CONFIG_PARTITION_TABLE_FILENAME="partitions.csv"
 
+# PDR-01: the OTA verification chain uses esp_ota_ops' rollback APIs. Without
+# the bootloader option those APIs return ESP_ERR_NOT_SUPPORTED, so the
+# confirmation/three-strike logic would be dead code. band-core and
+# band-product turn SYNAPSE_FEATURE_OTA off; this profile (band-full, and
+# band-full+RR via sdkconfig.rr) is where the chain can be exercised.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+# ESP-IDF 5.5.5 has no BOOTLOADER_APP_OTA_LIMIT: its bootloader marks the new
+# image PENDING_VERIFY, and synapse_ota.c applies the three-strike policy.
+
 # PSRAM support (required for TFLM tensor arena ~60KB model + activations).
 # The N8R8 module carries OCTAL PSRAM. Without SPIRAM_MODE_OCT the build kept the Quad default
 # (and a type, ESPPSRAM64, that is a quad chip): the PSRAM would not initialise at boot. The chip

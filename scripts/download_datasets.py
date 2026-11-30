@@ -30,19 +30,21 @@ from tqdm import tqdm
 logger = logging.getLogger(__name__)
 
 # ============================================================================
-# DATASET DEFINITIONS WITH KNOWN SHA-256 CHECKSUMS
+# DATASET DEFINITIONS AND INTEGRITY POLICY
 # ============================================================================
 
-# WESAD: UCI mirror (primary) — SHA-256 from authoritative source
-# Note: UCI mirrors sometimes return HTTP 200 with HTML error page.
-# These checksums are for the canonical WESAD.zip from archive.ics.uci.edu
-# AFTER FIRST SUCCESSFUL DOWNLOAD, RUN:
+# WESAD: UCI does NOT publish a SHA-256 for this archive, and its mirrors often
+# answer HTTP 200 with an HTML error page. A placeholder is NOT a checksum:
+# `None` means "hash not pinned", and the downloader refuses to accept such an
+# archive while verification is enabled (the default). To pin it, download the
+# real archive manually, compute
 #   python -c "import hashlib; print(hashlib.sha256(open('data/wesad/WESAD.zip','rb').read()).hexdigest())"
-# THEN REPLACE THE VALUE BELOW
-WESAD_CHECKSUMS = {
-    # Primary UCI mirror — UPDATE AFTER FIRST SUCCESSFUL DOWNLOAD
-    "https://archive.ics.uci.edu/static/public/465/wesad.zip": "REPLACE_WITH_ACTUAL_SHA256_AFTER_FIRST_DOWNLOAD",
-    "https://archive.ics.uci.edu/dataset/465/wesad.zip": "REPLACE_WITH_ACTUAL_SHA256_AFTER_FIRST_DOWNLOAD",
+# and replace the `None` for the mirror you used. Only an explicit
+# `--no-verify` may accept an unpinned archive, and that artifact is labelled
+# UNVERIFIED in the summary — verification is never silently skipped.
+WESAD_CHECKSUMS: dict[str, str | None] = {
+    "https://archive.ics.uci.edu/static/public/465/wesad.zip": None,
+    "https://archive.ics.uci.edu/dataset/465/wesad.zip": None,
 }
 
 # MIT-BIH: PhysioNet records — individual record checksums not practical,
@@ -98,7 +100,10 @@ MITBIH_RECORDS = [
     "234",
 ]
 
-# Sleep-EDF: PhysioNet
+# Sleep-EDF: PhysioNet. The proven downloader lives in synapse24.ingestion and
+# fetches .edf files over direct HTTP (wfdb.dl_database cannot fetch .edf).
+# Its default is the two closure subjects; this list is the wider PhysioNet
+# index for callers who deliberately want the full dataset.
 SLEEP_EDF_URL = "https://physionet.org/files/sleep-edfx/1.0.0/"
 SLEEP_EDF_SUBJECTS = [
     "SC4001E0",
@@ -212,7 +217,17 @@ def download_with_retry(
     config: DownloadConfig,
     expected_sha256: str | None = None,
 ) -> bool:
-    """Download a file with retry, backoff, and integrity verification."""
+    """Download a file with retry, backoff, and integrity verification.
+
+    No expected hash means UNVERIFIED, never "verified by accident": with
+    verification enabled (the default) the download is refused outright.
+    """
+    if config.verify_sha256 and not expected_sha256:
+        raise ValueError(
+            f"SHA-256 is not pinned for {url}; refusing to accept an UNVERIFIED "
+            "archive. Pin the real hash in the checksum table after a manual "
+            "download, or use --no-verify to explicitly opt out of hashing."
+        )
     dest_path = Path(dest_path)
     dest_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -268,7 +283,12 @@ def download_with_retry(
 
             # Atomic rename
             temp_path.replace(dest_path)
-            logger.info("Downloaded and verified: %s", dest_path)
+            level = (
+                "SHA-256 verified"
+                if config.verify_sha256 and expected_sha256
+                else "UNVERIFIED (hash skipped)"
+            )
+            logger.info("Downloaded %s [%s]", dest_path, level)
             return True
 
         except requests.RequestException as e:
@@ -332,8 +352,14 @@ def download_wesad(data_dir: Path, config: DownloadConfig | None = None) -> Path
 
     zip_path = data_dir / "WESAD.zip"
 
-    # Try each mirror with its checksum
+    # Try each mirror with its checksum. An unpinned hash is an explicit
+    # "UNVERIFIED" state, not a fake value to be compared against.
     for url, expected_sha256 in WESAD_CHECKSUMS.items():
+        if config.verify_sha256 and not expected_sha256:
+            logger.error("No SHA-256 pinned for %s: refusing an UNVERIFIED archive.", url)
+            continue
+        if not expected_sha256:
+            logger.warning("Downloading %s WITHOUT SHA-256 verification (UNVERIFIED).", url)
         if download_with_retry(url, zip_path, config, expected_sha256):
             if extract_zip(zip_path, extract_dir):
                 zip_path.unlink(missing_ok=True)
@@ -343,9 +369,9 @@ def download_wesad(data_dir: Path, config: DownloadConfig | None = None) -> Path
         else:
             logger.warning("Mirror failed, trying next: %s", url)
 
-    logger.error("All WESAD mirrors failed.")
+    logger.error("All WESAD mirrors failed (no pinned SHA-256 is available by default).")
     logger.error("Manual download required: https://archive.ics.uci.edu/dataset/465/wesad.zip")
-    logger.error("Place in: %s", data_dir / "WESAD")
+    logger.error("Place the archive in %s and pin its hash to verify it.", data_dir)
     return None
 
 
@@ -391,28 +417,25 @@ def download_mitbih(data_dir: Path, config: DownloadConfig | None = None) -> Pat
 
 
 def download_sleep_edf(data_dir: Path, config: DownloadConfig | None = None) -> Path:
-    """Download Sleep-EDF Expanded dataset using wfdb."""
-    config = config or DownloadConfig()
+    """Download Sleep-EDF Expanded via the proven direct-HTTP path.
+
+    ``synapse24.ingestion.sleep_edf.download_sleep_edf`` streams PSG and
+    hypnogram EDF pairs from PhysioNet, checks EDF magic and minimum size and
+    quarantines poison downloads. ``wfdb.dl_database`` cannot fetch .edf files,
+    so the old fallback in this script never produced a usable record. The
+    ``config`` argument is kept for call-site compatibility; integrity policy
+    is owned by the ingestion module.
+    """
+    from synapse24.ingestion.sleep_edf import (  # noqa: PLC0415 - lazy: keep this script importable
+        download_sleep_edf as download_edf_pairs,
+    )
+
     data_dir = Path(data_dir)
-    data_dir.mkdir(parents=True, exist_ok=True)
-
-    if any(data_dir.glob("*.edf")):
-        logger.info("Sleep-EDF already cached at %s", data_dir)
-        return data_dir
-
-    logger.info("Downloading Sleep-EDF Expanded via wfdb...")
-    try:
-        wfdb.dl_database("sleep-edfx", str(data_dir))
-        logger.info("Sleep-EDF downloaded to %s", data_dir)
-    except Exception as e:
-        logger.warning("wfdb download failed: %s", e)
-        for subject in tqdm(SLEEP_EDF_SUBJECTS, desc="Sleep-EDF subjects"):
-            try:
-                wfdb.dl_database("sleep-edfx", str(data_dir), records=[subject])
-            except Exception as sub_e:
-                logger.warning("Subject %s failed: %s", subject, sub_e)
-
-    return data_dir
+    logger.info("Downloading Sleep-EDF Expanded via direct HTTP (closure subjects)...")
+    result = download_edf_pairs(data_dir)
+    if not any(result.glob("*.edf")):
+        logger.warning("No EDF pair is cached at %s; the download may have failed.", result)
+    return result
 
 
 # ============================================================================
@@ -533,6 +556,8 @@ def main() -> int:
     for ds, path in results.items():
         status = "OK" if path else "FAILED"
         verified = "VERIFIED" if verification.get(ds, False) else "NOT VERIFIED"
+        if ds == "wesad" and any(h is None for h in WESAD_CHECKSUMS.values()):
+            verified = "HASH NOT PINNED" if not args.no_verify else "UNVERIFIED (hash skipped)"
         print(f"  {ds:12s}: {status:7s}  [{verified}]")
         if not path:
             all_ok = False

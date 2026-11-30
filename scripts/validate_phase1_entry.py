@@ -39,7 +39,11 @@ from synapse24.contracts_generated import UUIDS as CONTRACT_UUIDS
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from scripts.calibration_record import canonical_record, verify_transport  # noqa: E402
+from scripts.calibration_record import (  # noqa: E402
+    canonical_record,
+    serial_is_valid,
+    verify_transport,
+)
 from synapse24.acquisition.clock_sync import MultiPodClockSync, SyncConfig, TierSyncBudget
 from synapse24.acquisition.coordinator import SensorPodCoordinator
 from synapse24.acquisition.immobility import ImmobilityDetector
@@ -92,9 +96,10 @@ ROOT = Path(__file__).resolve().parents[1]
 VARIANT_IMU_ADDR: dict[str, int] = {
     "band-core": 0x68,
     "band-bench": 0x68,
-    "band-full": 0x68,
-    "band-product": 0x68,
     "band-bench-ad0": 0x69,
+    "band-full": 0x68,
+    "band-full+RR": 0x68,
+    "band-product": 0x68,
 }
 
 
@@ -146,6 +151,9 @@ class ValidationGateResult:
     ``required`` flag comes from the run profile in hardware_bringup.yaml:
     ``overall_pass`` is computed only over required gates, so a G1 live run
     cannot pass while the cardiac and POWER measurements are missing.
+    ``investigational`` gates are reported (status and measured value included)
+    but never block and never have their FAIL rewritten as a PASS: RMSSD from
+    PPG is a known limit, not G1 evidence.
     """
 
     name: str
@@ -155,6 +163,7 @@ class ValidationGateResult:
     details: str = ""
     status: str = ""
     required: bool = True
+    investigational: bool = False
 
     def __post_init__(self) -> None:
         if not self.status:
@@ -180,7 +189,11 @@ class ValidationGateResult:
 
 
 def _overall_pass(gates: list[ValidationGateResult]) -> bool:
-    """Only required gates decide the verdict; N/A is never a pass."""
+    """Only required gates decide the verdict; N/A is never a pass.
+
+    Investigational gates are deliberately excluded from the verdict, but the
+    gate objects themselves keep their measured FAIL status for the report.
+    """
     required = [gate for gate in gates if gate.required]
     return bool(required) and all(gate.passed for gate in required)
 
@@ -611,6 +624,11 @@ class Phase1Validator:
             return self.device_serial
         expected = str(self.config["bringup"]["ble"].get("serial") or "").strip()
         if expected:
+            if not serial_is_valid(expected):
+                raise RuntimeError(
+                    f"configured ble.serial {expected!r} is not a device serial; "
+                    "refusing to attribute data to it"
+                )
             return expected
         if self.live_hardware and self.transport is None:
             raise RuntimeError(
@@ -1203,6 +1221,23 @@ class Phase1Validator:
             profile = "live" if self.live_hardware else "synthetic"
         return set(validation.get("required_gates", {}).get(profile, []))
 
+    def _investigational_gates(self) -> set[str]:
+        """Gates reported with a measurement but excluded from the verdict.
+
+        T08 (PPG RMSSD MAE) is a known limit (~5x ECG on BIDMC 02), so it is
+        investigational for human sessions. being listed here means a FAIL is
+        still reported as FAIL; it only stops blocking the whole run.
+        """
+        validation = self.config["bringup"]["validation"]
+        configured = validation.get("investigational_gates") or []
+        if isinstance(configured, dict):
+            configured = configured.get("live") or []
+        if not isinstance(configured, (list, tuple)):
+            raise ValueError(  # noqa: TRY004 - invalid config, not a caller type error
+                "bringup.validation.investigational_gates must be a list"
+            )
+        return {str(name) for name in configured}
+
     def _gate(
         self,
         name: str,
@@ -1211,18 +1246,21 @@ class Phase1Validator:
         threshold: float | str,
         details: str,
     ) -> ValidationGateResult:
+        investigational = name in self._investigational_gates()
         return ValidationGateResult(
             name=name,
             passed=passed,
             value=value,
             threshold=threshold,
             details=details,
-            required=name in self._required_gates(),
+            required=name in self._required_gates() and not investigational,
+            investigational=investigational,
         )
 
     def _na(self, name: str, reason: str, threshold: float | str = "n/a") -> ValidationGateResult:
         gate = ValidationGateResult.not_applicable(name, reason, threshold)
-        gate.required = name in self._required_gates()
+        gate.investigational = name in self._investigational_gates()
+        gate.required = name in self._required_gates() and not gate.investigational
         return gate
 
     def _ppg_quality_sustained(
@@ -2044,6 +2082,8 @@ class Phase1Validator:
                 if (started := getattr(self, "_run_started_at", None)) is not None
                 else None
             ),
+            # Reported, measured and NEVER promoted to a blocking PASS.
+            "investigational_gates": sorted(self._investigational_gates()),
             # v2 truth rows (Q3/Q5): who wrote the artifact the report reads
             # from, what the MTU actually negotiated to, and every drop broken
             # out by reason. A rehearsal marks itself, so its numbers can
@@ -2156,6 +2196,19 @@ class Phase1Validator:
                     "value": self._finite(quality.get("rmssd_mae_ms")),
                     "reference": val_cfg.get("ground_truth_ecg_path"),
                     "source": "NeuroKit2 reference R-peaks + this recording",
+                    # PPG RMSSD is a known limit (~5x ECG on BIDMC 02): keep the
+                    # measured error visible without gating G1 or hiding a FAIL.
+                    "status": (
+                        "N/A"
+                        if quality.get("rmssd_mae_ms") is None
+                        else (
+                            "FAIL"
+                            if float(quality["rmssd_mae_ms"])
+                            >= float(val_cfg.get("rmssd_mae_max_ms", 5.0))
+                            else "PASS"
+                        )
+                    ),
+                    "investigational": "rmssd_accuracy" in self._investigational_gates(),
                 },
                 "flashed_config": {
                     "value": self.device_config_readback or None,
@@ -2194,6 +2247,7 @@ class Phase1Validator:
                     "passed": g.passed,
                     "status": g.status,
                     "required": g.required,
+                    "investigational": g.investigational,
                     "value": g.value,
                     "threshold": g.threshold,
                     "details": g.details,
@@ -2558,7 +2612,7 @@ class Phase1Validator:
                         raw = await client.read_gatt_char(DIS_SERIAL_UUID)
                         serial = bytes(raw).decode("ascii", errors="replace").strip("\x00 ")
                     self.logger.info(f"  {d.address}: serial {serial}")
-                    if serial == expected:
+                    if serial_is_valid(serial) and serial == expected:
                         matched.append(d)
                         self.device_serial = serial
                 except BleakError as exc:
@@ -2594,7 +2648,18 @@ class Phase1Validator:
                     "refusing to attribute data to the manifest band"
                 ) from exc
             self.logger.warning(f"DIS serial number unavailable: {exc}")
-        if not serial:
+        if not serial_is_valid(serial):
+            # An empty or placeholder serial is NOT permission to fall back to
+            # the manifest value: with an explicit BLE address there is no
+            # serial match at discovery time, so this read is the only proof of
+            # which band produced the samples.
+            if self.live_hardware:
+                raise RuntimeError(
+                    f"DIS serial {serial!r} is empty or malformed on a live run; "
+                    "refusing to attribute data to the manifest band"
+                )
+            self.logger.warning(f"DIS serial {serial!r} is not a device serial; ignoring it")
+            self.device_serial = None
             return
         for label, expected in (
             ("bringup.ble.serial", str(self.config["bringup"]["ble"].get("serial") or "").strip()),
@@ -3037,7 +3102,8 @@ async def main_async(args: argparse.Namespace) -> int:  # noqa: PLR0911, PLR0915
         print(f"{'=' * 60}")
         for gate in report.gates:
             status = gate.status or ("PASS" if gate.passed else "FAIL")
-            print(f"  [{status}] {gate.name}: {gate.value} (threshold: {gate.threshold})")
+            marker = " [INVESTIGATIONAL]" if gate.investigational else ""
+            print(f"  [{status}] {gate.name}{marker}: {gate.value} (threshold: {gate.threshold})")
         print(f"{'=' * 60}")
 
         return 0 if report.overall_pass else 1

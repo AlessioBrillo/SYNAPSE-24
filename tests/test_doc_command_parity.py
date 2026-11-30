@@ -22,7 +22,10 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 
-DOCS = sorted((ROOT / "docs" / "hardware").glob("*.md"))
+DOCS = sorted((ROOT / "docs" / "hardware").glob("*.md")) + [
+    ROOT / "docs" / "onboarding" / "TESTER_PLAYBOOK.md",
+    ROOT / "docs" / "testing" / "G1_TEST_MATRIX.md",
+]
 ROOT_DOCS = [
     ROOT / "docs" / "archive" / "PHASE1_NEXT_STEPS.md",
 ]
@@ -31,6 +34,18 @@ ROOT_DOCS = [
 _INVOCATION = re.compile(
     r"^\s*(?:uv run\s+)?(?:python|\.venv\\\\Scripts\\\\python\.exe)\s+(\S+\.py)(.*)$"
 )
+
+
+# The runbooks use <placeholders> for session ids, serials and capture paths.
+# They are documentation tokens, not argparse values: substitute them so the
+# command still parses without executing it.
+_PLACEHOLDER = re.compile(r"^<[^>]+>$")
+
+
+def _parseable(tokens: list[str]) -> list[str]:
+    # "1" is accepted both as a numeric value and as a path/string, so argparse
+    # can validate the flags without owning a real file or hardware.
+    return [tokens[0], *("1" if _PLACEHOLDER.match(t) else t for t in tokens[1:])]
 
 
 def _commands(doc: Path) -> list[list[str]]:
@@ -68,7 +83,7 @@ class TestDocCommandsParse:
             if script is None:
                 pytest.fail(f"{doc.name} references a script that does not exist: {tokens[0]}")
             proc = subprocess.run(  # noqa: S603 - fixed interpreter and repo-local script
-                [sys.executable, str(script), *tokens[1:], "--help"],
+                [sys.executable, str(script), *_parseable(tokens)[1:], "--help"],
                 capture_output=True,
                 text=True,
                 cwd=ROOT,

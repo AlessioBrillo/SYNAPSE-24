@@ -4,9 +4,11 @@ This file is the authoritative status of the project. README, Roadmap,
 AGENTS.md, CONTRIBUTING.md and the compliance documents point here instead of
 keeping their own copy. If a number below changes, change it here first.
 
-**Latest increment:** MVP-2.13 (real-device unblock). **Last gate:** see
-`docs/increments/MVP2_13_REAL_DEVICE_UNBLOCK.md` for the exact command sequence
-and result. MVP-2.12 (IMU address as a build variant) is recorded in
+**Latest increment:** MVP-2.14 (first-device truth, recovery and signed-update
+chain). **Last gate:** see `docs/increments/MVP2_14_FIRST_DEVICE_TRUTH.md` for
+the exact command sequence and result. MVP-2.13 (real-device unblock) is
+recorded in `docs/increments/MVP2_13_REAL_DEVICE_UNBLOCK.md`;
+MVP-2.12 (IMU address as a build variant) is recorded in
 `docs/increments/MVP2_12_IMU_ADDRESS_VARIANT.md`; MVP-2.11 (host onboarding
 fixes) in
 `docs/increments/MVP2_11_HOST_ONBOARDING_FIXES.md`; MVP-2.10 (real-device onboarding
@@ -26,7 +28,7 @@ MVP-2.6 (readiness governance) is recorded in
 | G0 — toolchain | ✅ CLOSED | ESP-IDF v5.5.5; `tools/check_toolchain.py` READY |
 | G1 — smoke kit | ⛔ OPEN on hardware | Software side closed; no board, sensor or radio has run |
 | G2 — Cerelog EEG | ⛔ Not started | Blocked on G1 |
-| G3 — system power target (5 mW) | ⛔ Not started | Kit envelope 425 mW model, not measured |
+| G3 — system power target (5 mW) | ⛔ Not started | Kit estimate 250–425 mW lies within the 150–600 mW envelope, but is a **model, not measured**; blocking for the design freeze |
 | Phase 0 baseline | ⚠️ PARTIAL | WESAD local data missing (issue #45), outside the CI gate |
 
 ## What is proven
@@ -36,12 +38,16 @@ MVP-2.6 (readiness governance) is recorded in
   1:1 with `config/hardware.yaml`. Bench evidence now derives its verdict from
   the measurement (a fresh gate report, a parsed boot log), not from an exit
   code; per-unit profiles are written and verified by one command.
-- Firmware: band-full, band-core, **band-bench**, band-full+RR and
-  band-product build in CI. The bench image is the core smoke-kit profile with
-  the factory shell enabled; the product image does **not** register the raw
-  research service.
+- Firmware: band-full, band-core, **band-bench**, **band-bench-ad0**,
+  band-full+RR and band-product — all six build in CI. The bench image is the
+  core smoke-kit profile with the factory shell enabled; `band-bench-ad0` is
+  the same profile for an AD0-high (0x69) IMU; the product image does **not**
+  register the raw research service.
 - Host path: raw-frame parity, research service, XDF/FIT conformance, SDK and
-  backend suites; C host gate with zero skips (Linux replay of all 13 modules).
+  backend suites; C host gate with zero skips (204 passed / 0 skipped on the
+  Windows host in MVP-2.14, and 204 / 0 in the Linux `ci-local` replay;
+  `AGENTS.md` defines the 13 host-C modules and the separate compiled-parser
+  gate).
 - Per-unit calibration is bound to the DIS serial, versioned (v3) and
   records instrument, firmware, uncertainty and noise. The flashed-config gate
   now compares the *physical* IMU ODR read back by the band with the contract,
@@ -89,5 +95,7 @@ MVP-2.6 (readiness governance) is recorded in
 - `docs/hardware/SENSOR_CONFIG.md` — generated sensor matrix.
 - `docs/testing/G1_TEST_MATRIX.md` — reproducible test IDs and criteria.
 - `docs/product/DECISIONS.md` — open product risks, deliberately not implemented.
+- `docs/product/DESIGN_FREEZE.md` — intended use, PDR owners/dates/criteria and
+  the G1/G3 blocking gates (firmware design cannot be frozen yet).
 - `docs/onboarding/TESTER_PLAYBOOK.md` — the tester's step-by-step manual.
 - `compliance/COMPLIANCE.md`, `compliance/PRIVACY.md` — regulatory position.

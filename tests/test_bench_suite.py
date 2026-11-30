@@ -39,6 +39,24 @@ def test_a_bad_serial_fails_still_writes_evidence(tmp_path: Path, monkeypatch) -
 
 def test_incoming_collects_both_preflight_commands(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(bs, "EVIDENCE", tmp_path)
-    result = bs.incoming(lambda cmd: (0, " ".join(cmd)), "verifier")
+    # A signature alone is no longer an incoming inspection: the observed
+    # values must be present and inside their acceptance ranges.
+    observations = {
+        "n8r8_marking": "ESP32-S3 WROOM-1 N8R8",
+        "n8r8_photo": "data/live_validation/incoming_board.jpg",
+        "v3v3_gnd_ohms": 1500.0,
+        "meter_id": "MM-42",
+        "battery_voltages_v": [3.91, 4.02],
+        "ina219_0x40_source": "T03: 0x40 answers",
+    }
+    result = bs.incoming(lambda cmd: (0, " ".join(cmd)), "verifier", observations=observations)
     assert result["pass"] is True
     assert set(result["checks"]) == {"T01-toolchain", "T01-contract"}
+    assert all(row["status"] == "attested" for row in result["manual_rows"])
+
+
+def test_incoming_requires_measurements_not_only_a_signature(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(bs, "EVIDENCE", tmp_path)
+    result = bs.incoming(lambda cmd: (0, " ".join(cmd)), "verifier", observations={})
+    assert result["pass"] is False
+    assert result["details"]["not_attested"]

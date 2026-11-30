@@ -258,18 +258,68 @@ class TestSensorPresence:
         assert evidence["observations"]["fresh"] is False
 
 
-class TestManualRowsNeedAVerifier:
-    def test_incoming_without_a_verifier_is_fail(self, tmp_path: Path) -> None:
-        evidence = bench_suite.incoming(_runner(0))
-        assert evidence["status"] == "FAIL"
-        assert all(row["status"] == "unverified" for row in evidence["manual_rows"])
-        assert "hand-checked" in evidence["claim"]
+class TestManualRowsNeedAuditableEvidence:
+    @staticmethod
+    def _observations() -> dict[str, object]:
+        return {
+            "n8r8_marking": "ESP32-S3-WROOM-1 N8R8",
+            "n8r8_photo": "evidence/kit/n8r8_marking.jpg",
+            "v3v3_gnd_ohms": 120_000.0,
+            "meter_id": "DMM-17",
+            "battery_voltages_v": [3.9, 4.05],
+            "ina219_0x40_source": "T03: 0x40 answers",
+        }
 
-    def test_incoming_records_the_verifier(self, tmp_path: Path) -> None:
-        evidence = bench_suite.incoming(_runner(0), "maintainer")
+    def test_incoming_without_a_verifier_is_fail(self, tmp_path: Path) -> None:
+        evidence = bench_suite.incoming(_runner(0), observations=self._observations())
+        assert evidence["status"] == "FAIL"
+        assert all(row["status"] == "unsigned" for row in evidence["manual_rows"])
+        assert "audited" in evidence["claim"]
+
+    def test_incoming_records_the_verifier_and_the_values(self, tmp_path: Path) -> None:
+        evidence = bench_suite.incoming(_runner(0), "maintainer", observations=self._observations())
         assert evidence["status"] == "PASS"
         assert evidence["verified_by"] == "maintainer"
-        assert all(row["status"] == "verified" for row in evidence["manual_rows"])
+        assert all(row["status"] == "attested" for row in evidence["manual_rows"])
+        rows = {row["item"]: row for row in evidence["manual_rows"]}
+        assert rows["ESP32-S3 N8R8 marking"]["photo"] == "evidence/kit/n8r8_marking.jpg"
+        assert rows["3V3/GND not shorted"]["meter_id"] == "DMM-17"
+        assert rows["LiPo cells 3.6-4.2 V"]["measured_v"] == [3.9, 4.05]
+        assert rows["INA219 0x40 on I2C (T03 path)"]["source"] == "T03: 0x40 answers"
+
+    def test_incoming_without_measurements_is_fail(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("SYNAPSE_INCOMING_OBSERVATIONS", str(tmp_path / "absent.json"))
+        evidence = bench_suite.incoming(_runner(0), "maintainer")
+        assert evidence["status"] == "FAIL"
+        assert all(row["status"] == "missing" for row in evidence["manual_rows"])
+        assert len(evidence["details"]["not_attested"]) == 4
+
+    def test_incoming_rejects_a_short_and_out_of_range_cells(self, tmp_path: Path) -> None:
+        observations = self._observations()
+        observations.update({"v3v3_gnd_ohms": 0.4, "battery_voltages_v": [3.3, 4.05]})
+        evidence = bench_suite.incoming(_runner(0), "maintainer", observations=observations)
+        assert evidence["status"] == "FAIL"
+        rows = {row["item"]: row for row in evidence["manual_rows"]}
+        assert rows["3V3/GND not shorted"]["measured_ohms"] is None
+        assert rows["LiPo cells 3.6-4.2 V"]["measured_v"] is None
+
+    def test_pin_map_is_proved_by_t03_not_hand_attested(self, tmp_path: Path) -> None:
+        evidence = bench_suite.incoming(_runner(0), "maintainer", observations=self._observations())
+        assert len(evidence["manual_rows"]) == 4
+        assert not any("SDA" in row["item"] for row in evidence["manual_rows"])
+        assert "T03" in evidence["details"]["pin_map"]
+
+    def test_incoming_reads_the_operator_observations_file(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        path = tmp_path / "incoming_observations.json"
+        path.write_text(json.dumps(self._observations()), encoding="utf-8")
+        monkeypatch.setenv("SYNAPSE_INCOMING_OBSERVATIONS", str(path))
+        evidence = bench_suite.incoming(_runner(0), "maintainer")
+        assert evidence["status"] == "PASS"
+        assert evidence["details"]["observations_source"] == str(path)
 
 
 class TestDisMatchesNvs:
@@ -287,6 +337,16 @@ class TestDisMatchesNvs:
         )
         assert evidence["status"] == "FAIL"
         assert evidence["observations"]["dis_serial"] == "SYN-000000000000"
+
+    def test_a_zero_serial_in_both_records_fails(self, tmp_path: Path) -> None:
+        # A failed eFuse read formats as SYN-000000000000: matching zero
+        # strings are NOT an identity and must not pass T02.
+        zero = "SYN-000000000000"
+        evidence = bench_suite.factory(
+            "COM3", _runner(0, json.dumps({"serial": zero})), dis_reader=lambda _address: zero
+        )
+        assert evidence["status"] == "FAIL"
+        assert evidence["observations"]["serial"] == zero
 
     def test_an_unreadable_dis_fails(self, tmp_path: Path) -> None:
         def broken(_address: str) -> str:

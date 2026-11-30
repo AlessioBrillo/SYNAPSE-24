@@ -11,11 +11,15 @@ as corrupted data rather than as a broken build.
 
 > **Soak mode needs LabRecorderCLI.** The 6-hour soak (`--soak`) records
 > continuously through LabRecorderCLI, which is *not* installable from this
-> repository (it is the single writer for the real soak): download it from
-> <https://github.com/labstreaminglayer/App-LabRecorder> (Windows: run the
-> installer; the default path is already searched), then either leave it on
-> PATH or point `SYNAPSE_LABRECORDER_CLI` at it. Doing this after the rig is
-> wired is a wasted evening; do it with the rest of the prerequisites.
+> repository (it is the single writer for the real soak). Upstream publishes a
+> **ZIP, not an installer**: download `LabRecorder-1.18.1-Win_x86_64.zip` from
+> <https://github.com/labstreaminglayer/App-LabRecorder/releases> and extract it
+> into `C:\Program Files\LabRecorder\` so that
+> `C:\Program Files\LabRecorder\LabRecorderCLI.exe` exists — that is the first
+> path `src/synapse24/utils/labrecorder.py` searches. Install the Visual C++
+> Redistributable if the executable refuses to start. Then either leave it on
+> PATH or point `SYNAPSE_LABRECORDER_CLI` at the `.exe`. Doing this after the rig
+> is wired is a wasted evening; do it with the rest of the prerequisites.
 > (`--soak-rehearsal` does not need the recorder: it writes a marked
 > synthetic spool, and its output is never G1 evidence.)
 
@@ -116,7 +120,8 @@ the USB serial console offers a calibration shell (`help` lists it) without
 
 ```bash
 uv run python scripts/factory_calibrate.py --port COM3 --dump
-uv run python scripts/factory_calibrate.py --port COM3 --gain-json <gain.json> \
+uv run python scripts/factory_calibrate.py --port COM3 \
+    --gain-json data/calibration/gain.json \
     --led 1F,1F --battery 1000 --operator "<name>" \
     --instrument "<generator-id>" --fw "<fw-version>" --uncertainty 5 --reboot
 ```
@@ -125,14 +130,20 @@ uv run python scripts/factory_calibrate.py --port COM3 --gain-json <gain.json> \
 BLE write is only allowed to *edit*, not to create; `--reboot` makes the band
 apply the record before any recording.
 
-> **Pair in the OS before the BLE writes below.** The device-config characteristic
-> is marked `WRITE_ENC`, so `bleak` cannot write it over an unpaired link: pair
-> the band in the host's Bluetooth settings first. The firmware uses Just Works
-> (`sm_mitm = 0`) with **no bonding** (`sm_bonding = 0`, no key store), so pairing
-> is per connection — if a new host or adapter writes the profile, pair again on
-> that host. This keeps out a passive eavesdropper, but it is not MITM-protected
-> and must not be described as a shipped security posture (see
-> `../../compliance/PRIVACY.md`).
+> **PREFLIGHT — pair in the OS before the BLE writes below.** The device-config
+> characteristic is marked `WRITE_ENC`, so `bleak` cannot write it over an
+> unpaired link. Preflight: open the host's Bluetooth settings, pair the band,
+> confirm it shows as paired, and only then run `device_profile.py configure`.
+> **Failure message:** if the write raises a BLE pairing/encryption error (for
+> example `NotPairedError`, "Insufficient Authentication" or ATT error `0x05`),
+> stop; do not edit the config or reflash — pair the band on *this* host and
+> adapter, then repeat. The firmware uses Just Works (`sm_mitm = 0`) with
+> **no bonding** (`sm_bonding = 0`, no key store), so pairing is per connection:
+> a new host or adapter must pair again. The firmware **does not report or
+> verify the link's encryption state** — a successful `device_profile.py verify`
+> proves the NVS record, not a security property. Just Works keeps out a
+> passive eavesdropper but is not MITM-protected and must not be described as a
+> shipped security posture (see `../../compliance/PRIVACY.md`).
 
 ```bash
 # Over BLE, with atomic readback verification (OS pairing already done):
@@ -308,12 +319,14 @@ uv run python scripts/validate_phase1_entry.py --live-hardware \
 
 The validator must report, in this order:
 1. streams resolved with the expected rates (500 / 50 / 50 / 50 / 50),
-2. HR within MAE ≤ 2 bpm of a manual pulse count — set
-   `validation.manual_hr_bpm` in `hardware_bringup.yaml` before the run;
-   without it the gate is N/A and a live run FAILS,
+2. HR within MAE ≤ 2 bpm of a manual pulse count — put
+   `validation.manual_hr_bpm` (with `verified_by`) in this session's untracked,
+   allowlisted `--session-overrides` file (below); **never** in the tracked
+   `config/hardware_bringup.yaml`. Without it the gate is N/A and a live run
+   FAILS,
 3. RMSSD within MAE < 5 ms of a NeuroKit2 reference on the same recording —
-   `validation.ground_truth_ecg_path` points to an `.npz` with key `r_peaks`;
-   without it a live run FAILS,
+   `validation.ground_truth_ecg_path` in that same overlay points to an `.npz`
+   with key `r_peaks`; without it a live run FAILS,
 4. PPG SQI ≥ 0.3 and MAP ≤ 0.5 sustained > 30 s,
 5. **zero dropped frames**,
 6. XDF round-trip valid and timestamps monotonic — on a soak this is the
@@ -432,19 +445,31 @@ Three cheap bench numbers that make the G1 dataset interpretable later:
    threshold, with the reason, in this file.
 2. **AD8232 gain calibration (per-rig).** Generic clones' gain is set by
    their instrumentation resistors, not by `hardware.yaml`'s `gain: 1100.0`
-   nominal value. Feed a known signal into the electrode inputs (a function
-   generator through a divider, or a 1 mVpp 10 Hz sine), read the ECG stream,
-   and compute `gain_measured = (mV measured at the output) / (mV applied)`.
+   nominal value. Set the generator to **1 Vpp 10 Hz** and feed it through the
+   **1000:1 divider** (1 % resistors) so that **1 mVpp reaches the electrodes**
+   — 1 mVpp *at the electrodes*, not at the generator. Record 60 s of ECG, then
+   compute `gain_measured = (mV measured at the output) / (mV applied)`:
+
+   ```bash
+   uv run python scripts/g1_measure.py gain <capture.xdf> --freq 10 \
+       --applied-mvpp 1 --configured-gain <gain-currently-in-use> \
+       > data/calibration/gain.json
+   ```
+
+   `--applied-mvpp 1` is the signal at the electrodes (1 mVpp); pass `1`, not
+   `1000`. `--configured-gain` is the gain the band is using *right now* (the
+   value of its current per-unit record, or the nominal 1100 before one exists).
    **Write the measured value into the band's NVS**, never into `hardware.yaml`
-   or `SYNAPSE_ECG_GAIN`: `scripts/g1_measure.py gain` emits the JSON that
-   `scripts/factory_calibrate.py --gain-json` writes to
-   `data/calibration/<serial>.json` and to the device. The firmware applies
-   that record at boot, so no reflash is needed per unit. `CONFIG_SYNAPSE_ECG_GAIN`
-   and `ecg_config.gain` are only the factory default; `ecg_config.gain_measured`
-   in the manifest is documentation of the nominal value. The µV
-   scale of every ECG SNR claim hangs on this number, so it is per-rig and
-   recalibrated whenever a breakout is replaced. The generator is connected
-   **off the body only** (see *Safety*).
+   or `SYNAPSE_ECG_GAIN`: redirect `scripts/g1_measure.py gain` to
+   `data/calibration/gain.json`, then pass that one file to
+   `scripts/factory_calibrate.py --gain-json` (§0b), which writes
+   `data/calibration/<serial>.json` and the NVS record on the device. The
+   firmware applies that record at boot, so no reflash is needed per unit.
+   `CONFIG_SYNAPSE_ECG_GAIN` and `ecg_config.gain` are only the factory default;
+   `ecg_config.gain_measured` in the manifest is documentation of the nominal
+   value. The µV scale of every ECG SNR claim hangs on this number, so it is
+   per-rig and recalibrated whenever a breakout is replaced. The generator is
+   connected **off the body only** (see *Safety*).
    **Pass:** three consecutive runs agree within ±5 % (the 1 % divider and the
    generator amplitude set the floor); a `gain_measured` more than ±15 % away from
    the nominal 1100 is accepted but must be written down as "clone differs from

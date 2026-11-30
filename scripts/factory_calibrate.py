@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -28,11 +27,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from scripts.calibration_record import (  # noqa: E402
     canonical_record,
+    serial_is_valid,
     transport_bundle,
 )
 
 CAL_DIR = ROOT / "data" / "calibration"
-SERIAL_RE = re.compile(r"^SYN-[0-9A-F]{12}$")
 
 # The firmware treats these four `cal` subcommands as text; every other value
 # is numeric and must stay an unquoted token.
@@ -158,7 +157,9 @@ class FakeTransport:
     def send(self, line: str) -> str:  # noqa: PLR0911, PLR0912 - a command shell is a dispatch table
         if self.record is None:
             self.record = {
-                "serial": "SYN-000000000000",
+                # A dry-run must look like a real band: a zeroed eFuse read is
+                # no longer a usable identity anywhere in the chain.
+                "serial": "SYN-A1B2C3D4E5F6",
                 "source": "defaults",
                 "ecg_gain_x100": 110000,
                 "ecg_midrail_mv": 0,
@@ -377,7 +378,7 @@ def parse_dump(reply: str) -> dict[str, object]:
         stripped = raw_line.strip()
         if stripped.startswith("{"):
             record = json.loads(stripped)
-            if not SERIAL_RE.match(str(record.get("serial", ""))):
+            if not serial_is_valid(record.get("serial")):
                 raise ValueError(f"device returned an invalid serial: {record.get('serial')!r}")
             return record
     raise ValueError(f"no calibration JSON in device reply: {reply!r}")
@@ -429,8 +430,8 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911, PLR0915 - CLI 
 
     if args.export:
         serial = str(args.serial or "").strip()
-        if not SERIAL_RE.fullmatch(serial):
-            print("--export requires --serial SYN-<12 hex>", file=sys.stderr)
+        if not serial_is_valid(serial):
+            print("--export requires a real --serial SYN-<12 hex>", file=sys.stderr)
             return 2
         source = CAL_DIR / f"{serial}.json"
         if not source.is_file():
