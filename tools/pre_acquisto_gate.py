@@ -113,7 +113,7 @@ def main() -> int:
         return 1
     print("PRE-ACQUISITION GATE: ORDER THE SMOKE KIT")
     print("  All software-side gates pass. The remaining work is physical:")
-    print("  order per docs/hardware/PROCUREMENT.md (~EUR 140, one shipment),")
+    print("  order per docs/hardware/PROCUREMENT.md (~EUR 190, one shipment),")
     print("  then follow docs/hardware/BRINGUP_SOP.md and record the bench")
     print("  numbers into data/live_validation/gate_report.json.")
     print("=" * 64)

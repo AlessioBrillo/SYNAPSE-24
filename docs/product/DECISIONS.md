@@ -1,9 +1,11 @@
 # Product decision record — open risks for the first commercial image
 
 This file records **decisions and open risks**, not shipped features. It is the
-input to the first product design freeze; none of the items below is
-implemented by MVP-2.13. The freeze decision and its blocking gates are
-recorded in [`DESIGN_FREEZE.md`](DESIGN_FREEZE.md). The authoritative engineering state is
+input to the first product design freeze; the freeze decision, blocking gates
+and authoritative per-row status (including partial implementations) live in
+[`DESIGN_FREEZE.md`](DESIGN_FREEZE.md) (MVP-2.14) — that file is the source of
+truth, this table is not. For example, PDR-01 now has a verification chain but
+no remote transfer. The authoritative engineering state is
 [`../hardware/STATUS.md`](../hardware/STATUS.md) and the regulatory position is
 [`../../compliance/COMPLIANCE.md`](../../compliance/COMPLIANCE.md).
 
@@ -18,7 +20,7 @@ and remains **Open** for the commercial image.
 
 | ID | Risk | Why it matters for a commercial image | Decision / trigger | Status |
 |---|---|---|---|---|
-| PDR-01 | OTA is a stub (`synapse_ota.c` has no update path) and `band-product` compiles `FEATURE_OTA=n` | A shipped unit cannot be fixed after deployment; CRA duties start Sept 2026 / Dec 2027 | Signed OTA + rollback test required before any field trial; implement in a dedicated increment after G1 | **Open** |
+| PDR-01 | MVP-2.14 added signed Ed25519 verification, explicit confirmation and 3-strike rollback, but **remote transfer is still a stub** and `band-product` compiles `FEATURE_OTA=n` | A shipped unit cannot be fixed after deployment; CRA duties start Sept 2026 / Dec 2027 | Before any field trial: independent cryptographic review of the verifier, a tamper/rollback test on a real board, remote transfer over a bonded link, an offline production signing key — see [`DESIGN_FREEZE.md`](DESIGN_FREEZE.md) | **Open — verification chain only** |
 | PDR-02 | BLE Just Works, `sm_bonding = 0`, no keystore | Config writes are gated on an encrypted link, but the link is not authenticated; residual MITM risk is acceptable on the bench, not in a product | Decide pairing model (bonded LE Secure Connections with display/QR confirmation, or dedicated provisioning) before product build | **Open** |
 | PDR-03 | ICM-20948 is EOL (last ship 2026-10-30); MAX30102 has no second source; register-level values (`ppg_sample_rate`, DLPF codes) are in the contract | A lifecycle or supply event can stop production with no drop-in replacement | Define a sensor-abstraction boundary (logical rates/units at the contract, part registers in a driver profile) and qualify one alternative AFE + one IMU | **Open** |
 | PDR-04 | LiPo feeds the devkit directly; battery % comes from a divider and a fixed capacity; no charger, fuel gauge, power-path or electrode input protection | Not a manufacturable or safe product design; the 5 mW system target is unmeasured (G3) | Proto-0 hardware spike: PMIC + fuel gauge, input series resistance/ESD, power-path, charging off-body; measure before freezing the enclosure | **Open** |
@@ -35,8 +37,9 @@ and remains **Open** for the commercial image.
 
 ## Link to the bench
 
-These risks are tracked here so the bench work stays focused: MVP-2.13 makes
-the live onboarding path and the per-unit configuration trustworthy; it does **not** claim
-that any of the rows above is closed. Firmware design cannot be frozen before
+These risks are tracked here so the bench work stays focused: MVP-2.14 makes
+the live onboarding path and the per-unit configuration trustworthy and adds the
+OTA verification chain; it does **not** claim that any of the rows above is closed
+(PDR-01 is verification-only). Firmware design cannot be frozen before
 G1 (hardware) and G3 (power) are closed — see
 [`DESIGN_FREEZE.md`](DESIGN_FREEZE.md).

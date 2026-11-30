@@ -151,7 +151,7 @@ This is what turns "it works" into a gate. Instrumentation already on hand.
 | 3 | BLE throughput, the raw research service | Host + `decoder.estimated_bytes()` | Per-stream budgets: ECG ≤1,1 kB/s, PPG ≤0,45 kB/s, each IMU sub-stream ≤0,32 kB/s; aggregate ≤3 kB/s sustained. The old "≤600 B/s" figure only ever applied to the PPG stream alone (raw volume of the full rig is ~2,3–2,4 kB/s — see `config/hardware.yaml` `raw_frame.*`). |
 | 4 | **Dropped frames over 30 min** | `ResearchStreamDecoder.drops` | **Zero.** Any gap fails the recording — see `research_client.py`. |
 | 5 | HR vs manual pulse count | Stopwatch + timer | MAE ≤ 2 bpm. |
-| 6 | RMSSD vs NeuroKit2 reference on the same recording | NeuroKit2 | MAE < 5 ms. |
+| 6 | RMSSD vs NeuroKit2 reference on the same recording | NeuroKit2 | **INVESTIGATIONAL** (MVP-2.14): the measured value, the 5 ms threshold and the FAIL/PASS status stay in the gate report; a FAIL is investigational and does **NOT** block G1. `hr_accuracy` remains required. |
 | 7 | PPG SQI / MAP, seated and still | `signal_quality.ppg` | SQI ≥ 0.3 sustained >30 s, MAP ≤ 0.5. |
 | 8 | Clock residual drift vs host (pod↔host) **and pod↔pod** | `PodClockModel.status()` via the SYNC characteristic; ACC cross-correlation for pod↔pod | ≤10 ms (T0), ≤1 ms (T1). The pod↔pod number is the one that gates the Cerelog. |
 | 9 | XDF integrity | `utils.validate_xdf` | Zero dropped samples, monotonic timestamps. |

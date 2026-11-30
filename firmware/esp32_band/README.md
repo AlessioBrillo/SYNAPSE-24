@@ -18,8 +18,10 @@ esp32_band/
 ├── power/          Battery ADC, tier affordability, 24h budget
 ├── ble/            NimBLE GATT: HR/Battery/DIS + Synapse custom service
 ├── fit/            FIT writer (SPIFFS, profile 21.138, dev fields)
-├── provisioning/   BLE provisioning (mTLS CSR flow only — stub; no Wi-Fi/cloud path)
-├── ota/            Signed OTA with rollback — stub
+├── provisioning/   BLE provisioning: NVS commit / factory reset; Wi-Fi/cloud
+│                   commands are NOT_IMPLEMENTED in this image (no CSR flow)
+├── ota/            Signed OTA: Ed25519 verification + explicit confirm +
+│                    3-strike rollback; remote transfer still a stub
 └── main/           app_main entry, event group, main loop
 ```
 
