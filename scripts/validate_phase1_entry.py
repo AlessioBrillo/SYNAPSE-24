@@ -1663,6 +1663,59 @@ class Phase1Validator:
             )
         return self._gate("power_telemetry_measured", ok, value, 0, details)
 
+    def _kit_power_envelope_gate(self) -> ValidationGateResult:
+        """The kit's measured mean power must sit inside the acceptance envelope.
+
+        The bounds come from the config this validator already loaded
+        (``power_budget.kit_envelope_mw`` in hardware.yaml, inherited under
+        ``bringup``), never from a second literal here. A synthetic run cannot
+        measure power, so it is N/A — not a free pass. On a live run only the
+        mean of this recording's INA219 POWER stream can close the gate.
+        """
+        name = "measured_power_in_kit_envelope"
+        budget = self.config.get("bringup", {}).get("power_budget") or {}
+        envelope = budget.get("kit_envelope_mw") or {}
+        low_raw, high_raw = envelope.get("min"), envelope.get("max")
+        valid = (
+            isinstance(low_raw, (int, float))
+            and not isinstance(low_raw, bool)
+            and isinstance(high_raw, (int, float))
+            and not isinstance(high_raw, bool)
+            and 0 < low_raw < high_raw
+        )
+        low, high = float(low_raw or 0), float(high_raw or 0)
+        threshold = (
+            f"[{low:g}, {high:g}] mW"
+            if valid
+            else "numeric power_budget.kit_envelope_mw.min/max in config/hardware.yaml"
+        )
+        if not self.live_hardware:
+            return self._na(name, "no measured POWER stream on a synthetic/dry run", threshold)
+        if not valid:
+            return self._gate(
+                name,
+                False,
+                "missing envelope",
+                threshold,
+                "no valid kit power envelope in config/hardware.yaml",
+            )
+        mean = self._finite((self._power_stream_stats().get("power_mw") or {}).get("mean"))
+        if mean is None:
+            return self._gate(
+                name,
+                False,
+                "missing",
+                threshold,
+                "no measured POWER mean in this live recording: the envelope cannot be judged",
+            )
+        return self._gate(
+            name,
+            low <= mean <= high,
+            round(mean, 2),
+            threshold,
+            f"measured INA219 mean {mean:.2f} mW vs kit envelope {threshold}",
+        )
+
     def _evaluate_gates(  # noqa: PLR0915 - one row per G1 gate, deliberately flat
         self,
         loop_results: dict,
@@ -1849,6 +1902,7 @@ class Phase1Validator:
         # evidence for the 24 h claim, so it fails here instead of being
         # averaged into a plausible-looking current.
         gates.append(self._power_gate())
+        gates.append(self._kit_power_envelope_gate())
 
         # The pod's own boot-time configuration and the four cardiac rows the
         # SOP says gate G1. On a synthetic run these are N/A, never free passes.
@@ -2061,6 +2115,9 @@ class Phase1Validator:
         # rests on per-session measurement, not on a tier model). When the
         # stream is absent the row says so instead of inventing a number.
         power_stats = self._power_stream_stats()
+        kit_envelope = (
+            self.config.get("bringup", {}).get("power_budget", {}).get("kit_envelope_mw") or {}
+        )
 
         return {
             "run_id": report.run_id,
@@ -2144,6 +2201,14 @@ class Phase1Validator:
                     "source": "POWER stream (INA219), decoded from this recording"
                     if power_stats
                     else "POWER stream absent from this recording",
+                },
+                # The executable acceptance band from config/hardware.yaml,
+                # shown beside the measured mean it gates (N/A on dry runs).
+                "measured_power_in_kit_envelope": {
+                    "value": (power_stats.get("power_mw") or {}).get("mean"),
+                    "min_mw": kit_envelope.get("min"),
+                    "max_mw": kit_envelope.get("max"),
+                    "source": "POWER stream (INA219) mean vs config/hardware.yaml kit_envelope_mw",
                 },
                 "measured_battery_pct": {
                     "value": (power_stats.get("battery_pct") or {}).get("mean"),

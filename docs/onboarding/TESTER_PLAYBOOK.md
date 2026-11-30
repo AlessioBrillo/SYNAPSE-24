@@ -222,13 +222,13 @@ Ogni test ha un ID. Quando lo esegui, salva l'esito in `evidence/<ID>.json`. T05
 | T05 | Streaming 60 s | `bench_suite.py stream --live --manifest <bench.json>` | Report fresco, zero frame persi, XDF valido; se passi `--bench-values`, serve anche `--verified-by` |
 | T06 | Qualità PPG | Stesso run | SQI ≥ 0,3 e MAP ≤ 0,5 per oltre 30 s |
 | T07 | Frequenza cardiaca | Run con manifest **umano** + conteggio del polso | Errore medio ≤ 2 bpm |
-| T08 | RMSSD | Confronto con reference NeuroKit2 | Errore medio < 5 ms |
-| T09 | Potenza INA219 | Carico noto da 100 Ω | Corrente entro ±5 % del valore atteso |
+| T08 | RMSSD | Confronto con reference NeuroKit2 | **INVESTIGATIONAL** (MVP-2.14): il report conserva il valore misurato, la soglia di 5 ms e lo stato FAIL/PASS; un FAIL è investigativo e **non blocca G1**. `hr_accuracy` resta obbligatorio |
+| T09 | Potenza INA219 | `g1_measure.py ina219 --voltage-v <V> --resistance-ohm <R> --current-with-load-ma <I₁> --current-without-load-ma <I₀> --verified-by "<nome>"` | Lo strumento calcola `1000 × V / R` mA e verifica che `I₁ − I₀` sia entro ±5 %; scrive `evidence/T09_*.json` firmato. `--bench-values` non si usa qui |
 | T10 | Sync a due pod | `bench_suite.py sync --pods a.xdf b.xdf` | **Almeno 30 min di sovrapposizione**, correlazione ≥ 0,7 e residuo ≤ 10 ms (soglia da `sync.tier_budgets.T0`) |
 | T11 | Gate report | `bench_suite.py g1-report --live --manifest <manifest.json>` (dopo un soak aggiungi `--duration 21600`) | Report fresco, `rehearsal: false`, PASS/FAIL esplicito, `duration` richiesta uguale a quella del report; **senza `--manifest` scrive un'evidenza FAIL, non si arresta** |
 | T12 | Soak 6 ore | `bench_suite.py soak --live --manifest <manifest.json> --duration 21600` con LabRecorderCLI | Report fresco, `rehearsal: false`, `duration_s == 21600` e **`elapsed_s >= 21600`** misurato, artifact da **LabRecorderCLI**, zero drop, XDF monotono |
 
-Le quattro righe manuali di T01 (con i valori misurati) e le righe misurate a mano (T07, T09, `--bench-values`) le compili tu; io le verifico e aggiungo `--verified-by` nel report: il nome del verificatore resta nello storico del run. Il pin map non va firmato a mano: la riga `answers` del log di avvio la prova in T03.
+Le quattro righe manuali di T01 (con i valori misurati) e le righe misurate a mano (T07 e le due correnti di `--bench-values`) le compili tu; io le verifico e aggiungo `--verified-by` nel report: il nome del verificatore resta nello storico del run. T09 usa invece il comando `g1_measure.py ina219` con il suo `--verified-by`, non `--bench-values`. Il pin map non va firmato a mano: la riga `answers` del log di avvio la prova in T03.
 
 ---
 

@@ -291,7 +291,10 @@ reflash come with the BLE configuration (contract 2.4).
 
 Point `nRF Connect` (or the host client) at the research service
 `A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C70` and confirm seven characteristics exist:
-ECG, PPG, ACC, GYRO, MAG, POWER, SYNC. Enable notifications on the ones you want.
+ECG, PPG, ACC, GYRO, MAG, POWER, SYNC. Only **six notify** characteristics are
+subscribable (ECG, PPG, ACC, GYRO, MAG, POWER). SYNC is READ/WRITE — clock sync
+is an explicit read/write, not a subscription: do **not** subscribe to it for
+notify, the validator refuses it (`scripts/validate_phase1_entry.py:404-417`).
 
 If the service is absent, the firmware is not the one you think it is: the
 research service is registered only when `CONFIG_SYNAPSE_FEATURE_RESEARCH_SERVICE=y`,
@@ -436,9 +439,11 @@ Three cheap bench numbers that make the G1 dataset interpretable later:
    (next): use the ADC counts until it is.*
    **Pass (provisional): std ≤ 30 µV on the stream as emitted** (the wire carries µV
    computed with the configured gain, nominal 1100, so this is ≈ 40 ADC counts).
-   The tool reports `true_noise_uv` (std × nominal 1100 / configured gain) when
-   a calibration record exists; that is the electrode-referred figure to keep, and the
-   30 µV bound applies to it too. The bound comes from the AD8232 datasheet input
+   The tool reports `true_noise_uv == std_uv`: the firmware already divides by
+   the configured (calibrated) gain, so the wire number is the electrode-referred
+   figure; a second gain correction would double-correct it
+   (`scripts/g1_measure.py:104-117`). The provisional 30 µV bound applies to this
+   wire value. The bound comes from the AD8232 datasheet input
    noise (of the order of 100 µVpp ≈ 15 µV rms) plus margin for the ESP32 ADC; it is an
    estimate, not a measurement. If the first real run misses it, record the value,
    find the cause (floating RL, USB noise, wiring) and only then revise the
@@ -486,8 +491,12 @@ Three cheap bench numbers that make the G1 dataset interpretable later:
    **±5 %**; a zero or wildly low reading means the shunt is miswired, not
    that the pod is efficient. Procedure: use a 1 % resistor of about 100 Ω
    (≈ 37 mA at 3.7 V), measure the rail voltage `V` with the multimeter, expected
-   current = `V / R`; the INA219 reading **with the load minus without it** must be
-   within ±5 % of that. (With the 0.1 Ω shunt, 37 mA is a 3.7 mV drop, well above
+   current = `1000 × V / R` mA (`V / R` is amperes; the POWER stream and the tool
+   work in mA); the INA219 reading **with the load minus without it** must be
+   within ±5 % of that. Run `uv run python scripts/g1_measure.py ina219 --voltage-v <V>
+   --resistance-ohm <R> --current-with-load-ma <I₁> --current-without-load-ma <I₀>
+   --verified-by "<name>"`: it writes the signed `evidence/T09_*.json` and refuses
+   bad inputs instead of printing a number. (With the 0.1 Ω shunt, 37 mA is a 3.7 mV drop, well above
    the INA219's 10 µV step.)
 5. **RR from the PPG (`CONFIG_SYNAPSE_RR_ENABLE`, off until this is done).** On the body, so
    battery only and USB unplugged (see *Safety*). Record 5 minutes seated

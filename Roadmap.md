@@ -27,9 +27,11 @@ achieved.
 | **Power budget physics (24h T0 + 10h T1)** | Validated |
 | **Test suite** | Lint, typecheck, 80%+ coverage |
 
-**Phase 0 Status**: **open** — run `scripts/validate_baseline.py` on a host with
-verified datasets, update the artifact, and let `claim_level: verified` (not
-this document) carry the results.
+**Phase 0 Status**: **open** — WESAD remains `partial` pending manual dataset
+verification (issue #45); fail-closed preflight:
+`uv run python scripts/validate_baseline.py --verify-data --dataset wesad`.
+Run `scripts/validate_baseline.py` on a host with verified datasets, update the
+artifact, and let `claim_level: verified` (not this document) carry the results.
 
 ## Key Findings
 
@@ -186,6 +188,7 @@ Every row below is "closed" in the sense of *merged and tested on the host*; **n
 | MVP-2.12 | IMU AD0 address as a sixth CI-built firmware variant, contract-enforced | `docs/increments/MVP2_12_IMU_ADDRESS_VARIANT.md` |
 | MVP-2.13 | Real-device unblock: live onboarding evidence, known limits documented | `docs/increments/MVP2_13_REAL_DEVICE_UNBLOCK.md` |
 | MVP-2.14 | First-device truth: fail-closed identity, one image selector, recoverable captures, signed OTA verification/rollback, honest T08 | `docs/increments/MVP2_14_FIRST_DEVICE_TRUTH.md` |
+| MVP-2.15 | Executable acceptance: T09 INA219 checker, T13 30-minute zero-drop window, T04b config readback evidence, 150–600 mW envelope gate, honest T08/characteristic/noise docs | `docs/increments/MVP2_15_ACCEPTANCE_EXECUTABLE.md` |
 | **Next** | The first bench day (`docs/hardware/FIRST_HARDWARE_DAY.md`); a BLE dongle (MVP-1.7 radio); a Mac (iOS); signed OTA transfer and independent crypto review | |
 
 **Honest reality check:** 24/7 dry-electrode EEG at good signal quality is an unsolved problem even for funded labs; fNIRS DIY is genuinely hard analog/optical work; and long-term wearability/power are their own multi-month efforts. A solo, part-time researcher should treat the ECG+PPG+IMU+consumer-EEG stack as the achievable near-term win and treat dense dry-EEG and DIY-fNIRS as ambitious research spikes, not deliverables on a fixed schedule.

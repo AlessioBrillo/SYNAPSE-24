@@ -16,19 +16,24 @@ ECG stream name come from config/hardware.yaml, never from a second literal here
 
     uv run python scripts/g1_measure.py noise capture.npy
     uv run python scripts/g1_measure.py gain  capture.npy --freq 10 --applied-mvpp 1 [--configured-gain 1100]
+    uv run python scripts/g1_measure.py ina219 --voltage-v 3.3 --resistance-ohm 10 \
+        --current-with-load-ma 330 --current-without-load-ma 5 --verified-by <operator>
 
 ``capture`` is either a ``.npy`` (1-D array of the ECG stream values, µV, at ``--fs``, default 500 Hz) or
 the ``.xdf`` the live validator / LabRecorder wrote: the ``SYNAPSE_ECG_T0`` stream, first channel, at its
-nominal rate.
+nominal rate. It is required for ``noise`` and ``gain``; ``ina219`` (T09, the known-load check) needs no
+capture — it compares the INA219's current delta against Ohm's law and writes a JSON evidence file.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -199,16 +204,121 @@ def gain_from_sine(
     }
 
 
+INA219_TOLERANCE = 0.05  # T09: the measured current delta must be within ±5 % of Ohm's law
+
+
+def ina219_known_load(
+    voltage_v: float,
+    resistance_ohm: float,
+    with_load_ma: float,
+    without_load_ma: float,
+    verified_by: str,
+) -> dict[str, Any]:
+    """T09: check the INA219's current delta against a known resistive load.
+
+    The multimeter voltage and the load resistance give Ohm's law ``V / R`` in
+    amps, i.e. ``1000 * V / R`` in mA — the unit of both current inputs and of
+    the monitor's own reading ``with_load - without_load`` (the baseline
+    subtracts what the board draws anyway). A ratio within ±5 % passes. Bad
+    inputs are refused, never scored: a non-positive resistance or voltage, a
+    non-finite number or a negative delta cannot describe a valid measurement.
+    """
+    if not verified_by or not str(verified_by).strip():
+        raise ValueError("--verified-by is required: a T09 result needs a verifier")
+    values = {
+        "voltage_v": voltage_v,
+        "resistance_ohm": resistance_ohm,
+        "current_with_load_ma": with_load_ma,
+        "current_without_load_ma": without_load_ma,
+    }
+    numbers: dict[str, float] = {}
+    for name, raw in values.items():
+        try:
+            number = float(raw)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{name} must be a finite number, got {raw!r}") from exc
+        if not math.isfinite(number):
+            raise ValueError(f"{name} must be a finite number, got {raw!r}")
+        numbers[name] = number
+    if numbers["resistance_ohm"] <= 0:
+        raise ValueError("resistance_ohm must be > 0")
+    if numbers["voltage_v"] <= 0:
+        raise ValueError("voltage_v must be > 0")
+    delta = numbers["current_with_load_ma"] - numbers["current_without_load_ma"]
+    if delta < 0:
+        raise ValueError("the current with the load must be >= the current without it")
+    expected = 1000.0 * numbers["voltage_v"] / numbers["resistance_ohm"]  # A -> mA
+    ratio = delta / expected
+    passed = abs(ratio - 1.0) <= INA219_TOLERANCE
+    return {
+        "test_id": "T09",
+        "passed": passed,
+        "status": "PASS" if passed else "FAIL",
+        "threshold": "±5%",
+        "voltage_v": numbers["voltage_v"],
+        "resistance_ohm": numbers["resistance_ohm"],
+        "current_with_load_ma": numbers["current_with_load_ma"],
+        "current_without_load_ma": numbers["current_without_load_ma"],
+        "expected_ma": expected,
+        "measured_delta_ma": delta,
+        "ratio": ratio,
+        "verified_by": str(verified_by).strip(),
+    }
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
-    ap.add_argument("what", choices=["noise", "gain"])
-    ap.add_argument("capture", type=Path)
+    ap.add_argument("what", choices=["noise", "gain", "ina219"])
+    ap.add_argument("capture", type=Path, nargs="?")
     ap.add_argument("--fs", type=float, default=500.0)
     ap.add_argument("--freq", type=float, default=10.0)
     ap.add_argument("--applied-mvpp", type=float, default=1.0)
     ap.add_argument("--configured-gain", type=float, help="gain the band is currently using")
     ap.add_argument("--serial", help="band serial, to read its calibration record")
+    ap.add_argument("--voltage-v", type=float, help="T09: rail voltage from the multimeter")
+    ap.add_argument("--resistance-ohm", type=float, help="T09: known load")
+    ap.add_argument("--current-with-load-ma", type=float, help="T09: INA219 current with the load")
+    ap.add_argument("--current-without-load-ma", type=float, help="T09: INA219 baseline current")
+    ap.add_argument("--verified-by", help="T09: who checked the measurement")
+    ap.add_argument(
+        "--evidence-dir",
+        type=Path,
+        default=ROOT / "evidence",
+        help="T09: where to write the JSON evidence file",
+    )
     args = ap.parse_args()
+
+    if args.what == "ina219":
+        flags = {
+            "--voltage-v": args.voltage_v,
+            "--resistance-ohm": args.resistance_ohm,
+            "--current-with-load-ma": args.current_with_load_ma,
+            "--current-without-load-ma": args.current_without_load_ma,
+            "--verified-by": args.verified_by,
+        }
+        for flag, value in flags.items():
+            if value is None:
+                ap.error(f"{flag} is required for ina219")
+        try:
+            result = ina219_known_load(
+                cast("float", args.voltage_v),
+                cast("float", args.resistance_ohm),
+                cast("float", args.current_with_load_ma),
+                cast("float", args.current_without_load_ma),
+                cast("str", args.verified_by),
+            )
+        except ValueError as exc:
+            ap.error(str(exc))
+        payload = json.dumps(result, indent=2)
+        print(payload)
+        evidence_dir = Path(args.evidence_dir)
+        evidence_dir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+        (evidence_dir / f"T09_{stamp}.json").write_text(payload + "\n", encoding="utf-8")
+        return 0
+
+    if args.capture is None:
+        ap.error("capture is required for noise/gain")
     wire, fs = load_capture(args.capture, args.fs)
     configured = args.configured_gain
     if configured is None:

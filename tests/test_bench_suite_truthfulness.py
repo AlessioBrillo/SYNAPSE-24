@@ -7,6 +7,7 @@ addresses, and a gate report inherited from an earlier run.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -58,6 +59,8 @@ def _gate_report(
     duration: float = 60.0,
     elapsed: float | None = None,
     artifact_source: str | None = None,
+    measurements: dict | None = None,
+    gates: list | None = None,
 ) -> Path:
     payload: dict[str, object] = {
         "run_id": run_id,
@@ -68,8 +71,49 @@ def _gate_report(
     }
     if artifact_source is not None:
         payload["artifact"] = {"source": artifact_source}
+    if measurements is not None:
+        payload["measurements"] = measurements
+    if gates is not None:
+        payload["gates"] = gates
     path = tmp_path / "gate_report.json"
     path.write_text(json.dumps(payload), encoding="utf-8")
+    return path
+
+
+def _clean_measurements(*, frames: int = 0, lost_bytes: int = 0, xdf: int = 0) -> dict:
+    return {
+        "dropped_frames": {
+            "value": frames,
+            "total": frames,
+            "samples_lost": lost_bytes,
+            "rejected": 0,
+        },
+        "xdf_integrity": {"total_dropped": xdf},
+    }
+
+
+def _clean_gates(*, frames: int = 0, xdf: int = 0) -> list:
+    return [
+        {
+            "name": "research_stream_zero_loss",
+            "passed": frames == 0,
+            "status": "PASS" if frames == 0 else "FAIL",
+            "value": frames,
+            "required": True,
+        },
+        {
+            "name": "xdf_zero_drop",
+            "passed": xdf == 0,
+            "status": "PASS" if xdf == 0 else "FAIL",
+            "value": xdf,
+            "required": True,
+        },
+    ]
+
+
+def _manifest(tmp_path: Path) -> Path:
+    path = tmp_path / "bench.json"
+    path.write_text("{}", encoding="utf-8")
     return path
 
 
@@ -457,6 +501,23 @@ class TestCommandLineFailClosed:
         assert "--verified-by" in command
         assert "--serial" not in command
 
+    def test_drops_window_defaults_to_a_1800s_live_report(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        seen: dict[str, object] = {}
+
+        def capture(args: object, _runner: bench_suite.Runner) -> dict:
+            seen["args"] = args
+            return {"test_id": "T13", "passed": True, "status": "PASS"}
+
+        monkeypatch.setattr(bench_suite, "_drop_window_evidence", capture)
+        assert bench_suite.main(["drops-window", "--live", "--manifest", "m.json"]) == 0
+        args = seen["args"]
+        assert getattr(args, "duration") == 1800
+        assert getattr(args, "live") is True
+        assert hasattr(args, "config")
+        assert hasattr(args, "gate_report")
+
     def test_sync_requires_a_long_overlap(self, tmp_path: Path) -> None:
         out = tmp_path / "sync.json"
         config = ROOT / "config" / "hardware.yaml"
@@ -487,3 +548,224 @@ class TestCommandLineFailClosed:
             runner,  # type: ignore[arg-type]
         )
         assert again["status"] == "PASS"
+
+
+class TestThirtyMinuteZeroDropWindow:
+    """T13 (M4): a green short report is not a 30-minute zero-drop window."""
+
+    @staticmethod
+    def _args(tmp_path: Path, report: Path, duration: int) -> object:
+        return _args(
+            tmp_path,
+            gate_report=report,
+            duration=duration,
+            live=True,
+            manifest=_manifest(tmp_path),
+        )
+
+    def test_a_short_green_report_is_fail(self, tmp_path: Path) -> None:
+        report = _gate_report(
+            tmp_path,
+            "old",
+            passed=True,
+            duration=60,
+            elapsed=60,
+            measurements=_clean_measurements(),
+            gates=_clean_gates(),
+        )
+
+        def runner(_command: list[str]) -> tuple[int, str]:
+            _gate_report(
+                tmp_path,
+                "fresh",
+                passed=True,
+                duration=60,
+                elapsed=60,
+                measurements=_clean_measurements(),
+                gates=_clean_gates(),
+            )
+            return 0, ""
+
+        evidence = bench_suite._drop_window_evidence(self._args(tmp_path, report, 60), runner)
+        assert evidence["status"] == "FAIL"
+        assert evidence["details"]["duration_long_enough"] is False
+        assert _latest(tmp_path, "T13")["status"] == "FAIL"
+
+    def test_dropped_frames_in_a_green_report_are_fail(self, tmp_path: Path) -> None:
+        report = _gate_report(tmp_path, "old", passed=True, duration=1800, elapsed=1800)
+
+        def runner(_command: list[str]) -> tuple[int, str]:
+            _gate_report(
+                tmp_path,
+                "fresh",
+                passed=True,
+                duration=1800,
+                elapsed=1800,
+                measurements=_clean_measurements(frames=2),
+                gates=_clean_gates(),
+            )
+            return 0, ""
+
+        evidence = bench_suite._drop_window_evidence(self._args(tmp_path, report, 1800), runner)
+        assert evidence["status"] == "FAIL"
+        assert evidence["details"]["zero_dropped_frames"] is False
+
+    def test_dropped_bytes_in_a_green_report_are_fail(self, tmp_path: Path) -> None:
+        report = _gate_report(tmp_path, "old", passed=True, duration=1800, elapsed=1800)
+
+        def runner(_command: list[str]) -> tuple[int, str]:
+            _gate_report(
+                tmp_path,
+                "fresh",
+                passed=True,
+                duration=1800,
+                elapsed=1800,
+                measurements=_clean_measurements(lost_bytes=7),
+                gates=_clean_gates(),
+            )
+            return 0, ""
+
+        evidence = bench_suite._drop_window_evidence(self._args(tmp_path, report, 1800), runner)
+        assert evidence["status"] == "FAIL"
+        assert evidence["details"]["zero_dropped_bytes"] is False
+
+    def test_a_rehearsal_report_is_fail(self, tmp_path: Path) -> None:
+        report = _gate_report(tmp_path, "old", passed=True, duration=1800, elapsed=1800)
+
+        def runner(_command: list[str]) -> tuple[int, str]:
+            _gate_report(
+                tmp_path,
+                "fresh",
+                passed=True,
+                rehearsal=True,
+                duration=1800,
+                elapsed=1800,
+                measurements=_clean_measurements(),
+                gates=_clean_gates(),
+            )
+            return 0, ""
+
+        evidence = bench_suite._drop_window_evidence(self._args(tmp_path, report, 1800), runner)
+        assert evidence["status"] == "FAIL"
+        assert evidence["details"]["rehearsal"] is True
+
+    def test_a_missing_drop_measurement_on_a_live_run_is_fail(self, tmp_path: Path) -> None:
+        report = _gate_report(tmp_path, "old", passed=True, duration=1800, elapsed=1800)
+
+        def runner(_command: list[str]) -> tuple[int, str]:
+            _gate_report(
+                tmp_path,
+                "fresh",
+                passed=True,
+                duration=1800,
+                elapsed=1800,
+                # No dropped_frames row: green overall verdict, no evidence.
+                gates=_clean_gates(),
+            )
+            return 0, ""
+
+        evidence = bench_suite._drop_window_evidence(self._args(tmp_path, report, 1800), runner)
+        assert evidence["status"] == "FAIL"
+        assert evidence["details"]["zero_dropped_frames"] is False
+
+    def test_a_clean_live_1800s_report_passes(self, tmp_path: Path) -> None:
+        report = _gate_report(tmp_path, "old", passed=True, duration=1800, elapsed=1800)
+
+        def runner(_command: list[str]) -> tuple[int, str]:
+            _gate_report(
+                tmp_path,
+                "fresh",
+                passed=True,
+                duration=1800,
+                elapsed=1860,
+                measurements=_clean_measurements(),
+                gates=_clean_gates(),
+            )
+            return 0, ""
+
+        evidence = bench_suite._drop_window_evidence(self._args(tmp_path, report, 1800), runner)
+        assert evidence["status"] == "PASS"
+        assert evidence["details"]["elapsed_long_enough"] is True
+        assert "--live-hardware" in evidence["command"]
+        assert _latest(tmp_path, "T13")["status"] == "PASS"
+
+
+class TestConfigReadbackHarness:
+    """T04b (M5): the long-read harness fails closed on every red path."""
+
+    @staticmethod
+    def _payload(serial: str = "SYN-A1B2C3D4E5F6", **overrides: object) -> dict:
+        payload: dict[str, object] = dict.fromkeys(bench_suite._config_readback_keys(), 1)
+        payload["cal_serial"] = serial
+        payload.update(overrides)
+        return payload
+
+    @staticmethod
+    def _output(payload: dict) -> str:
+        body = json.dumps(payload, indent=2, sort_keys=True)
+        return f"profile verify: PASS\n{body}\nhost record committed to data/calibration/x.json\n"
+
+    @staticmethod
+    def _series(*results: tuple[int, str]) -> bench_suite.Runner:
+        pending = iter(results)
+
+        def runner(_command: list[str]) -> tuple[int, str]:
+            return next(pending)
+
+        return runner
+
+    def test_the_first_failed_attempt_is_logged_and_the_second_passes(self, tmp_path: Path) -> None:
+        payload = self._payload()
+        runner = self._series((1, "device profile failed: timeout"), (0, self._output(payload)))
+        evidence = bench_suite.config_readback("SYN-A1B2C3D4E5F6", "AA:BB:CC:DD:EE:FF", runner)
+        assert evidence["status"] == "PASS"
+        log = evidence["details"]["attempts"]
+        assert len(log) == 2
+        assert "exit code 1" in log[0]["reason"]
+        assert log[1]["reason"] == "ok"
+        assert evidence["details"]["succeeded_on_attempt"] == 2
+        assert _latest(tmp_path, "T04b")["status"] == "PASS"
+
+    def test_truncated_json_fails_after_all_three_attempts(self) -> None:
+        truncated = 'profile verify: PASS\n{"cal_serial": "SYN-A1B2C3D4E5F6", "ecg_hz": 250\n'
+        evidence = bench_suite.config_readback(
+            "SYN-A1B2C3D4E5F6", "AA:BB", lambda _command: (0, truncated)
+        )
+        assert evidence["status"] == "FAIL"
+        assert evidence["details"]["payload_sha256"] is None
+        assert all("no complete JSON" in item["reason"] for item in evidence["details"]["attempts"])
+        assert "3 attempts failed" in evidence["details"]["failure"]
+
+    def test_a_missing_required_key_fails(self) -> None:
+        payload = self._payload()
+        payload.pop("ecg_hz")
+        evidence = bench_suite.config_readback(
+            "SYN-A1B2C3D4E5F6", "AA:BB", _runner(0, self._output(payload))
+        )
+        assert evidence["status"] == "FAIL"
+        assert "ecg_hz" in evidence["details"]["missing_keys"]
+
+    def test_a_zero_serial_fails(self) -> None:
+        zero = "SYN-000000000000"
+        evidence = bench_suite.config_readback(
+            zero, "AA:BB", _runner(0, self._output(self._payload(zero)))
+        )
+        assert evidence["status"] == "FAIL"
+        assert evidence["details"]["serial_valid"] is False
+
+    def test_success_records_the_payload_hash_and_three_attempts(self) -> None:
+        payload = self._payload()
+        raw = json.dumps(payload, indent=2, sort_keys=True)
+        runner = self._series(
+            (1, "device profile failed: timeout"),
+            (1, "device profile failed: timeout"),
+            (0, self._output(payload)),
+        )
+        evidence = bench_suite.config_readback("SYN-A1B2C3D4E5F6", "AA:BB", runner)
+        assert evidence["status"] == "PASS"
+        details = evidence["details"]
+        assert len(details["attempts"]) == 3
+        assert details["payload_length"] == len(raw)
+        assert details["payload_sha256"] == hashlib.sha256(raw.encode("utf-8")).hexdigest()
+        assert set(details["required_keys"]) <= set(details["parsed_keys"])
+        assert details["scope"].startswith("harness only")

@@ -54,6 +54,44 @@ def first_record(path: Any) -> bytes:
     return bytes(data[10 : 10 + n])
 
 
+def probe_guidance() -> dict[str, Any]:
+    """Static, import-safe guidance for the manual radio probe.
+
+    Pure and callable on any host: the winrt imports live in ``WinRtPeripheral``,
+    so this never pulls in the radio stack (nor calls ``_require_windows``). The
+    Windows-only GATT server and the adapter history are reported as data, not
+    enforced here.
+    """
+    windows = sys.platform == "win32"
+    return {
+        "platform": sys.platform,
+        "windows_gatt_server_usable": windows,
+        "peripheral_capable_dongle_required": True,
+        "peripheral_note": (
+            "A peripheral-capable BLE dongle is required: the first dev PC's built-in "
+            "adapter was a central/peripheral mismatch (MVP-1.7). Disable the internal adapter."
+        ),
+        "windows_dis_note": (
+            "Windows reserves 0x180A (DisabledByPolicy), so the Device Information "
+            "Service (DIS) cannot be created there; that is expected, not a failure of "
+            "the consumer service."
+        ),
+        "next_steps": [
+            "Disable the internal Bluetooth adapter; use the peripheral-capable USB BLE dongle.",
+            "Run `uv run python -u scripts/virtual_band.py --probe`.",
+            (
+                "Use nRF Connect on the phone to look for consumer service "
+                "f9e08ffd-3d34-441f-97a6-1bf0958123f1 (adv_status 3 means the adapter refused "
+                "to advertise)."
+            ),
+            (
+                "Use `uv run python scripts/check_phone_capture.py pull` only with adb and a "
+                "debug-build Android phone (run-as needs a debug build)."
+            ),
+        ],
+    }
+
+
 class WinRtPeripheral:
     """The GATT table served through Windows' ``GattServiceProvider`` (no bless: see module doc).
 
@@ -295,6 +333,8 @@ def main(argv: list[str] | None = None) -> int:
         for c in build_table():
             print(f"{c.service}  {c.uuid}  {'/'.join(c.props):<12} {c.name}")
         return 0
+    if args.probe:
+        print(json.dumps(probe_guidance()), flush=True)
     if not (args.probe or args.scenario):
         ap.error("give --probe, --scenario or --print-table")
     sink = open(args.log, "w", encoding="utf-8") if args.log else None  # noqa: SIM115

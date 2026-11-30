@@ -1,6 +1,7 @@
 /**
  * @file synapse_provisioning.h
- * @brief BLE Provisioning: mTLS cert (CSR flow only)
+ * @brief BLE provisioning: NVS commit / factory reset. Wi-Fi/cloud commands
+ *        are NOT_IMPLEMENTED in this image (no CSR flow).
  */
 
 #ifndef SYNAPSE_PROVISIONING_H

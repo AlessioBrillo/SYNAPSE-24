@@ -1,6 +1,6 @@
 /**
  * @file fit_writer.h
- * @brief Synapse Band v1 - FIT File Writer (LittleFS)
+ * @brief Synapse Band v1 - FIT File Writer (SPIFFS)
  * 
  * Writes valid FIT files compatible with Garmin Connect, Strava, Averyn, etc.
  * Uses SPIFFS on the 'storage' partition (built-in IDF component).
@@ -220,7 +220,7 @@ typedef struct {
     uint32_t record_count;
     uint32_t session_start_ticks;
     // Circular buffer for power-loss protection
-    // Writes to LittleFS periodically
+    // Writes to SPIFFS periodically
 } fit_session_t;
 
 // ============================================================================
@@ -228,7 +228,7 @@ typedef struct {
 // ============================================================================
 
 /**
- * @brief Initialize FIT writer (mounts LittleFS)
+ * @brief Initialize FIT writer (mounts SPIFFS)
  * @return ESP_OK on success
  */
 esp_err_t synapse_fit_init(void);
@@ -266,7 +266,7 @@ esp_err_t synapse_fit_write_from_feature(const synapse_feature_stream_t *feature
 
 /**
  * @brief Stop current session and finalize FIT file
- * @param output_path Where to copy the final file (optional, NULL = keep in LittleFS)
+ * @param output_path Where to copy the final file (optional, NULL = keep in SPIFFS)
  * @return ESP_OK on success
  */
 esp_err_t synapse_fit_stop_session(const char *output_path);
@@ -280,7 +280,7 @@ esp_err_t synapse_fit_stop_session(const char *output_path);
 esp_err_t synapse_fit_get_status(bool *active, uint32_t *record_count);
 
 /**
- * @brief List all FIT files in LittleFS
+ * @brief List all FIT files in SPIFFS
  * @param files Array to fill (max 32 entries)
  * @param max_files Max entries
  * @param count Returns actual count
@@ -303,8 +303,8 @@ esp_err_t synapse_fit_delete_file(const char *filename);
 esp_err_t synapse_fit_validate_file(const char *filepath);
 
 /**
- * @brief Convert LittleFS FIT file to standard FIT format (for export)
- * @param src_path Source in LittleFS
+ * @brief Convert SPIFFS FIT file to standard FIT format (for export)
+ * @param src_path Source in SPIFFS
  * @param dst_path Destination (can be SD card, USB, etc.)
  * @return ESP_OK on success
  */

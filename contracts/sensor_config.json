@@ -205,6 +205,10 @@
   ],
   "power_budget": {
     "hub_battery_mah": 3000,
+    "kit_envelope_mw": {
+      "max": 600,
+      "min": 150
+    },
     "kit_tier_profiles": {
       "T0": {
         "avg_mw": 425.0,

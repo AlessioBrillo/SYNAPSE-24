@@ -447,6 +447,14 @@ power_budget:
   # gate G3); `kit_tier_profiles` is the conservative model used until the
   # INA219 reports a real current. A POWER frame carries which one was used.
   profile: system
+  # Executable envelope for the G1 kit (T09): the mean of the measured INA219
+  # POWER stream must sit inside it. This is a bench acceptance band for the
+  # rig, not the 5 mW system target in `tier_profiles`. check_contract.py pins
+  # the required gate names that consume it; validate_phase1_entry.py reads it
+  # from here so no second 150/600 literal can drift.
+  kit_envelope_mw:
+    min: 150
+    max: 600
   kit_tier_profiles:
     T0:
       avg_mw: 425.0

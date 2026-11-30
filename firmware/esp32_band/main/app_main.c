@@ -3,7 +3,7 @@
  * @brief Synapse Band v1 - Main Application Entry Point
  * 
  * Firmware per Synapse Band v1 (wrist wearable: ECG+PPG+IMU+GPS+Temp)
- * Architettura: FreeRTOS + ESP-IDF 5.2+, BLE GATT Server + FIT + Provisioning + OTA
+ * Architettura: FreeRTOS + ESP-IDF 5.5.5, BLE GATT Server + FIT + Provisioning + OTA
  */
 
 #include <string.h>
@@ -276,7 +276,7 @@ void app_main(void)
     }
 #endif
 
-    // 7. Initialize FIT writer (LittleFS). Gated by the Kconfig flag: the
+    // 7. Initialize FIT writer (SPIFFS). Gated by the Kconfig flag: the
     //    band-core build (sdkconfig.defaults.core) ships without FIT storage,
     //    and a mount failure must not abort the boot of a device whose
     //    dataset path is the BLE research service, not the flash file.
