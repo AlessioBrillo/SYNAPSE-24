@@ -73,9 +73,13 @@ PATH). GitHub Actions is notice-only; the server check remains authoritative.
 - Firmware host C gate: **204 passed, 0 skipped, 0 failed**; compiled-parser
   gate: **2 passed, 0 skipped**. No OS-policy skip, so no Linux-only replay
   was needed beyond this container run.
-- The `firmware-band` ESP-IDF step cannot run through `ci-local` on this host
-  (`idf.py` is not on the container PATH); its result must be read from the
-  server `ci/woodpecker/push/ci` check before the gate is called green.
+- The `firmware-band` step was replayed separately in
+  `espressif/idf:v5.5.5`, copying the tree into the container filesystem and
+  sourcing `/opt/esp/idf/export.sh`: all six configurations built with their
+  `sdkconfig` assertions (`FIRMWARE_BAND_LOCAL_OK`). `ci-local`'s own
+  `firmware-band` step still cannot run on this host (`idf.py` is not on that
+  container's PATH), and the server `ci/woodpecker/push/ci` check remains the
+  authoritative result; no server was reachable from this machine.
 
 ## Not proven / deferred
 
