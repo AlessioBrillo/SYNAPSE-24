@@ -14,6 +14,7 @@ ACCEPTANCE_DOCS = (
     "docs/onboarding/TESTER_PLAYBOOK.md",
     "docs/hardware/PROCUREMENT.md",
     "docs/hardware/FIRST_HARDWARE_DAY.md",
+    "docs/hardware/BRINGUP_SOP.md",
 )
 
 BLOCKING_T08 = re.compile(r"(?:MAE|Errore medio)\s*<\s*5\s*ms", re.IGNORECASE)
@@ -58,3 +59,33 @@ def test_t09_uses_the_executable_ina219_command() -> None:
     assert "g1_measure.py ina219" in playbook
     assert "1000 × V / R" in sop
     assert "has **no INA219 subcommand**" not in matrix
+
+
+def test_operational_notes_match_the_code() -> None:
+    playbook = _read("docs/onboarding/TESTER_PLAYBOOK.md")
+    matrix = _read("docs/testing/G1_TEST_MATRIX.md")
+    suite = _read("scripts/bench_suite.py")
+    assert "example > profilo.json" in playbook
+    assert "does not create" not in playbook
+    assert "five kit rows" not in suite
+    assert "four kit rows" in suite
+    # factory_calibrate.py refuses an over-long --fw instead of truncating it.
+    assert "rifiuta un valore più lungo" in playbook
+    assert "invece di troncarlo" in playbook
+    assert "exits 0 on PASS, 1 on FAIL" in matrix
+
+
+def test_every_executable_acceptance_id_is_documented() -> None:
+    """T13 and T04b ship in the harness: the tester must be able to run them."""
+    matrix = _read("docs/testing/G1_TEST_MATRIX.md")
+    playbook = _read("docs/onboarding/TESTER_PLAYBOOK.md")
+    ids = (*(f"T{index:02d}" for index in range(1, 14)), "T04b")
+    for document, text in (("matrix", matrix), ("playbook", playbook)):
+        for test_id in ids:
+            assert test_id in text, f"{document}: {test_id} is missing"
+        for command in ("drops-window", "config-readback"):
+            assert command in text, f"{document}: {command} has no documented command"
+    assert "1800" in matrix
+    assert "1800" in playbook
+    assert "SHA-256" in matrix
+    assert "SHA-256" in playbook

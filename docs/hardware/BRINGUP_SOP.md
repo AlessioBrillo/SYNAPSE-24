@@ -327,9 +327,13 @@ The validator must report, in this order:
    allowlisted `--session-overrides` file (below); **never** in the tracked
    `config/hardware_bringup.yaml`. Without it the gate is N/A and a live run
    FAILS,
-3. RMSSD within MAE < 5 ms of a NeuroKit2 reference on the same recording —
-   `validation.ground_truth_ecg_path` in that same overlay points to an `.npz`
-   with key `r_peaks`; without it a live run FAILS,
+3. RMSSD against the 5 ms MAE threshold on a NeuroKit2 reference from the same
+   recording — `validation.ground_truth_ecg_path` in that same overlay points to
+   an `.npz` with key `r_peaks`. The measured MAE, the threshold and the
+   PASS/FAIL status are always reported, but this gate is **INVESTIGATIONAL**
+   (MVP-2.14): a FAIL, or an N/A from a missing reference, does **not** block G1.
+   Row 2 (`hr_accuracy`) is different: it is required, and a live run without
+   `manual_hr_bpm` FAILS,
 4. PPG SQI ≥ 0.3 and MAP ≤ 0.5 sustained > 30 s,
 5. **zero dropped frames**,
 6. XDF round-trip valid and timestamps monotonic — on a soak this is the
@@ -344,9 +348,13 @@ gain a second time when comparing the recording with the bench measurements
 (§4a).
 
 Every gate has a status: PASS, FAIL or N/A. **N/A is not a pass** — the live
-profile requires rows 2–8, so a missing reference, a silent POWER stream or a
-pod that cannot report its configuration fails the run. Tier-1 sync and EEG
-quality are N/A until a second pod and the Cerelog are actually connected.
+profile requires the HR, PPG-quality, zero-loss, sync, config and POWER gates
+of `PROCUREMENT.md`, so a missing
+HR reference, a silent POWER stream or a pod that cannot report its
+configuration fails the run. Row 6 (RMSSD) is the deliberate exception: it is
+reported with its measurement but investigational, so neither FAIL nor N/A
+blocks G1. Tier-1 sync and EEG quality are N/A until a second pod and the
+Cerelog are actually connected.
 Step 5 is the one people skip. A recording with a hole is worse than a
 recording that stopped, because the hole is silent. `ResearchStreamDecoder`
 counts it; do not override it.

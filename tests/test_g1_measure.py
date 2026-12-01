@@ -322,6 +322,43 @@ def test_ina219_cli_writes_evidence_to_the_requested_dir(
     assert printed["passed"] is True
 
 
+def test_ina219_cli_exits_one_on_a_failed_measurement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, "argv", _ina219_argv(tmp_path, with_load_ma=400.0))
+    assert g1.main() == 1
+    printed = json.loads(capsys.readouterr().out)
+    assert printed["status"] == "FAIL"
+    files = sorted(tmp_path.glob("T09_*.json"))
+    assert len(files) == 1
+    assert json.loads(files[0].read_text(encoding="utf-8"))["status"] == "FAIL"
+
+
+def test_gain_cli_refuses_to_assume_the_nominal_gain(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    capture = tmp_path / "wire.npy"
+    np.save(capture, _bench_sine(true_gain=900.0))
+    monkeypatch.setattr(g1, "ROOT", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["g1_measure.py", "gain", str(capture)])
+    with pytest.raises(SystemExit) as exc:
+        g1.main()
+    assert exc.value.code == 2
+    assert "refusing to assume" in capsys.readouterr().err
+
+
+def test_gain_cli_accepts_an_explicit_configured_gain(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    capture = tmp_path / "wire.npy"
+    np.save(capture, _bench_sine(true_gain=900.0))
+    monkeypatch.setattr(
+        sys, "argv", ["g1_measure.py", "gain", str(capture), "--configured-gain", "1100"]
+    )
+    assert g1.main() == 0
+    assert json.loads(capsys.readouterr().out)["gain_measured"] == pytest.approx(900.0, rel=0.02)
+
+
 def test_noise_and_gain_still_require_a_capture(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

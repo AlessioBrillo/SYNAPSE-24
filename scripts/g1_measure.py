@@ -315,7 +315,8 @@ def main() -> int:
         evidence_dir.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
         (evidence_dir / f"T09_{stamp}.json").write_text(payload + "\n", encoding="utf-8")
-        return 0
+        # The evidence survives a FAIL; the exit code must say so as well.
+        return 0 if result["passed"] else 1
 
     if args.capture is None:
         ap.error("capture is required for noise/gain")
@@ -323,9 +324,16 @@ def main() -> int:
     configured = args.configured_gain
     if configured is None:
         configured = configured_gain_for(args.serial)
+    if configured is None and args.what == "gain":
+        # gain_measured = ratio * configured_gain: guessing the nominal value
+        # on an already-calibrated band writes a wrong record into its NVS.
+        ap.error(
+            "gain needs --configured-gain (or --serial with a calibration record); "
+            f"refusing to assume the nominal {NOMINAL_GAIN:g}x"
+        )
     if configured is None:
-        # One warning, one assumption, for both subcommands: a noise result
-        # without `true_noise_uv` would silently invite the wrong comparison.
+        # Noise does not use the gain in its formula: it only records the
+        # value for context, so a warning is enough for this subcommand.
         configured = NOMINAL_GAIN
         origin = (
             f"no calibration record for {args.serial}" if args.serial else "no --configured-gain"

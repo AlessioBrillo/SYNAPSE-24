@@ -46,9 +46,28 @@ def test_no_document_claims_a_different_latest_increment() -> None:
         "docs/product/DECISIONS.md",
     ):
         for match in pattern.finditer(_text(path)):
-            assert match.group(1) == current, (
-                f"{path} claims {match.group(1)}, STATUS says {current}"
-            )
+            assert (
+                match.group(1) == current
+            ), f"{path} claims {match.group(1)}, STATUS says {current}"
+
+
+def test_latest_pointers_name_the_current_increment_document() -> None:
+    """A pointer that names an older increment document is as stale as a wrong ID."""
+    status = _text("docs/hardware/STATUS.md")
+    latest = re.search(r"Latest increment:\s*\**\s*(\S+)", status)
+    assert latest is not None
+    current = latest.group(1).strip("*")
+    doc_name = f"MVP{current.removeprefix('MVP-').replace('.', '_')}_"
+    for path in (
+        "README.md",
+        "Roadmap.md",
+        "AGENTS.md",
+        "CONTRIBUTING.md",
+        "docs/product/DECISIONS.md",
+    ):
+        text = _text(path)
+        if re.search(r"(?:latest increment|latest:|incremento corrente)", text, re.IGNORECASE):
+            assert doc_name in text, f"{path}: no document for {current}"
 
 
 def test_other_documents_point_to_status() -> None:

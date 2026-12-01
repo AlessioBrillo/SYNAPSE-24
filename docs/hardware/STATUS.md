@@ -4,10 +4,12 @@ This file is the authoritative status of the project. README, Roadmap,
 AGENTS.md, CONTRIBUTING.md and the compliance documents point here instead of
 keeping their own copy. If a number below changes, change it here first.
 
-**Latest increment:** MVP-2.15 (executable acceptance for the first bench day,
-T09/T13/T04b and fail-closed power/RMSSD truth). **Last gate:** see
-`docs/increments/MVP2_15_ACCEPTANCE_EXECUTABLE.md` for the exact command
-sequence and result. MVP-2.14 (first-device truth, recovery and signed-update
+**Latest increment:** MVP-2.16 (operative closure of bench acceptance:
+T13/T04b documented, T03 variant truth, T04b band binding, ≥1800 s window,
+fail-closed T09/gain and honest runbooks). **Last gate:** see
+`docs/increments/MVP2_16_ACCEPTANCE_CLOSURE.md` for the exact command sequence
+and result. MVP-2.15 (executable acceptance) is recorded in
+`docs/increments/MVP2_15_ACCEPTANCE_EXECUTABLE.md`; MVP-2.14 (first-device truth, recovery and signed-update
 chain) is recorded in `docs/increments/MVP2_14_FIRST_DEVICE_TRUTH.md`;
 MVP-2.13 (real-device unblock) is recorded in
 `docs/increments/MVP2_13_REAL_DEVICE_UNBLOCK.md`;

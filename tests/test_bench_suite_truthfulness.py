@@ -251,7 +251,8 @@ class TestSensorPresence:
     def test_a_log_missing_an_address_fails(self, tmp_path: Path) -> None:
         log = tmp_path / "boot.log"
         log.write_text(
-            "I2C scan: 0x57 answers (MAX30102)\nI2C scan: 0x68 answers (ICM)\n", encoding="utf-8"
+            "[band-bench] I2C scan: 0x57 answers (MAX30102)\nI2C scan: 0x68 answers (ICM)\n",
+            encoding="utf-8",
         )
         evidence = bench_suite.sensors("COM3", log, _runner(0))
         assert evidence["status"] == "FAIL"
@@ -260,6 +261,7 @@ class TestSensorPresence:
     def test_all_three_addresses_pass(self, tmp_path: Path) -> None:
         log = tmp_path / "boot.log"
         log.write_text(
+            "Sensors initialized (ECG:500Hz, PPG:50Hz, IMU:50Hz) [band-bench]\n"
             "I2C scan: 0x57 answers (MAX30102)\n"
             "i2c_probe: 0x68 answers (ICM-20948)\n"
             "I2C scan: 0x40 answers (INA219)\n",
@@ -267,21 +269,59 @@ class TestSensorPresence:
         )
         evidence = bench_suite.sensors("COM3", log, _runner(0))
         assert evidence["status"] == "PASS"
+        assert evidence["details"]["expected_imu_addr"] == "0x68"
 
-    def test_the_imu_alternate_address_0x69_also_passes(self, tmp_path: Path) -> None:
+    def test_the_imu_alternate_address_0x69_passes_with_the_ad0_variant(
+        self, tmp_path: Path
+    ) -> None:
         log = tmp_path / "boot.log"
         log.write_text(
+            "Sensors initialized (ECG:500Hz, PPG:50Hz, IMU:50Hz) [band-bench-ad0]\n"
             "I2C scan: 0x57 answers (MAX30102)\n"
             "i2c_probe: 0x69 answers (ICM-20948, AD0 high)\n"
             "I2C scan: 0x40 answers (INA219)\n",
             encoding="utf-8",
         )
-        evidence = bench_suite.sensors("COM3", log, _runner(0))
+        config = tmp_path / "bringup.yaml"
+        config.write_text(
+            "bringup:\n  firmware:\n    build_variant: band-bench-ad0\n", encoding="utf-8"
+        )
+        evidence = bench_suite.sensors("COM3", log, _runner(0), config=config)
         assert evidence["status"] == "PASS"
+        assert evidence["details"]["expected_imu_addr"] == "0x69"
+
+    def test_an_ad0_high_band_flashed_with_band_bench_fails(self, tmp_path: Path) -> None:
+        log = tmp_path / "boot.log"
+        log.write_text(
+            "[band-bench] I2C scan: 0x57 answers\n"
+            "i2c_probe: 0x69 answers (ICM-20948)\n"
+            "I2C scan: 0x40 answers (INA219)\n",
+            encoding="utf-8",
+        )
+        evidence = bench_suite.sensors("COM3", log, _runner(0))
+        assert evidence["status"] == "FAIL"
+        # The variant matches the config; the *wiring* does not: 0x69 answered
+        # while band-bench implies 0x68, so the row must still fail.
+        assert evidence["details"]["variant_ok"] is True
+        assert evidence["details"]["expected_imu_addr"] == "0x68"
+        assert "0x68" in evidence["observations"]["missing"]
+
+    def test_a_log_without_the_flashed_variant_fails(self, tmp_path: Path) -> None:
+        log = tmp_path / "boot.log"
+        log.write_text(
+            "I2C scan: 0x57 answers\nI2C scan: 0x68 answers\nI2C scan: 0x40 answers\n",
+            encoding="utf-8",
+        )
+        evidence = bench_suite.sensors("COM3", log, _runner(0))
+        assert evidence["status"] == "FAIL"
+        assert evidence["details"]["observed_variant"] is None
+        assert evidence["details"]["variant_ok"] is False
 
     def test_an_address_without_an_answer_does_not_count(self, tmp_path: Path) -> None:
         log = tmp_path / "boot.log"
-        log.write_text("0x57 MAX30102\n0x68 ICM-20948\n0x40 INA219\n", encoding="utf-8")
+        log.write_text(
+            "[band-bench] 0x57 MAX30102\n0x68 ICM-20948\n0x40 INA219\n", encoding="utf-8"
+        )
         evidence = bench_suite.sensors("COM3", log, _runner(0))
         assert evidence["status"] == "FAIL"
         assert set(evidence["observations"]["missing"]) == {"0x57", "0x68", "0x40"}
@@ -292,7 +332,8 @@ class TestSensorPresence:
 
         log = tmp_path / "boot.log"
         log.write_text(
-            "I2C scan: 0x57 answers\nI2C scan: 0x68 answers\nI2C scan: 0x40 answers\n",
+            "[band-bench] I2C scan: 0x57 answers\nI2C scan: 0x68 answers\n"
+            "I2C scan: 0x40 answers\n",
             encoding="utf-8",
         )
         old = time.time() - 3600
@@ -689,6 +730,45 @@ class TestThirtyMinuteZeroDropWindow:
         assert "--live-hardware" in evidence["command"]
         assert _latest(tmp_path, "T13")["status"] == "PASS"
 
+    def test_a_longer_live_window_closes_the_row(self, tmp_path: Path) -> None:
+        report = _gate_report(tmp_path, "old", passed=True, duration=1800, elapsed=1800)
+
+        def runner(_command: list[str]) -> tuple[int, str]:
+            _gate_report(
+                tmp_path,
+                "fresh",
+                passed=True,
+                duration=3600,
+                elapsed=3660,
+                measurements=_clean_measurements(),
+                gates=_clean_gates(),
+            )
+            return 0, ""
+
+        evidence = bench_suite._drop_window_evidence(self._args(tmp_path, report, 1800), runner)
+        assert evidence["status"] == "PASS"
+        assert evidence["details"]["duration_min"] == 1800
+        assert evidence["details"]["duration_ok"] is True
+
+    def test_a_report_without_measured_elapsed_is_fail(self, tmp_path: Path) -> None:
+        report = _gate_report(tmp_path, "old", passed=True, duration=1800, elapsed=1800)
+
+        def runner(_command: list[str]) -> tuple[int, str]:
+            _gate_report(
+                tmp_path,
+                "fresh",
+                passed=True,
+                duration=1800,
+                elapsed=None,
+                measurements=_clean_measurements(),
+                gates=_clean_gates(),
+            )
+            return 0, ""
+
+        evidence = bench_suite._drop_window_evidence(self._args(tmp_path, report, 1800), runner)
+        assert evidence["status"] == "FAIL"
+        assert evidence["details"]["elapsed_long_enough"] is False
+
 
 class TestConfigReadbackHarness:
     """T04b (M5): the long-read harness fails closed on every red path."""
@@ -697,6 +777,7 @@ class TestConfigReadbackHarness:
     def _payload(serial: str = "SYN-A1B2C3D4E5F6", **overrides: object) -> dict:
         payload: dict[str, object] = dict.fromkeys(bench_suite._config_readback_keys(), 1)
         payload["cal_serial"] = serial
+        payload["build_variant"] = bench_suite._expected_variant_and_address()[0]
         payload.update(overrides)
         return payload
 
@@ -752,6 +833,26 @@ class TestConfigReadbackHarness:
         )
         assert evidence["status"] == "FAIL"
         assert evidence["details"]["serial_valid"] is False
+
+    def test_a_foreign_but_valid_serial_fails(self) -> None:
+        requested = "SYN-A1B2C3D4E5F6"
+        foreign = "SYN-999999999999"
+        evidence = bench_suite.config_readback(
+            requested, "AA:BB", _runner(0, self._output(self._payload(foreign)))
+        )
+        assert evidence["status"] == "FAIL"
+        assert evidence["details"]["serial_valid"] is True
+        assert evidence["details"]["serial_match"] is False
+
+    def test_a_variant_other_than_the_bringup_selection_fails(self) -> None:
+        evidence = bench_suite.config_readback(
+            "SYN-A1B2C3D4E5F6",
+            "AA:BB",
+            _runner(0, self._output(self._payload(build_variant="band-bench-ad0"))),
+        )
+        assert evidence["status"] == "FAIL"
+        assert evidence["details"]["variant_match"] is False
+        assert evidence["details"]["expected_variant"] == "band-bench"
 
     def test_success_records_the_payload_hash_and_three_attempts(self) -> None:
         payload = self._payload()
