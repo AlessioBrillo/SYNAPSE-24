@@ -162,6 +162,8 @@ The validator writes rows 3, 4, 8, 9 and 11 into the gate report — including t
 
 Rows 1 and 2 are hand measurements and must be supplied through `--bench-values <file>` **together with `--verified-by <name>`**; `merge_bench_values()` refuses the run (exit 2, FAIL in history) when `--bench-values` is given without a verifier; with no `--bench-values` at all the rows stay unfilled (`value: null`). Rows 5, 6, 7 are computed by `g1_measure.py` / the quality gates, and row 10 is N/A at G1 (the Edge AI module is off in every build variant; `firmware/esp32_band/config/Kconfig` warns that its interpreter is not ready).
 
+Row 4's executable window is `uv run python scripts/bench_suite.py drops-window --live --manifest <bench.json>` (**T13**: ≥1800 s, measured elapsed, zero drops; a 60 s green report is not enough). Row 8's full-readback harness is `uv run python scripts/bench_suite.py config-readback --serial <serial> --address <ble-addr>` (**T04b**: three attempts, hashed payload, contract keys, serial and build variant bound to the manifest). Both write signed `evidence/T1X_*.json` files; see `docs/testing/G1_TEST_MATRIX.md`.
+
 `gate_report.json` is rewritten on every run: never type hand values into it. Use a per-run report path (`--gate-report data/live_validation/gate_report_<run>.json`) and keep the append-only `history.jsonl` as the record of every attempt.
 
 Run it as:

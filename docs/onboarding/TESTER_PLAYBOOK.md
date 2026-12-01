@@ -146,13 +146,13 @@ uv run python scripts/factory_calibrate.py --port COM3 --gain-json data/calibrat
 
 ```powershell
 # 2. Profilo BLE: ammesso solo su unita gia calibrata via USB, dopo il pairing dell'OS
-uv run python scripts/device_profile.py example
+uv run python scripts/device_profile.py example > profilo.json
 uv run python scripts/device_profile.py configure SYN-A1B2C3D4E5F6 --address AA:BB:CC:DD:EE:FF --profile profilo.json
 # riavvia la banda, poi:
 uv run python scripts/device_profile.py verify SYN-A1B2C3D4E5F6 --address AA:BB:CC:DD:EE:FF
 ```
 
-`configure` scrive il profilo in modo atomico e rifiuta la scrittura se anche un solo campo letto indietro non corrisponde, ma **non commetta più il record host**: dopo la scrittura la banda deve essere **riavviata** (`pending_reboot: 1` nel readback) e poi devi eseguire `verify`. È `verify` — non `configure` — a confrontare il readback con il contratto e a committare `data/calibration/<seriale>.json` (fuori da Git). Senza un `verify` verde dopo il riavvio, il record locale non esiste e la prova non è valida.
+`example` stampa il template su stdout: redirigilo in `profilo.json` come mostrato, poi modifica i valori. `configure` scrive il profilo in modo atomico e rifiuta la scrittura se anche un solo campo letto indietro non corrisponde, ma **non commetta più il record host**: dopo la scrittura la banda deve essere **riavviata** (`pending_reboot: 1` nel readback) e poi devi eseguire `verify`. È `verify` — non `configure` — a confrontare il readback con il contratto e a committare `data/calibration/<seriale>.json` (fuori da Git). Senza un `verify` verde dopo il riavvio, il record locale non esiste e la prova non è valida.
 
 Una scrittura BLE di valori per-unità è ammessa solo se esiste già un record calibrato via USB con **provenance completa** (seriale, operatore, strumento, incertezza, versione firmware): la BLE applica quel record, non lo inventa. Il campo `feature_rate_hz` è **solo di sessione**: non viene persistito nel record.
 
@@ -205,13 +205,13 @@ Ogni volta che salvi, ricontrolla:
 uv run python scripts/factory_calibrate.py --port COM3 --dump
 ```
 
-**Criterio:** seriale corretto (derivato dal MAC, non scritto a mano), data, operatore, strumento (`--instrument`), versione firmware (`--fw`, **max 16 caratteri**: la banda ha un buffer fisso e tronca senza avvisare), incertezza del gain (`--uncertainty 5` = ±5 %), rumore ECG (`--noise-uv`) e capacità reale della cella (`--battery 1000`). Provenance e capacità sono campi diversi: `cal_has_provenance()` del firmware richiede seriale, data, operatore, strumento, versione firmware e incertezza; la capacità è un dato per-unità del record ma non fa parte di quella verifica. Il file finisce in `data/calibration/<seriale>.json`, fuori da Git. La capacità deve corrispondere a `hardware_bringup.yaml`: se la cella è diversa, il gate di configurazione va in FAIL, non va "aggiustato" il contratto a mano.
+**Criterio:** seriale corretto (derivato dal MAC, non scritto a mano), data, operatore, strumento (`--instrument`), versione firmware (`--fw`, **max 16 caratteri**: il comando rifiuta un valore più lungo invece di troncarlo silenziosamente, perché la banda ha un buffer fisso), incertezza del gain (`--uncertainty 5` = ±5 %), rumore ECG (`--noise-uv`) e capacità reale della cella (`--battery 1000`). Provenance e capacità sono campi diversi: `cal_has_provenance()` del firmware richiede seriale, data, operatore, strumento, versione firmware e incertezza; la capacità è un dato per-unità del record ma non fa parte di quella verifica. Il file finisce in `data/calibration/<seriale>.json`, fuori da Git. La capacità deve corrispondere a `hardware_bringup.yaml`: se la cella è diversa, il gate di configurazione va in FAIL, non va "aggiustato" il contratto a mano.
 
 ---
 
 ## 5. Matrice dei test da eseguire
 
-Ogni test ha un ID. Quando lo esegui, salva l'esito in `evidence/<ID>.json`. T05, T11 e T12 richiedono sempre `--manifest` (umano o bench): senza manifest non parte la registrazione.
+Ogni test ha un ID. Quando lo esegui, salva l'esito in `evidence/<ID>.json`. T05, T11, T12 e T13 richiedono sempre `--manifest` (umano o bench): senza manifest non parte la registrazione. T13 e T04b hanno un comando dedicato nel `bench_suite.py`, non si chiudono con un report T05 già verde.
 
 | ID | Test | Comando / azione | Criterio di passaggio |
 |---|---|---|---|
@@ -227,6 +227,8 @@ Ogni test ha un ID. Quando lo esegui, salva l'esito in `evidence/<ID>.json`. T05
 | T10 | Sync a due pod | `bench_suite.py sync --pods a.xdf b.xdf` | **Almeno 30 min di sovrapposizione**, correlazione ≥ 0,7 e residuo ≤ 10 ms (soglia da `sync.tier_budgets.T0`) |
 | T11 | Gate report | `bench_suite.py g1-report --live --manifest <manifest.json>` (dopo un soak aggiungi `--duration 21600`) | Report fresco, `rehearsal: false`, PASS/FAIL esplicito, `duration` richiesta uguale a quella del report; **senza `--manifest` scrive un'evidenza FAIL, non si arresta** |
 | T12 | Soak 6 ore | `bench_suite.py soak --live --manifest <manifest.json> --duration 21600` con LabRecorderCLI | Report fresco, `rehearsal: false`, `duration_s == 21600` e **`elapsed_s >= 21600`** misurato, artifact da **LabRecorderCLI**, zero drop, XDF monotono |
+| T13 | Finestra 30 min senza drop | `bench_suite.py drops-window --live --manifest <bench.json>` (predefinito 1800 s; vale anche una finestra live più lunga) | Report fresco, `rehearsal: false`, live, **`duration_s >= 1800` e `elapsed_s >= 1800` misurato**, zero frame persi, zero byte `dropped` e zero drop XDF, gate `research_stream_zero_loss` e `xdf_zero_drop` PASS. Un report verde di 60 s non chiude la riga |
+| T04b | Readback configurazione completo | `bench_suite.py config-readback --serial <seriale> --address <indirizzo-ble>` | Al massimo tre tentativi, tutti registrati; l'ultimo oggetto JSON si parse, contiene tutte le chiavi del contratto, è lungo almeno 256 byte con SHA-256 registrato, `cal_serial` uguale al seriale richiesto, `build_variant` uguale a `bringup.firmware.build_variant`, seriale non nullo. **È solo un harness**: prova il parse lato host; il long-read NimBLE reale si chiude solo con la scheda |
 
 Le quattro righe manuali di T01 (con i valori misurati) e le righe misurate a mano (T07 e le due correnti di `--bench-values`) le compili tu; io le verifico e aggiungo `--verified-by` nel report: il nome del verificatore resta nello storico del run. T09 usa invece il comando `g1_measure.py ina219` con il suo `--verified-by`, non `--bench-values`. Il pin map non va firmato a mano: la riga `answers` del log di avvio la prova in T03.
 
@@ -360,7 +362,7 @@ Un tentativo fallito **non** si cancella: si segnala e si ripete.
 - **Lunedì:** controllo che PC e contratto siano puliti; leggo `STATUS.md`.
 - **Martedì:** test T01-T04 (kit, factory, I²C, configurazione).
 - **Mercoledì:** test T05-T09 (streaming, qualità, HR, RMSSD, potenza).
-- **Giovedì:** calibrazione e ripetizione dei test andati male.
+- **Giovedì:** calibrazione, T13 (finestra 30 min) e T04b (readback completo), poi ripetizione dei test andati male.
 - **Venerdì:** scrivo il report, aggiorno le evidenze, preparo le issue del lunedì dopo.
 
 ---

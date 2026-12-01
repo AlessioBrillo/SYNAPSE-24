@@ -46,11 +46,11 @@ DROP_WINDOW_MIN_S = 1_800
 # this cannot be the full long-read, even if it happens to parse as JSON.
 MIN_READBACK_BYTES = 256
 EVIDENCE = ROOT / "evidence"
-# The addresses the bringup rig must answer on the shared I²C bus.
-REQUIRED_I2C = {"0x57": "MAX30102 PPG", "0x68": "ICM-20948 IMU", "0x40": "INA219"}
 # The ICM-20948 answers at 0x68 with AD0 low and 0x69 with AD0 high. The kit
-# may be wired either way; only PPG and INA219 have fixed addresses.
-I2C_LINE = re.compile(r"(0x5[47]|0x6[89]|0x40)", re.IGNORECASE)
+# may be wired either way, but the flashed image must match the wiring: the
+# boot log prints the compiled variant, and the bringup config selects it.
+# The variant -> address map is the validator's canonical one (MVP-2.12).
+VARIANT_LINE = re.compile(r"\[(band-[A-Za-z0-9+-]+)\]")
 # An address printed anywhere in a dump proves nothing: the log must say the
 # device *answered* during a scan.
 I2C_ANSWERS = re.compile(
@@ -146,6 +146,7 @@ def _report_verdict(
     command: list[str],
     *,
     duration: int | None = None,
+    duration_min: int | None = None,
     soak: bool = False,
 ) -> dict[str, Any]:
     """A gate report is evidence only when it is fresh, live and green.
@@ -165,9 +166,18 @@ def _report_verdict(
     source = str(artifact.get("source") or "") if isinstance(artifact, dict) else ""
     reported_duration = report.get("duration_s")
     elapsed = report.get("elapsed_s")
-    duration_ok = duration is None or (
-        isinstance(reported_duration, (int, float)) and float(reported_duration) == float(duration)
-    )
+    if duration_min is not None:
+        # A window gate asks for "at least N seconds": a longer live run is a
+        # superset of the evidence, not a mismatch. T05/T11/T12 keep the exact
+        # match below, because those rows describe one specific requested run.
+        duration_ok = isinstance(reported_duration, (int, float)) and float(
+            reported_duration
+        ) >= float(duration_min)
+    else:
+        duration_ok = duration is None or (
+            isinstance(reported_duration, (int, float))
+            and float(reported_duration) == float(duration)
+        )
     soak_ok = not soak or "LabRecorderCLI" in source
     # `duration_s` is what the operator asked for; `elapsed_s` is measured by
     # the validator when it builds the report. A run that ended early must not
@@ -183,6 +193,7 @@ def _report_verdict(
         "fresh": bool(run_id) and run_id != str(previous.get("run_id") or ""),
         "duration_s": reported_duration,
         "elapsed_s": elapsed,
+        "duration_min": duration_min,
         "duration_ok": duration_ok,
         "artifact_source": source or None,
         "soak_ok": soak_ok,
@@ -363,15 +374,37 @@ def factory(
     return evidence
 
 
-def sensors(port: str, log: Path | None, runner: Runner) -> dict[str, Any]:
-    """T03 must prove the addresses, not merely that a dump command exited 0."""
+def _expected_variant_and_address(config: Path | None = None) -> tuple[str, str | None]:
+    """The single image selector and its IMU address, from the validator's map."""
+    import yaml  # noqa: PLC0415 - only when a real T03 check runs
+
+    from scripts.validate_phase1_entry import (  # noqa: PLC0415 - lazy: --help stays light
+        VARIANT_IMU_ADDR,
+        expected_build_variant,
+    )
+
+    path = config or ROOT / "config" / "hardware_bringup.yaml"
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    try:
+        variant = expected_build_variant(data.get("bringup", {}))
+    except ValueError:
+        return "", None
+    address = VARIANT_IMU_ADDR.get(variant)
+    return variant, f"0x{address:02x}" if address is not None else None
+
+
+def sensors(
+    port: str, log: Path | None, runner: Runner, *, config: Path | None = None
+) -> dict[str, Any]:
+    """T03: the addresses answer AND the flashed variant matches the wiring."""
+    claim = "0x57 PPG, the expected IMU address and 0x40 INA219 answer on the bus; flashed variant matches"
     if log is None:
         evidence = {
             "test_id": "T03",
             "timestamp": datetime.now(UTC).isoformat(),
             **verdict(
                 False,
-                "0x57 PPG, 0x68/0x69 IMU and 0x40 INA219 answer on the bus",
+                claim,
                 {
                     "reason": "--log <boot or factory log> is required; a --dump alone proves nothing"
                 },
@@ -381,16 +414,18 @@ def sensors(port: str, log: Path | None, runner: Runner) -> dict[str, Any]:
         return evidence
     command = [sys.executable, "scripts/factory_calibrate.py", "--port", port, "--dump"]
     started = datetime.now(UTC).timestamp()
-    evidence = _execute(
-        "T03", command, runner, claim="0x57 PPG, 0x68/0x69 IMU and 0x40 INA219 answer on the bus"
-    )
+    evidence = _execute("T03", command, runner, claim=claim)
     text = log.read_text(encoding="utf-8", errors="replace")
     # A 0x57 in an old boot log or in a source comment is not an answer.
     seen = set(I2C_ANSWERS.findall(text))
-    required = set(REQUIRED_I2C)
-    if "0x69" in seen:  # AD0 high: the IMU is present at its alternate address
-        required.discard("0x68")
+    expected_variant, expected_addr = _expected_variant_and_address(config)
+    observed_match = VARIANT_LINE.search(text)
+    observed_variant = observed_match.group(1) if observed_match else ""
+    # The image is selected by the bringup config, not by whichever address
+    # happens to answer: an AD0-high breakout flashed with band-bench is wrong.
+    required = {"0x57", expected_addr or "0x68", "0x40"}
     missing = sorted(required - seen)
+    variant_ok = bool(expected_addr) and observed_variant.lower() == expected_variant.lower()
     modified = log.stat().st_mtime
     # The operator captures the boot log during bringup and then runs this
     # check, so the log necessarily predates the command. A five-minute window
@@ -408,9 +443,16 @@ def sensors(port: str, log: Path | None, runner: Runner) -> dict[str, Any]:
     )
     evidence.update(
         verdict(
-            evidence["passed"] and not missing and fresh,
-            "0x57 PPG, 0x68/0x69 IMU and 0x40 INA219 answer on the bus (fresh log)",
-            {"missing": missing, "fresh": fresh},
+            evidence["passed"] and not missing and fresh and variant_ok,
+            claim,
+            {
+                "missing": missing,
+                "fresh": fresh,
+                "expected_variant": expected_variant or None,
+                "observed_variant": observed_variant or None,
+                "expected_imu_addr": expected_addr,
+                "variant_ok": variant_ok,
+            },
         )
     )
     write_evidence("T03", evidence)
@@ -475,7 +517,10 @@ def config_readback(
     missing/invalid JSON object, a missing contract key, a zero serial, a short
     payload or every attempt failing. Every attempt is logged with its reason.
     """
-    claim = "full device-config readback: all contract keys, a real serial, intact payload"
+    claim = (
+        "full device-config readback of THIS band: contract keys, matching serial and variant, "
+        "intact payload"
+    )
     required = set(_config_readback_keys())
     command = [
         sys.executable,
@@ -518,10 +563,19 @@ def config_readback(
         and serial_is_valid(serial)
         and serial_is_valid(payload.get("cal_serial"))
     )
+    # A structurally valid serial from a different band is not evidence for
+    # this one: the readback must be the unit the operator selected.
+    readback_serial = str(payload.get("cal_serial") or "").strip() if payload else ""
+    serial_match = bool(payload is not None and readback_serial.upper() == serial.strip().upper())
+    expected_variant, _ = _expected_variant_and_address()
+    observed_variant = str(payload.get("build_variant") or "").strip() if payload else ""
+    variant_match = bool(payload is not None and observed_variant == expected_variant)
     payload_length = len(raw)
     sha256 = hashlib.sha256(raw.encode("utf-8")).hexdigest() if payload is not None else None
     long_enough = payload_length >= MIN_READBACK_BYTES
-    passed = succeeded and not missing and serial_ok and long_enough
+    passed = (
+        succeeded and not missing and serial_ok and serial_match and variant_match and long_enough
+    )
     details: dict[str, Any] = {
         "serial": serial,
         "address": address,
@@ -538,6 +592,10 @@ def config_readback(
         "payload_sha256": sha256,
         "min_payload_bytes": MIN_READBACK_BYTES,
         "serial_valid": serial_ok,
+        "serial_match": serial_match,
+        "expected_variant": expected_variant or None,
+        "observed_variant": observed_variant or None,
+        "variant_match": variant_match,
         "payload_long_enough": long_enough,
         "scope": "harness only: proves the host-side parse, not a real NimBLE long-read",
     }
@@ -680,7 +738,9 @@ def _drop_window_checks(report: dict[str, Any]) -> dict[str, Any]:
     duration_value = number(reported_duration)
     elapsed_value = number(elapsed)
     duration_ok = duration_value is not None and duration_value >= DROP_WINDOW_MIN_S
-    elapsed_ok = elapsed_value is None or elapsed_value >= DROP_WINDOW_MIN_S
+    # On a live 30-minute gate the elapsed time is the measurement. A report
+    # that only repeats the requested duration cannot close the row.
+    elapsed_ok = elapsed_value is not None and elapsed_value >= DROP_WINDOW_MIN_S
     return {
         "duration_s": reported_duration,
         "elapsed_s": elapsed,
@@ -702,7 +762,11 @@ def _drop_window_evidence(args: argparse.Namespace, runner: Runner) -> dict[str,
     previous = _read_report(args.gate_report)
     code, output = runner(command)
     result = _report_verdict(
-        args.gate_report, previous, command, duration=getattr(args, "duration", None)
+        args.gate_report,
+        previous,
+        command,
+        duration=getattr(args, "duration", None),
+        duration_min=DROP_WINDOW_MIN_S,
     )
     checks = _drop_window_checks(_read_report(args.gate_report))
     details = {**result["details"], **checks}
@@ -793,7 +857,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     incoming_parser = sub.add_parser("incoming", help="toolchain and contract preflight (T01)")
-    incoming_parser.add_argument("--verified-by", help="maintainer who checked the five kit rows")
+    incoming_parser.add_argument("--verified-by", help="maintainer who checked the four kit rows")
     factory_parser = sub.add_parser("factory", help="identity + calibration record (T02)")
     factory_parser.add_argument("--port", default="COM3")
     factory_parser.add_argument("--address", help="BLE address to read DIS 2A25 from")
