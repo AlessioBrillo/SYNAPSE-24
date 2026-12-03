@@ -1208,6 +1208,41 @@ def check_bringup_truth(hw: dict, bringup: dict, report: Report) -> None:
     )
 
 
+def check_measurement_thresholds(bringup: dict, report: Report) -> None:
+    """The §4a bench verdicts must be executable numbers in one contract.
+
+    ``g1_measure.py`` used to carry no pass/fail: a noise figure or a gain could
+    be printed and read as a success. The thresholds now live in
+    ``bringup.validation`` and are the only source of the tool's verdict, so a
+    missing, non-numeric or out-of-range bound would make that verdict
+    unknowable. Each bound is pinned here, including its sane range: an
+    inverted or zero limit would make every run pass or every run fail.
+    """
+    validation = bringup.get("bringup", {}).get("validation", {})
+    # key -> (inclusive lower bound, optional inclusive upper bound)
+    bounds: dict[str, tuple[float, float | None]] = {
+        "ecg_noise_max_uv": (0.0, None),
+        "ecg_gain_repeatability_pct": (0.0, 20.0),
+        "ecg_gain_nominal_dev_pct": (0.0, 100.0),
+        "min_capture_s": (1.0, None),
+    }
+    for key, (lower, upper) in bounds.items():
+        value = validation.get(key)
+        numeric = isinstance(value, (int, float)) and not isinstance(value, bool)
+        if not numeric:
+            report.check(
+                False,
+                f"bringup.validation.{key} must be a positive number >= {lower:g}, got {value!r}",
+            )
+            continue
+        limit = "no upper bound" if upper is None else f"<= {upper:g}"
+        report.check(
+            float(value) > 0 and float(value) >= lower and (upper is None or float(value) <= upper),
+            f"bringup.validation.{key} must be a positive number >= {lower:g} and {limit}, "
+            f"got {value!r}",
+        )
+
+
 # Files that previously carried stale 64/100 Hz literals. Each is checked for
 # both the literal and for the presence of the manifest-derived replacement,
 # so the drift cannot silently return.
@@ -1396,6 +1431,7 @@ def main() -> int:
     check_generated_hardware_values(hw, report)
     check_config_readback(report)
     check_bringup_truth(hw, bringup, report)
+    check_measurement_thresholds(bringup, report)
     check_no_legacy_rate_literals(report)
     check_stale_uuid_gone_from_sources(args.stale_scan_root or ROOT, report)
     check_fit_developer_names(

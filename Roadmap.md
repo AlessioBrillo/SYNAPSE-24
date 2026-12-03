@@ -2,7 +2,7 @@
 
 ## TL;DR
 - **Start with software and public data, not hardware.** For roughly €0 you can master the entire signal-processing and edge-AI pipeline on validated public datasets (PhysioNet MIT-BIH, Sleep-EDF, EEG Motor Movement/Imagery; WESAD/DEAP for multimodal fusion) using free Python tooling (NeuroKit2, MNE-Python/MNE-NIRS, BioSPPy, WFDB, BrainFlow, Edge Impulse/TensorFlow Lite Micro). Only buy hardware once your algorithms already work on data.
-- **A genuine minimum viable multi-signal rig costs ~€90–160.** Cheap breakouts (AD8232 ECG ~€3–7, MAX30102 PPG ~€2–6, MPU-9250/ICM-20948 IMU ~€6–8, ESP32 ~€8, Pi Pico ~€5, breadboard/wires/electrodes ~€30–40) get you ECG+PPG+IMU immediately. Research-grade EEG/fNIRS is the expensive jump: a real EEG channel means either the OpenBCI Ganglion ($624.99), a PiEEG shield (~$350) plus a Raspberry Pi, a Cerelog ESP-EEG ($349.99), or a DIY ADS1299 build.
+- **A genuine minimum viable multi-signal rig costs ~€90–160 in parts** (the current G1 smoke-kit budget including charging, second radio, skin prep and 1 % divider is **€190** — see `docs/hardware/PROCUREMENT.md`). Cheap breakouts (AD8232 ECG ~€3–7, MAX30102 PPG ~€2–6, MPU-9250/ICM-20948 IMU ~€6–8, ESP32 ~€8, Pi Pico ~€5, breadboard/wires/electrodes ~€30–40) get you ECG+PPG+IMU immediately. Research-grade EEG/fNIRS is the expensive jump: a real EEG channel means either the OpenBCI Ganglion ($624.99), a PiEEG shield (~$350) plus a Raspberry Pi, a Cerelog ESP-EEG ($349.99), or a DIY ADS1299 build.
 - **Be honest about the timeline.** For one person working part-time, expect ~1 month to a solid software foundation, ~2–5 months to individual working single-modality prototypes, ~5–12 months to synchronized multimodal capture, and ~12–24+ months before an edge-AI fusion prototype is meaningful. fNIRS and dry-electrode 24/7 EEG are the hardest parts and should be deferred to later phases.
 
 ## Phase 0 Exit Gate Results (targets, not re-verified here)
@@ -125,7 +125,7 @@ Add a **DIY few-channel EEG experiment** with gold cup electrodes into an ESP32/
 
 **Phase 3 — fNIRS + polish:** DIY-fNIRS (~$215) or OpenNIRScap (~$419) parts, better electrodes, custom PCBs, soldering/rework tools if not owned. Budget **€300–700** more.
 
-**Bottom line:** A meaningful ECG+PPG+IMU prototype is achievable for **under €120**. A credible *multimodal including real EEG* rig lands around **€400–500**. Adding validated references (EmotiBit) and consumer EEG (Muse S) roughly **€1,200**. fNIRS pushes toward **€1,500–2,000** total.
+**Bottom line:** A meaningful ECG+PPG+IMU prototype is achievable for **under €120 in sensors**, but the actual G1 smoke kit with its blocking prerequisites is budgeted at **€190** (`docs/hardware/PROCUREMENT.md`). A credible *multimodal including real EEG* rig lands around **€400–500**. Adding validated references (EmotiBit) and consumer EEG (Muse S) roughly **€1,200**. fNIRS pushes toward **€1,500–2,000** total.
 
 ### 4. Software stack and order of operations
 
@@ -190,6 +190,7 @@ Every row below is "closed" in the sense of *merged and tested on the host*; **n
 | MVP-2.14 | First-device truth: fail-closed identity, one image selector, recoverable captures, signed OTA verification/rollback, honest T08 | `docs/increments/MVP2_14_FIRST_DEVICE_TRUTH.md` |
 | MVP-2.15 | Executable acceptance: T09 INA219 checker, T13 30-minute zero-drop window, T04b config readback evidence, 150–600 mW envelope gate, honest T08/characteristic/noise docs | `docs/increments/MVP2_15_ACCEPTANCE_EXECUTABLE.md` |
 | MVP-2.16 | Operative acceptance closure: T13/T04b documented, T03 variant-address truth, T04b band binding, ≥1800 s window, fail-closed T09/gain and honest runbooks | `docs/increments/MVP2_16_ACCEPTANCE_CLOSURE.md` |
+| MVP-2.17 | Acceptance truth: T04b variant binding, soak protection, report provenance, signed gain/noise evidence, executable power/mode gates, one `g1_acceptance.py` verdict | `docs/increments/MVP2_17_ACCEPTANCE_TRUTH.md` |
 | **Next** | The first bench day (`docs/hardware/FIRST_HARDWARE_DAY.md`); a BLE dongle (MVP-1.7 radio); a Mac (iOS); signed OTA transfer and independent crypto review | |
 
 **Honest reality check:** 24/7 dry-electrode EEG at good signal quality is an unsolved problem even for funded labs; fNIRS DIY is genuinely hard analog/optical work; and long-term wearability/power are their own multi-month efforts. A solo, part-time researcher should treat the ECG+PPG+IMU+consumer-EEG stack as the achievable near-term win and treat dense dry-EEG and DIY-fNIRS as ambitious research spikes, not deliverables on a fixed schedule.

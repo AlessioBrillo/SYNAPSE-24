@@ -6,6 +6,7 @@ The "bench" here is ``ecg_to_wire_uv``: the same model of the front end, the ADC
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -107,14 +108,16 @@ def test_a_noise_run_without_a_record_warns_and_still_reports_true_noise(
 
     rng = np.random.RandomState(7)
     capture = tmp_path / "noise.xdf"
+    evidence = tmp_path / "evidence"
+    samples = int(30 * FS)  # the §4a minimum capture, from the bringup contract
     write_xdf(
         capture,
         [
             {
                 "name": "SYNAPSE_ECG_T0",
                 "type": "ECG",
-                "data": rng.normal(0, 3.0, (5_000, 1)),
-                "timestamps": np.arange(5_000) / FS,
+                "data": rng.normal(0, 3.0, (samples, 1)),
+                "timestamps": np.arange(samples) / FS,
                 "sampling_rate": FS,
             }
         ],
@@ -128,6 +131,10 @@ def test_a_noise_run_without_a_record_warns_and_still_reports_true_noise(
             str(capture),
             "--serial",
             "SYN-FFFFFFFFFFFF",
+            "--verified-by",
+            "bench-operator",
+            "--evidence-dir",
+            str(evidence),
         ],
     )
     assert g1.main() == 0
@@ -136,6 +143,10 @@ def test_a_noise_run_without_a_record_warns_and_still_reports_true_noise(
     result = json.loads(out.out)
     assert "true_noise_uv" in result
     assert result["true_noise_uv"] == pytest.approx(result["std_uv"])
+    assert result["status"] == "PASS" and result["passed"] is True
+    assert result["serial"] == "SYN-FFFFFFFFFFFF"
+    files = sorted(evidence.glob("T14_*.json"))
+    assert len(files) == 1 and json.loads(files[0].read_text(encoding="utf-8")) == result
 
 
 def test_the_capture_can_be_the_xdf_the_validator_writes(tmp_path: Path) -> None:
@@ -246,8 +257,14 @@ def test_an_xdf_with_dropped_samples_is_refused_not_fitted(tmp_path: Path) -> No
         g1.load_capture(tmp_path / "hole.xdf", FS)
 
 
-def _ina219_argv(tmp_path: Path, *, with_load_ma: float = 330.0) -> list[str]:
-    return [
+def _ina219_argv(
+    tmp_path: Path,
+    *,
+    with_load_ma: float = 330.0,
+    serial: str | None = None,
+    session: str | None = None,
+) -> list[str]:
+    argv = [
         "g1_measure.py",
         "ina219",
         "--voltage-v",
@@ -263,6 +280,11 @@ def _ina219_argv(tmp_path: Path, *, with_load_ma: float = 330.0) -> list[str]:
         "--evidence-dir",
         str(tmp_path),
     ]
+    if serial:
+        argv += ["--serial", serial]
+    if session:
+        argv += ["--session", session]
+    return argv
 
 
 def test_ina219_known_load_passes_within_five_percent() -> None:
@@ -276,6 +298,7 @@ def test_ina219_known_load_passes_within_five_percent() -> None:
     assert got["measured_delta_ma"] == pytest.approx(325.0)
     assert got["ratio"] == pytest.approx(325.0 / 330.0)
     assert got["verified_by"] == "bench-operator"
+    assert "timestamp" in got  # ISO UTC, so a signed row can be checked for freshness
 
 
 def test_ina219_known_load_fails_just_outside_five_percent() -> None:
@@ -312,7 +335,11 @@ def test_ina219_cli_requires_a_verifier(tmp_path: Path, monkeypatch: pytest.Monk
 def test_ina219_cli_writes_evidence_to_the_requested_dir(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(sys, "argv", _ina219_argv(tmp_path))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        _ina219_argv(tmp_path, serial="SYN-123456789ABC", session="2026-12-02-bench"),
+    )
     assert g1.main() == 0
     printed = json.loads(capsys.readouterr().out)
     files = sorted((tmp_path).glob("T09_*.json"))
@@ -320,6 +347,10 @@ def test_ina219_cli_writes_evidence_to_the_requested_dir(
     assert json.loads(files[0].read_text(encoding="utf-8")) == printed
     assert printed["test_id"] == "T09"
     assert printed["passed"] is True
+    # T09 identity: the row must say when, for which band and which session.
+    assert printed["timestamp"].endswith("+00:00")
+    assert printed["serial"] == "SYN-123456789ABC"
+    assert printed["session"] == "2026-12-02-bench"
 
 
 def test_ina219_cli_exits_one_on_a_failed_measurement(
@@ -340,7 +371,11 @@ def test_gain_cli_refuses_to_assume_the_nominal_gain(
     capture = tmp_path / "wire.npy"
     np.save(capture, _bench_sine(true_gain=900.0))
     monkeypatch.setattr(g1, "ROOT", tmp_path)
-    monkeypatch.setattr(sys, "argv", ["g1_measure.py", "gain", str(capture)])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["g1_measure.py", "gain", str(capture), "--verified-by", "bench-operator"],
+    )
     with pytest.raises(SystemExit) as exc:
         g1.main()
     assert exc.value.code == 2
@@ -351,19 +386,255 @@ def test_gain_cli_accepts_an_explicit_configured_gain(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     capture = tmp_path / "wire.npy"
+    evidence = tmp_path / "evidence"
     np.save(capture, _bench_sine(true_gain=900.0))
     monkeypatch.setattr(
-        sys, "argv", ["g1_measure.py", "gain", str(capture), "--configured-gain", "1100"]
+        sys,
+        "argv",
+        [
+            "g1_measure.py",
+            "gain",
+            str(capture),
+            "--configured-gain",
+            "1100",
+            "--verified-by",
+            "bench-operator",
+            "--evidence-dir",
+            str(evidence),
+        ],
     )
-    assert g1.main() == 0
-    assert json.loads(capsys.readouterr().out)["gain_measured"] == pytest.approx(900.0, rel=0.02)
+    # One capture still fits the sine, but cannot prove ±5 % repeatability.
+    assert g1.main() == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["gain_measured"] == pytest.approx(900.0, rel=0.02)
+    assert result["status"] == "FAIL" and result["passed"] is False
+    assert "three captures required for ±5 % repeatability" in result["reason"]
+    assert len(list(evidence.glob("T15_*.json"))) == 1
 
 
+@pytest.mark.parametrize("command", ["noise", "gain"])
 def test_noise_and_gain_still_require_a_capture(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    command: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(sys, "argv", ["g1_measure.py", "noise"])
+    monkeypatch.setattr(sys, "argv", ["g1_measure.py", command])
     with pytest.raises(SystemExit) as exc:
         g1.main()
     assert exc.value.code == 2
-    assert "capture is required" in capsys.readouterr().err
+    assert "capture" in capsys.readouterr().err
+
+
+def _bench_argv(
+    command: str,
+    captures: list[Path],
+    evidence: Path,
+    *,
+    extra: tuple[str, ...] = (),
+    verified_by: str = "bench-operator",
+) -> list[str]:
+    argv = ["g1_measure.py", command, *(str(path) for path in captures)]
+    if verified_by:
+        argv += ["--verified-by", verified_by]
+    argv += ["--evidence-dir", str(evidence), *extra]
+    return argv
+
+
+def _one_evidence(evidence: Path, test_id: str) -> dict:
+    files = sorted(evidence.glob(f"{test_id}_*.json"))
+    assert len(files) == 1
+    result = json.loads(files[0].read_text(encoding="utf-8"))
+    return result
+
+
+def test_thresholds_are_read_from_the_bringup_contract() -> None:
+    manifest = yaml.safe_load((ROOT / "config" / "hardware_bringup.yaml").read_text("utf-8"))
+    validation = manifest["bringup"]["validation"]
+    assert g1.load_thresholds() == {
+        key: float(validation[key])
+        for key in (
+            "ecg_noise_max_uv",
+            "ecg_gain_repeatability_pct",
+            "ecg_gain_nominal_dev_pct",
+            "min_capture_s",
+        )
+    }
+
+
+def test_noise_over_the_contract_bound_is_a_failed_signed_row(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    capture = tmp_path / "loud.npy"
+    evidence = tmp_path / "evidence"
+    np.save(capture, np.random.RandomState(11).normal(0, 40.0, int(30 * FS)))
+    monkeypatch.setattr(sys, "argv", _bench_argv("noise", [capture], evidence))
+    assert g1.main() == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["test_id"] == "T14"
+    assert result["status"] == "FAIL" and result["passed"] is False
+    assert result["true_noise_uv"] == pytest.approx(40.0, rel=0.03)
+    assert result["true_noise_uv"] == pytest.approx(result["std_uv"])
+    assert "30 uV" in result["reason"]
+    assert result["capture"] == str(capture)
+    assert result["capture_sha256"] == hashlib.sha256(capture.read_bytes()).hexdigest()
+    assert result["verified_by"] == "bench-operator"
+    assert result["timestamp"].endswith("+00:00")
+    assert _one_evidence(evidence, "T14") == result
+
+
+def test_a_short_noise_capture_is_refused_with_fail_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    capture = tmp_path / "short.npy"
+    evidence = tmp_path / "evidence"
+    np.save(capture, np.random.RandomState(12).normal(0, 3.0, int(10 * FS)))
+    monkeypatch.setattr(sys, "argv", _bench_argv("noise", [capture], evidence))
+    assert g1.main() == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "FAIL" and result["passed"] is False
+    assert result["duration_s"] == pytest.approx(10.0)
+    assert "30 s" in result["reason"]
+    assert _one_evidence(evidence, "T14")["status"] == "FAIL"
+
+
+def test_three_agreeing_gains_pass(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    captures = [tmp_path / f"gain{i}.npy" for i in range(3)]
+    for capture in captures:
+        np.save(capture, _bench_sine(true_gain=1100.0))
+    evidence = tmp_path / "evidence"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        _bench_argv(
+            "gain",
+            captures,
+            evidence,
+            extra=(
+                "--configured-gain",
+                "1100",
+                "--serial",
+                "SYN-123456789ABC",
+                "--session",
+                "2026-12-02-bench",
+            ),
+        ),
+    )
+    assert g1.main() == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["test_id"] == "T15"
+    assert result["status"] == "PASS" and result["passed"] is True
+    assert len(result["gain_measured_values"]) == 3
+    assert all(value == pytest.approx(1100.0, rel=0.02) for value in result["gain_measured_values"])
+    assert result["gain_measured"] == pytest.approx(result["mean_gain"])
+    assert result["spread_pct"] <= 5.0
+    assert result["nominal_deviation_pct"] <= 15.0
+    assert len(result["captures"]) == 3
+    assert [row["sha256"] for row in result["captures"]] == [
+        hashlib.sha256(capture.read_bytes()).hexdigest() for capture in captures
+    ]
+    assert result["serial"] == "SYN-123456789ABC"
+    assert result["session"] == "2026-12-02-bench"
+    assert result["verified_by"] == "bench-operator"
+    assert result["timestamp"].endswith("+00:00")
+    assert _one_evidence(evidence, "T15") == result
+
+
+def test_three_disagreeing_gains_fail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    captures = [tmp_path / f"gain{i}.npy" for i in range(3)]
+    for capture, gain in zip(captures, (900.0, 1100.0, 1300.0)):
+        np.save(capture, _bench_sine(true_gain=gain))
+    evidence = tmp_path / "evidence"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        _bench_argv("gain", captures, evidence, extra=("--configured-gain", "1100")),
+    )
+    assert g1.main() == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "FAIL" and result["passed"] is False
+    assert result["gain_measured_values"] == pytest.approx([900.0, 1100.0, 1300.0], rel=0.02)
+    assert result["spread_pct"] > 5.0
+    assert "spread" in result["reason"]
+    assert _one_evidence(evidence, "T15")["status"] == "FAIL"
+
+
+@pytest.mark.parametrize("command", ["noise", "gain"])
+def test_noise_and_gain_require_a_verifier(
+    command: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    capture = tmp_path / "capture.npy"
+    np.save(capture, np.random.RandomState(13).normal(0, 3.0, int(30 * FS)))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        _bench_argv(command, [capture], tmp_path / "evidence", verified_by="", extra=("--configured-gain", "1100")),
+    )
+    with pytest.raises(SystemExit) as exc:
+        g1.main()
+    assert exc.value.code == 2
+    assert "verified-by" in capsys.readouterr().err
+
+
+def _clipped_capture(path: Path) -> None:
+    t = np.arange(10_000) / FS
+    np.save(path, np.clip(5_000.0 * np.sin(2 * np.pi * 10.0 * t), -800.0, 800.0))
+
+
+def _no_sine_capture(path: Path) -> None:
+    np.save(path, np.rint(np.random.RandomState(0).normal(0, 3, 10_000)))
+
+
+def _bad_xdf_capture(path: Path) -> None:
+    pytest.importorskip("pyxdf", reason="pyxdf is a project dependency")
+    from synapse_device.xdf_writer import write_xdf
+
+    write_xdf(
+        path,
+        [
+            {
+                "name": "SYNAPSE_PPG_T0",
+                "type": "PPG",
+                "data": np.zeros((100, 1)),
+                "timestamps": np.arange(100) / 50.0,
+                "sampling_rate": 50.0,
+            }
+        ],
+    )
+
+
+@pytest.mark.parametrize(
+    ("write_capture", "suffix"),
+    [
+        (_clipped_capture, ".npy"),
+        (_no_sine_capture, ".npy"),
+        (_bad_xdf_capture, ".xdf"),
+    ],
+    ids=["clipped", "no-sine", "bad-xdf"],
+)
+def test_gain_refusals_write_fail_evidence_instead_of_crashing(
+    write_capture,
+    suffix: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    capture = tmp_path / f"capture{suffix}"
+    write_capture(capture)
+    evidence = tmp_path / "evidence"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        _bench_argv("gain", [capture], evidence, extra=("--configured-gain", "1100")),
+    )
+    assert g1.main() == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["test_id"] == "T15"
+    assert result["status"] == "FAIL" and result["passed"] is False
+    assert result["reason"]
+    assert result["capture_sha256"] == hashlib.sha256(capture.read_bytes()).hexdigest()
+    assert _one_evidence(evidence, "T15") == result

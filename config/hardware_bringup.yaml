@@ -157,6 +157,13 @@ bringup:
     hr_mae_max_bpm: 2.0  # PROCUREMENT.md measurement SOP row 5
     rmssd_mae_max_ms: 5.0  # PROCUREMENT.md measurement SOP row 6 (investigational, see below)
     ppg_sustained_s: 30.0  # row 7: SQI/MAP must hold, not pass on one window
+    # BRINGUP_SOP §4a: the executable bench verdicts (T14 noise, T15 gain).
+    # These are provisional first-bench bounds, pinned by tools/check_contract.py
+    # and read by scripts/g1_measure.py; no second copy of a threshold in code.
+    ecg_noise_max_uv: 30.0  # §4a.1 provisional bound on shorted-input true noise
+    ecg_gain_repeatability_pct: 5.0  # §4a.2 max spread over three gain captures
+    ecg_gain_nominal_dev_pct: 15.0  # §4a.2 max deviation from the nominal gain
+    min_capture_s: 30.0  # §4a.1 minimum shorted-input noise capture
     # T08 (RMSSD MAE) is INVESTIGATIONAL for human sessions: PPG-derived RMSSD
     # is a known limit (~5x ECG on BIDMC 02, every detector tried). Its value,
     # threshold and FAIL/PASS status stay in the gate report, but a FAIL never

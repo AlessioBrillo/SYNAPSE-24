@@ -102,6 +102,15 @@ VARIANT_IMU_ADDR: dict[str, int] = {
     "band-product": 0x68,
 }
 
+# A single POWER frame is a sample, not a mean: the kit's current claim needs
+# enough frames to average before it can close either power gate (WP-E2).
+MIN_POWER_FRAMES = 30
+
+# Fallbacks only when the contract key is absent; normally both budgets come
+# from sync.tier_budgets in config/hardware.yaml (WP-E3).
+DEFAULT_T0_MAX_RESIDUAL_DRIFT_MS = 10.0
+DEFAULT_T1_MAX_RESIDUAL_DRIFT_MS = 1.0
+
 
 def expected_build_variant(bring: dict[str, object]) -> str:
     """The build variant the bringup config says this unit runs.
@@ -1160,6 +1169,47 @@ class Phase1Validator:
         """
         return dict(self.lsl_manager.sample_counts)
 
+    def _sync_thresholds(self) -> tuple[float, float]:
+        """T0/T1 residual budgets from the loaded contract.
+
+        ``config/hardware.yaml`` owns these numbers (the same file
+        ``bench_suite.py sync`` reads), so they must not be duplicated here.
+        The old literals stay only as a fallback for an in-memory config that
+        predates the key, and that fallback is reported as a warning.
+        """
+        budgets = (
+            ((self.config.get("bringup") or {}).get("sync") or {}).get("tier_budgets") or {}
+        )
+        values: list[float] = []
+        for tier, default in (
+            ("T0", DEFAULT_T0_MAX_RESIDUAL_DRIFT_MS),
+            ("T1", DEFAULT_T1_MAX_RESIDUAL_DRIFT_MS),
+        ):
+            raw = None
+            if isinstance(budgets, dict) and isinstance(budgets.get(tier), dict):
+                raw = budgets[tier].get("max_residual_drift_ms")
+            if raw is None:
+                self.logger.warning(
+                    "sync.tier_budgets.%s.max_residual_drift_ms missing; using %s ms",
+                    tier,
+                    default,
+                )
+                value = default
+            else:
+                try:
+                    value = float(raw)
+                except (TypeError, ValueError):
+                    self.logger.warning(
+                        "sync.tier_budgets.%s.max_residual_drift_ms is not numeric (%r); "
+                        "using %s ms",
+                        tier,
+                        raw,
+                        default,
+                    )
+                    value = default
+            values.append(value)
+        return values[0], values[1]
+
     def _tier0_sync_gate(self, sync_status_t0: dict) -> ValidationGateResult:
         """T0 sync gate: the clock model's evidence, or an honest failure.
 
@@ -1169,19 +1219,20 @@ class Phase1Validator:
         Both must hold, and an uncalibrated model FAILS: "synchronized" must
         be measured, and a vacuous PASS is worse than a failure.
         """
+        t0_ms, _t1_ms = self._sync_thresholds()
         calibrated = self.clock_model is not None and self.clock_model.is_calibrated
         if calibrated:
             assert self.clock_model is not None  # narrowed by `calibrated`
             status = self.clock_model.status()
             residual_ms = float(status.get("residual_ms", 0.0))
             # Half the round trip is the uncertainty floor of one exchange;
-            # a radio this slow cannot prove a 10 ms claim either.
+            # a radio this slow cannot prove the configured budget either.
             uncertainty_ms = float(status.get("median_rtt_ms", 0.0)) / 2.0
             worst_ms = max(residual_ms, uncertainty_ms)
-            passed = worst_ms <= 10.0
+            passed = worst_ms <= t0_ms
             details = (
                 f"Clock model evidence T0: {worst_ms:.3f}ms "
-                f"(budget 10ms; fit residual {residual_ms:.3f}ms, "
+                f"(budget {t0_ms:g}ms; fit residual {residual_ms:.3f}ms, "
                 f"exchange floor RTT/2 {uncertainty_ms:.3f}ms, "
                 f"offset {status.get('offset_ms', 0)}ms, "
                 f"drift {status.get('drift_ppm', 0)}ppm, "
@@ -1198,7 +1249,7 @@ class Phase1Validator:
             passed = within
             details = (
                 f"ACC cross-correlation residual T0: {worst_ms:.3f}ms "
-                f"(budget 10ms; no pod clock model calibrated)"
+                f"(budget {t0_ms:g}ms; no pod clock model calibrated)"
                 if within
                 else "No calibrated pod clock model: the pod→host clock was never "
                 "measured, so synchronization is unproven"
@@ -1207,7 +1258,7 @@ class Phase1Validator:
             name="tier0_sync_10ms",
             passed=passed,
             value=round(worst_ms, 3),
-            threshold=10.0,
+            threshold=t0_ms,
             details=details,
             required="tier0_sync_10ms" in self._required_gates(),
         )
@@ -1625,43 +1676,76 @@ class Phase1Validator:
         return gates
 
     def _power_gate(self) -> ValidationGateResult:
-        """The G1 power row must rest on a measurement, not on a tier model."""
-        model_frames = (
-            int(self.raw_ingestor.decoder.power_model_frames)
-            if self.raw_ingestor is not None
-            else 0
+        """The G1 power row needs >= MIN_POWER_FRAMES measured frames.
+
+        A lone POWER frame is a sample, not a current measurement: it can be a
+        boot transient or a tier-model placeholder. Both live profiles require
+        the count; a synthetic run with no POWER stream is N/A, never a pass.
+        """
+        stats = self._power_stream_stats()
+        total = stats.get("n_samples")
+        raw_model_frames = stats.get("model_frames")
+        model_frames = int(
+            raw_model_frames
+            if raw_model_frames is not None
+            else (self.raw_ingestor.decoder.power_model_frames if self.raw_ingestor else 0)
         )
-        power_seen = bool(
-            self.raw_ingestor is not None
-            and self.raw_ingestor.decoder.tail(RawStream.POWER, 1).size > 0
-        )
-        if model_frames:
-            ok, value, details = (
-                False,
-                model_frames,
-                (
-                    f"{model_frames} POWER frame(s) flagged as tier-model: the "
-                    "24 h claim cannot rest on a model"
-                ),
+        if total is None:
+            # A stubbed stats helper may omit the count: fall back to the
+            # decoder's own view of this recording.
+            power_seen = bool(
+                self.raw_ingestor is not None
+                and self.raw_ingestor.decoder.tail(RawStream.POWER, 1).size > 0
             )
-        elif self.live_hardware and not power_seen:
-            ok, value, details = (
-                False,
-                0,
-                (
-                    "no POWER stream in this live recording: measured INA219 current "
-                    "is a G1 requirement (the kit carries the monitor)"
-                ),
+            total_frames = (
+                int(self.raw_ingestor.decoder.arrays(RawStream.POWER)[0].reshape(-1, 4).shape[0])
+                if power_seen
+                else 0
             )
         else:
-            ok, value, details = (
-                True,
-                0,
-                "POWER frames carry measured INA219 current"
-                if power_seen
-                else "no POWER stream on a synthetic run",
+            total_frames = int(total)
+            power_seen = total_frames > 0
+        measured_frames = max(0, total_frames - model_frames)
+        if model_frames:
+            return self._gate(
+                "power_telemetry_measured",
+                False,
+                measured_frames,
+                MIN_POWER_FRAMES,
+                (
+                    f"{model_frames} POWER frame(s) flagged as tier-model; "
+                    f"{measured_frames} measured frame(s) out of {total_frames} total "
+                    f"(need >= {MIN_POWER_FRAMES}): the 24 h claim cannot rest on a model"
+                ),
             )
-        return self._gate("power_telemetry_measured", ok, value, 0, details)
+        if not self.live_hardware and not power_seen:
+            return self._na(
+                "power_telemetry_measured",
+                "no POWER stream on a synthetic/dry run",
+                MIN_POWER_FRAMES,
+            )
+        if measured_frames < MIN_POWER_FRAMES:
+            return self._gate(
+                "power_telemetry_measured",
+                False,
+                measured_frames,
+                MIN_POWER_FRAMES,
+                (
+                    f"only {measured_frames} measured POWER frame(s) out of {total_frames} "
+                    f"in this recording; at least {MIN_POWER_FRAMES} are needed before "
+                    "INA219 current can gate the 24 h claim"
+                ),
+            )
+        return self._gate(
+            "power_telemetry_measured",
+            True,
+            measured_frames,
+            MIN_POWER_FRAMES,
+            (
+                f"{measured_frames} measured POWER frames carry INA219 current "
+                f"(out of {total_frames} decoded frames)"
+            ),
+        )
 
     def _kit_power_envelope_gate(self) -> ValidationGateResult:
         """The kit's measured mean power must sit inside the acceptance envelope.
@@ -1699,21 +1783,47 @@ class Phase1Validator:
                 threshold,
                 "no valid kit power envelope in config/hardware.yaml",
             )
-        mean = self._finite((self._power_stream_stats().get("power_mw") or {}).get("mean"))
+        stats = self._power_stream_stats()
+        mean = self._finite((stats.get("power_mw") or {}).get("mean"))
+        total = stats.get("n_samples")
+        model_frames = int(stats.get("model_frames") or 0)
+        # A stub without a count keeps the historical mean-only behaviour; a
+        # real recording must have enough frames to call its mean a mean.
+        measured_frames = (
+            max(0, int(total) - model_frames) if total is not None else None
+        )
+        count_text = (
+            f"{measured_frames} measured POWER frame(s) "
+            f"(minimum {MIN_POWER_FRAMES}; {model_frames} tier-model frame(s))"
+            if measured_frames is not None
+            else "POWER frame count not reported"
+        )
         if mean is None:
             return self._gate(
                 name,
                 False,
                 "missing",
                 threshold,
-                "no measured POWER mean in this live recording: the envelope cannot be judged",
+                f"no measured POWER mean in this live recording: the envelope cannot be judged "
+                f"({count_text})",
+            )
+        if measured_frames is not None and measured_frames < MIN_POWER_FRAMES:
+            return self._gate(
+                name,
+                False,
+                round(mean, 2),
+                threshold,
+                (
+                    f"{count_text}: one outlier is not a mean, so INA219 mean "
+                    f"{mean:.2f} mW vs kit envelope {threshold} is not accepted"
+                ),
             )
         return self._gate(
             name,
             low <= mean <= high,
             round(mean, 2),
             threshold,
-            f"measured INA219 mean {mean:.2f} mW vs kit envelope {threshold}",
+            f"measured INA219 mean {mean:.2f} mW vs kit envelope {threshold} ({count_text})",
         )
 
     def _evaluate_gates(  # noqa: PLR0915 - one row per G1 gate, deliberately flat
@@ -1787,11 +1897,13 @@ class Phase1Validator:
         # Gate 2: T0 sync (clock model evidence; unproven fails)
         gates.append(self._tier0_sync_gate(sync_status_t0))
 
-        # Gate 3: T1 sync <=1ms residual. No T1 pod means NO EVIDENCE, not a
-        # pass: G2's Cerelog precondition must be measured on the bench.
+        # Gate 3: T1 residual against the contract's tier budget. No T1 pod
+        # means NO EVIDENCE, not a pass: G2's Cerelog precondition must be
+        # measured on the bench.
+        _t0_ms, t1_ms = self._sync_thresholds()
         if not sync_status_t1.get("pods"):
             gates.append(
-                self._na("tier1_sync_1ms", "no Tier 1 pod connected: residual unmeasured", 1.0)
+                self._na("tier1_sync_1ms", "no Tier 1 pod connected: residual unmeasured", t1_ms)
             )
         else:
             tier1_ok = True
@@ -1801,13 +1913,14 @@ class Phase1Validator:
                     tier1_ok = False
                 offset = abs(pod_status.get("offset_ms", 0))
                 max_residual_t1 = max(max_residual_t1, offset)
+            tier1_ok = tier1_ok and max_residual_t1 <= t1_ms
             gates.append(
                 self._gate(
                     "tier1_sync_1ms",
                     tier1_ok,
                     round(max_residual_t1, 3),
-                    1.0,
-                    f"Max residual drift T1: {max_residual_t1:.3f}ms (budget: 1ms)",
+                    t1_ms,
+                    f"Max residual drift T1: {max_residual_t1:.3f}ms (budget: {t1_ms:g}ms)",
                 )
             )
 
@@ -2292,7 +2405,7 @@ class Phase1Validator:
                 "clock_residual_drift_ms": {
                     "value": report.clock_model_status.get("residual_ms"),
                     "tier": "T0",
-                    "budget_ms": 10.0,
+                    "budget_ms": self._sync_thresholds()[0],
                     "source": "PodClockModel",
                 },
                 # 9: XDF integrity of the recorded file.
@@ -2906,6 +3019,12 @@ def load_session_manifest(path: Path | None) -> dict[str, Any] | None:
 # Only rows a person measures off-bench may be supplied from outside: the
 # rest of the report is computed from this recording and must stay computed.
 HAND_MEASURED_ROWS = ("idle_current_ma", "tier0_avg_current_ma")
+# Plausible bench ranges in mA. A hand-filled row is a physical measurement:
+# a string, NaN or a negative current must never become G1 evidence (WP-G2).
+HAND_MEASURED_RANGES = {
+    "idle_current_ma": (0.0, 2000.0),
+    "tier0_avg_current_ma": (0.0, 2000.0),
+}
 
 # The human-reference gates need values the contract cannot know (a stopwatch
 # count and a reference R-peak file). They live in an untracked per-session
@@ -2961,8 +3080,16 @@ def merge_bench_values(gate_report: dict[str, Any], path: Path) -> dict[str, Any
     if not gate_report.get("verified_by"):
         raise ValueError("bench values require --verified-by (the maintainer who checked them)")
     for name, value in payload.items():
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(f"bench value {name} must be a finite number, got {value!r}")
+        number = float(value)
+        if not math.isfinite(number):
+            raise ValueError(f"bench value {name} must be a finite number, got {value!r}")
+        low, high = HAND_MEASURED_RANGES[name]
+        if not low <= number <= high:
+            raise ValueError(f"bench value {name} out of range {low:g}..{high:g}: {number:g}")
         row = gate_report["measurements"][name]
-        row["value"] = value
+        row["value"] = number
         row["source"] = "bench"
         row["verified_by"] = gate_report["verified_by"]
     return gate_report
@@ -3061,6 +3188,8 @@ async def main_async(args: argparse.Namespace) -> int:  # noqa: PLR0911, PLR0915
         mode_errors.append(
             "--soak-rehearsal is a synthetic rehearsal and cannot be a live-hardware run"
         )
+    if args.dry_run and args.live_hardware:
+        mode_errors.append("dry-run cannot be a live-hardware run")
     if mode_errors:
         return reject("; ".join(mode_errors))
 
@@ -3138,7 +3267,10 @@ async def main_async(args: argparse.Namespace) -> int:  # noqa: PLR0911, PLR0915
         # signature it stays visible but cannot turn the run green (G1 matrix
         # rule 3). This applies to bench runs too: an operator still measured
         # the known load or the manual pulse count.
-        manual_sources = ("bench", "manual pulse count", "NeuroKit2 reference")
+        # An automatic NeuroKit2 reference is computed from this recording: it
+        # is investigational (T08), not a hand-filled human claim, so it must
+        # not force an otherwise complete run red for lack of a signature.
+        manual_sources = ("bench", "manual pulse count")
         hand_filled = [
             name
             for name, row in gate_report["measurements"].items()
