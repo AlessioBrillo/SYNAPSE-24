@@ -66,16 +66,14 @@ class TestHandMeasuredRows:
     def test_bad_values_are_refused(self, tmp_path: Path, bad: object) -> None:
         path = tmp_path / "bench.json"
         path.write_text(json.dumps({"idle_current_ma": bad}), encoding="utf-8")
-        with pytest.raises(ValueError):
+        with pytest.raises((ValueError, TypeError), match="bench value"):
             merge_bench_values(_report_with({"idle_current_ma": 0.0}), path)
 
     def test_unverified_hand_values_are_refused(self, tmp_path: Path) -> None:
         path = tmp_path / "bench.json"
         path.write_text(json.dumps({"idle_current_ma": 83.2}), encoding="utf-8")
         with pytest.raises(ValueError, match="verified-by"):
-            merge_bench_values(
-                _report_with({"idle_current_ma": 0.0}, verified_by=None), path
-            )
+            merge_bench_values(_report_with({"idle_current_ma": 0.0}, verified_by=None), path)
 
 
 class TestContractBudgets:
@@ -87,7 +85,7 @@ class TestContractBudgets:
         assert t1_ms == 1.0
 
     def test_an_absent_build_variant_is_an_error(self) -> None:
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="build_variant"):
             expected_build_variant({"firmware": {}})
 
     def test_the_build_variant_is_read_from_the_bringup_config(self) -> None:

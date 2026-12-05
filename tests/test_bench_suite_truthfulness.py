@@ -341,8 +341,7 @@ class TestSensorPresence:
 
         log = tmp_path / "boot.log"
         log.write_text(
-            "[band-bench] I2C scan: 0x57 answers\nI2C scan: 0x68 answers\n"
-            "I2C scan: 0x40 answers\n",
+            "[band-bench] I2C scan: 0x57 answers\nI2C scan: 0x68 answers\nI2C scan: 0x40 answers\n",
             encoding="utf-8",
         )
         old = time.time() - 3600
@@ -538,8 +537,7 @@ class TestCommandLineFailClosed:
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         assert (
-            bench_suite.main(["g1-report", "--live", "--calibration-record", "transport.json"])
-            == 1
+            bench_suite.main(["g1-report", "--live", "--calibration-record", "transport.json"]) == 1
         )
         assert "manifest" in capsys.readouterr().out
         assert "FAIL" in _latest(tmp_path, "T11")["status"]

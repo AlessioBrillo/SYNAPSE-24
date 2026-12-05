@@ -259,9 +259,7 @@ def _report_verdict(
     hash_claimed = isinstance(artifact_hash, str) and bool(artifact_hash.strip())
     claims_labrecorder = "LabRecorderCLI" in source
     artifact_file_exists = (
-        _artifact_exists(artifact_path)
-        if path_claimed
-        else (False if claims_labrecorder else None)
+        _artifact_exists(artifact_path) if path_claimed else (False if claims_labrecorder else None)
     )
     artifact_hash_ok = (
         bool(SHA256_HEX.fullmatch(str(artifact_hash).strip()))
@@ -640,7 +638,7 @@ def _last_json_object(output: str) -> tuple[dict[str, Any] | None, str]:
     return found, raw
 
 
-def config_readback(
+def config_readback(  # noqa: PLR0915 - one attempt loop plus one field check per contract key
     serial: str,
     address: str,
     runner: Runner,
@@ -886,7 +884,9 @@ def _stream_evidence(
         soak=getattr(args, "soak", False),
         manifest=getattr(args, "manifest", None),
     )
-    result["details"]["calibration_record"] = str(calibration_record) if calibration_record else None
+    result["details"]["calibration_record"] = (
+        str(calibration_record) if calibration_record else None
+    )
     evidence = {
         "test_id": test_id,
         "timestamp": datetime.now(UTC).isoformat(),

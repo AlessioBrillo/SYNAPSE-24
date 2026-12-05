@@ -1177,9 +1177,7 @@ class Phase1Validator:
         The old literals stay only as a fallback for an in-memory config that
         predates the key, and that fallback is reported as a warning.
         """
-        budgets = (
-            ((self.config.get("bringup") or {}).get("sync") or {}).get("tier_budgets") or {}
-        )
+        budgets = ((self.config.get("bringup") or {}).get("sync") or {}).get("tier_budgets") or {}
         values: list[float] = []
         for tier, default in (
             ("T0", DEFAULT_T0_MAX_RESIDUAL_DRIFT_MS),
@@ -1789,9 +1787,7 @@ class Phase1Validator:
         model_frames = int(stats.get("model_frames") or 0)
         # A stub without a count keeps the historical mean-only behaviour; a
         # real recording must have enough frames to call its mean a mean.
-        measured_frames = (
-            max(0, int(total) - model_frames) if total is not None else None
-        )
+        measured_frames = max(0, int(total) - model_frames) if total is not None else None
         count_text = (
             f"{measured_frames} measured POWER frame(s) "
             f"(minimum {MIN_POWER_FRAMES}; {model_frames} tier-model frame(s))"
@@ -3081,7 +3077,7 @@ def merge_bench_values(gate_report: dict[str, Any], path: Path) -> dict[str, Any
         raise ValueError("bench values require --verified-by (the maintainer who checked them)")
     for name, value in payload.items():
         if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise ValueError(f"bench value {name} must be a finite number, got {value!r}")
+            raise TypeError(f"bench value {name} must be a finite number, got {value!r}")
         number = float(value)
         if not math.isfinite(number):
             raise ValueError(f"bench value {name} must be a finite number, got {value!r}")

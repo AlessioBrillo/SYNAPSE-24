@@ -143,10 +143,12 @@ def test_a_noise_run_without_a_record_warns_and_still_reports_true_noise(
     result = json.loads(out.out)
     assert "true_noise_uv" in result
     assert result["true_noise_uv"] == pytest.approx(result["std_uv"])
-    assert result["status"] == "PASS" and result["passed"] is True
+    assert result["status"] == "PASS"
+    assert result["passed"] is True
     assert result["serial"] == "SYN-FFFFFFFFFFFF"
     files = sorted(evidence.glob("T14_*.json"))
-    assert len(files) == 1 and json.loads(files[0].read_text(encoding="utf-8")) == result
+    assert len(files) == 1
+    assert json.loads(files[0].read_text(encoding="utf-8")) == result
 
 
 def test_the_capture_can_be_the_xdf_the_validator_writes(tmp_path: Path) -> None:
@@ -407,7 +409,8 @@ def test_gain_cli_accepts_an_explicit_configured_gain(
     assert g1.main() == 1
     result = json.loads(capsys.readouterr().out)
     assert result["gain_measured"] == pytest.approx(900.0, rel=0.02)
-    assert result["status"] == "FAIL" and result["passed"] is False
+    assert result["status"] == "FAIL"
+    assert result["passed"] is False
     assert "three captures required for ±5 % repeatability" in result["reason"]
     assert len(list(evidence.glob("T15_*.json"))) == 1
 
@@ -469,7 +472,8 @@ def test_noise_over_the_contract_bound_is_a_failed_signed_row(
     assert g1.main() == 1
     result = json.loads(capsys.readouterr().out)
     assert result["test_id"] == "T14"
-    assert result["status"] == "FAIL" and result["passed"] is False
+    assert result["status"] == "FAIL"
+    assert result["passed"] is False
     assert result["true_noise_uv"] == pytest.approx(40.0, rel=0.03)
     assert result["true_noise_uv"] == pytest.approx(result["std_uv"])
     assert "30 uV" in result["reason"]
@@ -489,7 +493,8 @@ def test_a_short_noise_capture_is_refused_with_fail_evidence(
     monkeypatch.setattr(sys, "argv", _bench_argv("noise", [capture], evidence))
     assert g1.main() == 1
     result = json.loads(capsys.readouterr().out)
-    assert result["status"] == "FAIL" and result["passed"] is False
+    assert result["status"] == "FAIL"
+    assert result["passed"] is False
     assert result["duration_s"] == pytest.approx(10.0)
     assert "30 s" in result["reason"]
     assert _one_evidence(evidence, "T14")["status"] == "FAIL"
@@ -522,7 +527,8 @@ def test_three_agreeing_gains_pass(
     assert g1.main() == 0
     result = json.loads(capsys.readouterr().out)
     assert result["test_id"] == "T15"
-    assert result["status"] == "PASS" and result["passed"] is True
+    assert result["status"] == "PASS"
+    assert result["passed"] is True
     assert len(result["gain_measured_values"]) == 3
     assert all(value == pytest.approx(1100.0, rel=0.02) for value in result["gain_measured_values"])
     assert result["gain_measured"] == pytest.approx(result["mean_gain"])
@@ -553,7 +559,8 @@ def test_three_disagreeing_gains_fail(
     )
     assert g1.main() == 1
     result = json.loads(capsys.readouterr().out)
-    assert result["status"] == "FAIL" and result["passed"] is False
+    assert result["status"] == "FAIL"
+    assert result["passed"] is False
     assert result["gain_measured_values"] == pytest.approx([900.0, 1100.0, 1300.0], rel=0.02)
     assert result["spread_pct"] > 5.0
     assert "spread" in result["reason"]
@@ -572,7 +579,13 @@ def test_noise_and_gain_require_a_verifier(
     monkeypatch.setattr(
         sys,
         "argv",
-        _bench_argv(command, [capture], tmp_path / "evidence", verified_by="", extra=("--configured-gain", "1100")),
+        _bench_argv(
+            command,
+            [capture],
+            tmp_path / "evidence",
+            verified_by="",
+            extra=("--configured-gain", "1100"),
+        ),
     )
     with pytest.raises(SystemExit) as exc:
         g1.main()
@@ -634,7 +647,8 @@ def test_gain_refusals_write_fail_evidence_instead_of_crashing(
     assert g1.main() == 1
     result = json.loads(capsys.readouterr().out)
     assert result["test_id"] == "T15"
-    assert result["status"] == "FAIL" and result["passed"] is False
+    assert result["status"] == "FAIL"
+    assert result["passed"] is False
     assert result["reason"]
     assert result["capture_sha256"] == hashlib.sha256(capture.read_bytes()).hexdigest()
     assert _one_evidence(evidence, "T15") == result

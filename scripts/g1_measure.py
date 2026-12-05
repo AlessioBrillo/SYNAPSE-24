@@ -369,11 +369,11 @@ def _run_noise(args: argparse.Namespace, captures: list[Path], configured: float
         result["captures"] = [{"path": str(capture), "sha256": sha}]
         wire, fs = load_capture(capture, args.fs)
         if fs <= 0:
-            raise ValueError(f"fs must be > 0, got {fs}")
+            raise ValueError(f"fs must be > 0, got {fs}")  # noqa: TRY301 - refusal is the evidence
         duration_s = wire.size / fs
         result["duration_s"] = duration_s
         if duration_s < thresholds["min_capture_s"]:
-            raise ValueError(
+            raise ValueError(  # noqa: TRY301 - refusal is the evidence
                 f"capture is {duration_s:.1f} s: T14 needs >= {thresholds['min_capture_s']:g} s"
             )
         measurements = noise_floor_uv(wire, configured_gain=configured)
@@ -433,10 +433,8 @@ def _run_gain(args: argparse.Namespace, captures: list[Path], configured: float)
                 result["capture_sha256"] = sha
             wire, fs = load_capture(capture, args.fs)
             if fs <= 0:
-                raise ValueError(f"fs must be > 0, got {fs}")
-            fit = gain_from_sine(
-                wire, fs, args.freq, args.applied_mvpp, configured_gain=configured
-            )
+                raise ValueError(f"fs must be > 0, got {fs}")  # noqa: TRY301 - refusal is evidence
+            fit = gain_from_sine(wire, fs, args.freq, args.applied_mvpp, configured_gain=configured)
             values.append(float(fit["gain_measured"]))
             measurements.append({"capture": str(capture), "capture_sha256": sha, **fit})
         mean = sum(values) / len(values)
@@ -491,8 +489,12 @@ def main() -> int:
     common.add_argument("--session", help="session id recorded in the evidence row")
     common.add_argument("--voltage-v", type=float, help="T09: rail voltage from the multimeter")
     common.add_argument("--resistance-ohm", type=float, help="T09: known load")
-    common.add_argument("--current-with-load-ma", type=float, help="T09: INA219 current with the load")
-    common.add_argument("--current-without-load-ma", type=float, help="T09: INA219 baseline current")
+    common.add_argument(
+        "--current-with-load-ma", type=float, help="T09: INA219 current with the load"
+    )
+    common.add_argument(
+        "--current-without-load-ma", type=float, help="T09: INA219 baseline current"
+    )
     common.add_argument("--verified-by", help="who checked the measurement (T09/T14/T15)")
     common.add_argument(
         "--evidence-dir",
