@@ -42,6 +42,7 @@ def _args(tmp_path: Path, **overrides: object) -> object:
         "gate_report": tmp_path / "gate_report.json",
         "live": True,
         "manifest": tmp_path / "bench.json",
+        "calibration_record": tmp_path / "transport.json",
         "verified_by": None,
         "bench_values": None,
         "soak": False,
@@ -59,6 +60,8 @@ def _gate_report(
     duration: float = 60.0,
     elapsed: float | None = None,
     artifact_source: str | None = None,
+    artifact_path: Path | None = None,
+    artifact_sha256: str | None = None,
     measurements: dict | None = None,
     gates: list | None = None,
 ) -> Path:
@@ -70,7 +73,12 @@ def _gate_report(
         "elapsed_s": elapsed,
     }
     if artifact_source is not None:
-        payload["artifact"] = {"source": artifact_source}
+        artifact: dict[str, object] = {"source": artifact_source}
+        if artifact_path is not None:
+            artifact["path"] = str(artifact_path)
+        if artifact_sha256 is not None:
+            artifact["sha256"] = artifact_sha256
+        payload["artifact"] = artifact
     if measurements is not None:
         payload["measurements"] = measurements
     if gates is not None:
@@ -196,6 +204,7 @@ class TestVerdictComesFromEvidence:
                 "gate_report": report,
                 "live": True,
                 "manifest": manifest,
+                "calibration_record": tmp_path / "transport.json",
                 "verified_by": None,
                 "soak": False,
             },
@@ -332,8 +341,7 @@ class TestSensorPresence:
 
         log = tmp_path / "boot.log"
         log.write_text(
-            "[band-bench] I2C scan: 0x57 answers\nI2C scan: 0x68 answers\n"
-            "I2C scan: 0x40 answers\n",
+            "[band-bench] I2C scan: 0x57 answers\nI2C scan: 0x68 answers\nI2C scan: 0x40 answers\n",
             encoding="utf-8",
         )
         old = time.time() - 3600
@@ -470,6 +478,11 @@ class TestReportMustDescribeTheRequestedRun:
         report = _gate_report(tmp_path, "old", passed=True, artifact_source="spool")
         manifest = tmp_path / "bench.json"
         manifest.write_text("{}", encoding="utf-8")
+        # A real LabRecorder artifact: the file must exist and the report must
+        # carry a genuine 64-hex SHA-256 of its bytes.
+        artifact = tmp_path / "soak.xdf"
+        artifact.write_bytes(b"six hours of XDF")
+        digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
 
         def runner(_command: list[str]) -> tuple[int, str]:
             _gate_report(
@@ -479,6 +492,8 @@ class TestReportMustDescribeTheRequestedRun:
                 duration=21_600.0,
                 elapsed=21_600.0,
                 artifact_source="LabRecorderCLI (0.9)",
+                artifact_path=artifact,
+                artifact_sha256=digest,
             )
             return 0, ""
 
@@ -521,7 +536,9 @@ class TestCommandLineFailClosed:
     def test_a_live_report_without_a_manifest_writes_fail_evidence(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        assert bench_suite.main(["g1-report", "--live"]) == 1
+        assert (
+            bench_suite.main(["g1-report", "--live", "--calibration-record", "transport.json"]) == 1
+        )
         assert "manifest" in capsys.readouterr().out
         assert "FAIL" in _latest(tmp_path, "T11")["status"]
 

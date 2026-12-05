@@ -4,30 +4,32 @@ The band does not send ADC counts: it sends electrode-referred microvolts, compu
 ``(adc_mV - midrail) / SYNAPSE_ECG_GAIN`` (``firmware/common/sensors/ecg_ad8232.cpp``). So a wrong
 ``SYNAPSE_ECG_GAIN`` scales the whole ECG, and the stream itself is what measures it:
 
-1. noise floor: electrodes shorted (RA/LA/RL together), 60 s, standard deviation in µV;
-2. gain: a known sine into the electrodes (e.g. 1 mVpp at 10 Hz). The stream shows ``r`` times the applied
-   amplitude, with ``r = true_gain / configured_gain``, hence ``gain_measured = r * configured_gain`` and
-   the Kconfig value ``CONFIG_SYNAPSE_ECG_GAIN = round(gain_measured * 100)``.
+1. noise floor: electrodes shorted (RA/LA/RL together), at least 30 s, standard deviation in µV;
+2. gain: a known sine into the electrodes (e.g. 1 mVpp at 10 Hz), measured three times. The stream
+   shows ``r`` times the applied amplitude, with ``r = true_gain / configured_gain``, hence
+   ``gain_measured = r * configured_gain`` and ``CONFIG_SYNAPSE_ECG_GAIN = round(gain_measured * 100)``.
 
-The tool reports numbers; it does not invent a verdict. BRINGUP_SOP §4a does define a
-*provisional* noise bound (<= 30 uV true noise) and gain repeatability (+/-5 % over
-three runs) — apply those in the report, not in this fit. The nominal gain and the
-ECG stream name come from config/hardware.yaml, never from a second literal here.
+The verdict numbers are contract values in ``config/hardware_bringup.yaml``
+(``bringup.validation``), pinned by ``tools/check_contract.py``; there is no second literal here.
+Noise (T14) and gain (T15) are fail-closed, signed evidence: each run writes a JSON file on PASS
+and on FAIL and exits 0/1. The nominal gain and the ECG stream name come from config/hardware.yaml.
 
-    uv run python scripts/g1_measure.py noise capture.npy
-    uv run python scripts/g1_measure.py gain  capture.npy --freq 10 --applied-mvpp 1 [--configured-gain 1100]
+    uv run python scripts/g1_measure.py noise capture.xdf --verified-by <operator>
+    uv run python scripts/g1_measure.py gain c1.xdf c2.xdf c3.xdf --freq 10 --applied-mvpp 1 \
+        --configured-gain 1100 --verified-by <operator>
     uv run python scripts/g1_measure.py ina219 --voltage-v 3.3 --resistance-ohm 10 \
         --current-with-load-ma 330 --current-without-load-ma 5 --verified-by <operator>
 
 ``capture`` is either a ``.npy`` (1-D array of the ECG stream values, µV, at ``--fs``, default 500 Hz) or
 the ``.xdf`` the live validator / LabRecorder wrote: the ``SYNAPSE_ECG_T0`` stream, first channel, at its
-nominal rate. It is required for ``noise`` and ``gain``; ``ina219`` (T09, the known-load check) needs no
-capture — it compares the INA219's current delta against Ohm's law and writes a JSON evidence file.
+nominal rate. It is required for ``noise`` (one capture) and ``gain`` (one or three); ``ina219`` (T09,
+the known-load check) needs no capture — it compares the INA219's current delta against Ohm's law.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import sys
@@ -44,6 +46,7 @@ S16_LIMIT = 32767  # the wire value saturates here: a clipped sine measures a ga
 FLAT_TOP_RUN = 4  # consecutive identical samples at an extreme: an ADC rail, not a sine
 FLAT_TOP_FRACTION = 0.5  # the repeating level must sit at least this far from the signal centre
 ROOT = Path(__file__).resolve().parents[1]
+BRINGUP_YAML = ROOT / "config" / "hardware_bringup.yaml"
 
 
 def _contract_ecg() -> dict[str, object]:
@@ -58,6 +61,29 @@ def _contract_ecg() -> dict[str, object]:
 _ECG = _contract_ecg()
 NOMINAL_GAIN = float(_ECG["gain"])  # the Kconfig default, from the manifest
 ECG_STREAM = str(_ECG["lsl_stream"])
+
+
+def _contract_validation() -> dict[str, object]:
+    manifest = yaml.safe_load(BRINGUP_YAML.read_text(encoding="utf-8"))
+    validation = manifest["bringup"]["validation"]
+    return validation
+
+
+_VALIDATION = _contract_validation()
+
+
+def load_thresholds() -> dict[str, float]:
+    """The §4a pass/fail numbers: one executable set, owned by the bringup contract."""
+    keys = (
+        "ecg_noise_max_uv",
+        "ecg_gain_repeatability_pct",
+        "ecg_gain_nominal_dev_pct",
+        "min_capture_s",
+    )
+    try:
+        return {key: float(_VALIDATION[key]) for key in keys}
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError(f"invalid §4a thresholds in config/hardware_bringup.yaml: {exc}") from exc
 
 
 def load_capture(path: Path, fs: float) -> tuple[npt.NDArray[np.float64], float]:
@@ -213,6 +239,10 @@ def ina219_known_load(
     with_load_ma: float,
     without_load_ma: float,
     verified_by: str,
+    *,
+    serial: str | None = None,
+    session: str | None = None,
+    timestamp: str | None = None,
 ) -> dict[str, Any]:
     """T09: check the INA219's current delta against a known resistive load.
 
@@ -222,6 +252,8 @@ def ina219_known_load(
     subtracts what the board draws anyway). A ratio within ±5 % passes. Bad
     inputs are refused, never scored: a non-positive resistance or voltage, a
     non-finite number or a negative delta cannot describe a valid measurement.
+    The identity fields (timestamp, serial, session) let a signed row be tied
+    to one band and one session without changing the ±5 % rule.
     """
     if not verified_by or not str(verified_by).strip():
         raise ValueError("--verified-by is required: a T09 result needs a verifier")
@@ -250,7 +282,7 @@ def ina219_known_load(
     expected = 1000.0 * numbers["voltage_v"] / numbers["resistance_ohm"]  # A -> mA
     ratio = delta / expected
     passed = abs(ratio - 1.0) <= INA219_TOLERANCE
-    return {
+    result: dict[str, Any] = {
         "test_id": "T09",
         "passed": passed,
         "status": "PASS" if passed else "FAIL",
@@ -263,29 +295,219 @@ def ina219_known_load(
         "measured_delta_ma": delta,
         "ratio": ratio,
         "verified_by": str(verified_by).strip(),
+        "timestamp": timestamp or datetime.now(UTC).isoformat(),
     }
+    if serial:
+        result["serial"] = serial
+    if session:
+        result["session"] = session
+    return result
+
+
+def _signed_identity(args: argparse.Namespace) -> dict[str, Any]:
+    """The signature and identity every evidence row carries, T09/T14/T15 alike."""
+    identity: dict[str, Any] = {
+        "timestamp": datetime.now(UTC).isoformat(),
+        "verified_by": str(args.verified_by).strip(),
+    }
+    if args.serial:
+        identity["serial"] = args.serial
+    if args.session:
+        identity["session"] = args.session
+    return identity
+
+
+def _sha256(path: Path) -> str:
+    """Hash the capture itself: an evidence row must name the bytes it measured."""
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _write_evidence(test_id: str, result: dict[str, Any], evidence_dir: Path) -> None:
+    """Print and persist a signed row — on FAIL as well as on PASS."""
+    payload = json.dumps(result, indent=2)
+    print(payload)
+    evidence_dir = Path(evidence_dir)
+    evidence_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    (evidence_dir / f"{test_id}_{stamp}.json").write_text(payload + "\n", encoding="utf-8")
+
+
+def _finish(result: dict[str, Any], test_id: str, evidence_dir: Path) -> int:
+    _write_evidence(test_id, result, evidence_dir)
+    return 0 if result["passed"] else 1
+
+
+def _run_noise(args: argparse.Namespace, captures: list[Path], configured: float) -> int:
+    """T14: the shorted-input noise floor against the contract's µV bound."""
+    capture = captures[0]
+    result: dict[str, Any] = {
+        "test_id": "T14",
+        **_signed_identity(args),
+        "status": "FAIL",
+        "passed": False,
+        "threshold": None,
+        "capture": str(capture),
+        "capture_path": str(capture),
+        "capture_sha256": None,
+        "captures": [],
+        "configured_gain": configured,
+        "duration_s": None,
+        "min_capture_s": None,
+        "std_uv": None,
+        "mean_uv": None,
+        "true_noise_uv": None,
+    }
+    try:
+        thresholds = load_thresholds()
+        result["threshold"] = (
+            f"true_noise_uv <= {thresholds['ecg_noise_max_uv']:g} uV over "
+            f">= {thresholds['min_capture_s']:g} s"
+        )
+        result["min_capture_s"] = thresholds["min_capture_s"]
+        sha = _sha256(capture)
+        result["capture_sha256"] = sha
+        result["captures"] = [{"path": str(capture), "sha256": sha}]
+        wire, fs = load_capture(capture, args.fs)
+        if fs <= 0:
+            raise ValueError(f"fs must be > 0, got {fs}")  # noqa: TRY301 - refusal is the evidence
+        duration_s = wire.size / fs
+        result["duration_s"] = duration_s
+        if duration_s < thresholds["min_capture_s"]:
+            raise ValueError(  # noqa: TRY301 - refusal is the evidence
+                f"capture is {duration_s:.1f} s: T14 needs >= {thresholds['min_capture_s']:g} s"
+            )
+        measurements = noise_floor_uv(wire, configured_gain=configured)
+    except (ValueError, OSError) as exc:
+        result["reason"] = str(exc)
+        return _finish(result, "T14", args.evidence_dir)
+
+    result.update(measurements)
+    result["measurements"] = dict(measurements)
+    passed = measurements["true_noise_uv"] <= thresholds["ecg_noise_max_uv"]
+    result["passed"] = passed
+    result["status"] = "PASS" if passed else "FAIL"
+    if not passed:
+        result["reason"] = (
+            f"true noise {measurements['true_noise_uv']:.1f} uV exceeds "
+            f"{thresholds['ecg_noise_max_uv']:g} uV"
+        )
+    return _finish(result, "T14", args.evidence_dir)
+
+
+def _run_gain(args: argparse.Namespace, captures: list[Path], configured: float) -> int:
+    """T15: gain from a known sine, repeatable over three captures and near nominal."""
+    result: dict[str, Any] = {
+        "test_id": "T15",
+        **_signed_identity(args),
+        "status": "FAIL",
+        "passed": False,
+        "threshold": None,
+        "capture": str(captures[0]),
+        "capture_path": str(captures[0]),
+        "capture_sha256": None,
+        "captures": [],
+        "capture_count": len(captures),
+        "configured_gain": configured,
+        "nominal_gain": NOMINAL_GAIN,
+        "gain_measured": None,
+        "gain_measured_values": [],
+        "mean_gain": None,
+        "spread_pct": None,
+        "nominal_deviation_pct": None,
+        "measurements": [],
+    }
+    values: list[float] = []
+    measurements: list[dict[str, Any]] = []
+    try:
+        thresholds = load_thresholds()
+        repeatability = thresholds["ecg_gain_repeatability_pct"]
+        nominal_dev = thresholds["ecg_gain_nominal_dev_pct"]
+        result["threshold"] = (
+            f"±{repeatability:g} % spread over three captures, "
+            f"±{nominal_dev:g} % vs nominal {NOMINAL_GAIN:g}x (within 2x)"
+        )
+        for capture in captures:
+            sha = _sha256(capture)
+            result["captures"].append({"path": str(capture), "sha256": sha})
+            if result["capture_sha256"] is None:
+                result["capture_sha256"] = sha
+            wire, fs = load_capture(capture, args.fs)
+            if fs <= 0:
+                raise ValueError(f"fs must be > 0, got {fs}")  # noqa: TRY301 - refusal is evidence
+            fit = gain_from_sine(wire, fs, args.freq, args.applied_mvpp, configured_gain=configured)
+            values.append(float(fit["gain_measured"]))
+            measurements.append({"capture": str(capture), "capture_sha256": sha, **fit})
+        mean = sum(values) / len(values)
+        spread_pct = (max(values) - min(values)) / mean * 100.0 if mean > 0 else None
+        nominal_deviation_pct = max(
+            abs(value - NOMINAL_GAIN) / NOMINAL_GAIN * 100.0 for value in values
+        )
+        result.update(
+            gain_measured=mean,
+            gain_measured_values=values,
+            mean_gain=mean,
+            spread_pct=spread_pct,
+            nominal_deviation_pct=nominal_deviation_pct,
+            sdkconfig_ecg_gain=round(mean * 100),
+            measurements=measurements,
+        )
+        reasons: list[str] = []
+        if len(captures) < 3:
+            reasons.append(f"three captures required for ±{repeatability:g} % repeatability")
+        else:
+            if spread_pct is None or spread_pct > repeatability:
+                reasons.append(f"spread {spread_pct} % > {repeatability:g} %")
+            if nominal_deviation_pct > nominal_dev:
+                reasons.append(
+                    f"nominal deviation {nominal_deviation_pct:.1f} % > {nominal_dev:g} %"
+                )
+            if not all(NOMINAL_GAIN / 2 <= value <= NOMINAL_GAIN * 2 for value in values):
+                reasons.append("a measured gain is outside a factor of 2 of nominal")
+        result["reason"] = "; ".join(reasons) if reasons else None
+    except (ValueError, OSError) as exc:
+        result.update(
+            gain_measured_values=values,
+            measurements=measurements,
+            reason=str(exc),
+        )
+        return _finish(result, "T15", args.evidence_dir)
+
+    passed = result["reason"] is None
+    result["passed"] = passed
+    result["status"] = "PASS" if passed else "FAIL"
+    return _finish(result, "T15", args.evidence_dir)
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
-    ap.add_argument("what", choices=["noise", "gain", "ina219"])
-    ap.add_argument("capture", type=Path, nargs="?")
-    ap.add_argument("--fs", type=float, default=500.0)
-    ap.add_argument("--freq", type=float, default=10.0)
-    ap.add_argument("--applied-mvpp", type=float, default=1.0)
-    ap.add_argument("--configured-gain", type=float, help="gain the band is currently using")
-    ap.add_argument("--serial", help="band serial, to read its calibration record")
-    ap.add_argument("--voltage-v", type=float, help="T09: rail voltage from the multimeter")
-    ap.add_argument("--resistance-ohm", type=float, help="T09: known load")
-    ap.add_argument("--current-with-load-ma", type=float, help="T09: INA219 current with the load")
-    ap.add_argument("--current-without-load-ma", type=float, help="T09: INA219 baseline current")
-    ap.add_argument("--verified-by", help="T09: who checked the measurement")
-    ap.add_argument(
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--fs", type=float, default=500.0)
+    common.add_argument("--freq", type=float, default=10.0)
+    common.add_argument("--applied-mvpp", type=float, default=1.0)
+    common.add_argument("--configured-gain", type=float, help="gain the band is currently using")
+    common.add_argument("--serial", help="band serial, to read its calibration record")
+    common.add_argument("--session", help="session id recorded in the evidence row")
+    common.add_argument("--voltage-v", type=float, help="T09: rail voltage from the multimeter")
+    common.add_argument("--resistance-ohm", type=float, help="T09: known load")
+    common.add_argument(
+        "--current-with-load-ma", type=float, help="T09: INA219 current with the load"
+    )
+    common.add_argument(
+        "--current-without-load-ma", type=float, help="T09: INA219 baseline current"
+    )
+    common.add_argument("--verified-by", help="who checked the measurement (T09/T14/T15)")
+    common.add_argument(
         "--evidence-dir",
         type=Path,
         default=ROOT / "evidence",
-        help="T09: where to write the JSON evidence file",
+        help="where to write the signed JSON evidence file",
     )
+    commands = ap.add_subparsers(dest="what", required=True)
+    noise_cmd = commands.add_parser("noise", parents=[common], help="T14: shorted-input noise")
+    noise_cmd.add_argument("capture", type=Path, nargs=1)
+    gain_cmd = commands.add_parser("gain", parents=[common], help="T15: known-sine gain")
+    gain_cmd.add_argument("capture", type=Path, nargs="+")
+    commands.add_parser("ina219", parents=[common], help="T09: known-load current check")
     args = ap.parse_args()
 
     if args.what == "ina219":
@@ -299,6 +521,7 @@ def main() -> int:
         for flag, value in flags.items():
             if value is None:
                 ap.error(f"{flag} is required for ina219")
+        identity = _signed_identity(args)
         try:
             result = ina219_known_load(
                 cast("float", args.voltage_v),
@@ -306,21 +529,19 @@ def main() -> int:
                 cast("float", args.current_with_load_ma),
                 cast("float", args.current_without_load_ma),
                 cast("str", args.verified_by),
+                serial=args.serial,
+                session=args.session,
+                timestamp=identity["timestamp"],
             )
         except ValueError as exc:
             ap.error(str(exc))
-        payload = json.dumps(result, indent=2)
-        print(payload)
-        evidence_dir = Path(args.evidence_dir)
-        evidence_dir.mkdir(parents=True, exist_ok=True)
-        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-        (evidence_dir / f"T09_{stamp}.json").write_text(payload + "\n", encoding="utf-8")
+        _write_evidence("T09", result, args.evidence_dir)
         # The evidence survives a FAIL; the exit code must say so as well.
         return 0 if result["passed"] else 1
 
-    if args.capture is None:
-        ap.error("capture is required for noise/gain")
-    wire, fs = load_capture(args.capture, args.fs)
+    if not args.verified_by or not str(args.verified_by).strip():
+        ap.error("--verified-by is required for noise/gain: evidence must be signed")
+    captures: list[Path] = list(args.capture)
     configured = args.configured_gain
     if configured is None:
         configured = configured_gain_for(args.serial)
@@ -343,17 +564,8 @@ def main() -> int:
             file=sys.stderr,
         )
     if args.what == "noise":
-        result = noise_floor_uv(wire, configured_gain=configured)
-    else:
-        result = gain_from_sine(
-            wire,
-            fs,
-            args.freq,
-            args.applied_mvpp,
-            configured_gain=configured,
-        )
-    print(json.dumps(result, indent=2))
-    return 0
+        return _run_noise(args, captures, configured)
+    return _run_gain(args, captures, configured)
 
 
 if __name__ == "__main__":

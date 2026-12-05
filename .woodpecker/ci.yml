@@ -59,7 +59,7 @@ steps:
       # leaves headroom without being a rubber stamp. pyproject.toml omits the
       # other, manually invoked scripts so they cannot dilute this number; the
       # validator has its own dry-run and suite gates.
-      - uv run --no-sync pytest tests/test_device_profile.py tests/test_bench_suite_truthfulness.py tests/test_g1_measure.py tests/test_factory_calibrate.py tests/test_device_config_write.py tests/test_bench_suite.py --cov=scripts --cov-fail-under=80 --cov-report=term-missing -v
+      - uv run --no-sync pytest tests/test_device_profile.py tests/test_bench_suite_truthfulness.py tests/test_g1_measure.py tests/test_factory_calibrate.py tests/test_device_config_write.py tests/test_bench_suite.py tests/test_g1_acceptance.py tests/test_validator_acceptance_fixes.py --cov=scripts --cov-fail-under=80 --cov-report=term-missing -v
       - uv run --no-sync pytest sdk/python/tests --cov=sdk/python --cov-fail-under=80 --cov-report=term-missing -v
       # Fail closed: a skip of a host-C test (e.g. an OS policy refusing to
       # load the freshly built DLL) must turn the gate red. The wrapper runs

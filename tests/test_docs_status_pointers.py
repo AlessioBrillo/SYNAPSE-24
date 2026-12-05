@@ -46,9 +46,9 @@ def test_no_document_claims_a_different_latest_increment() -> None:
         "docs/product/DECISIONS.md",
     ):
         for match in pattern.finditer(_text(path)):
-            assert (
-                match.group(1) == current
-            ), f"{path} claims {match.group(1)}, STATUS says {current}"
+            assert match.group(1) == current, (
+                f"{path} claims {match.group(1)}, STATUS says {current}"
+            )
 
 
 def test_latest_pointers_name_the_current_increment_document() -> None:

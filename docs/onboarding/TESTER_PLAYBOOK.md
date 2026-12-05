@@ -159,18 +159,18 @@ Una scrittura BLE di valori per-unità è ammessa solo se esiste già un record 
 ### 4.1 Gain ECG
 
 1. Fuori dal corpo, collega il generatore all'ingresso: **imposta il generatore a 1 Vpp**, sinusoide a 10 Hz; il **partitore 1000:1 porta 1 mVpp agli elettrodi** (resistenze all'1 %). Non impostare il generatore a 1 mVpp: dopo il partitore sarebbero 1 µVpp.
-2. Registra 60 secondi con il validatore.
+2. Registra **tre** capture da 60 secondi con il validatore, una dopo l'altra, senza cambiare nulla.
 3. Calcola:
 
 ```powershell
-uv run python scripts/g1_measure.py gain <xdf> --freq 10 --applied-mvpp 1 --configured-gain <valore-attuale> > data/calibration/gain.json
+uv run python scripts/g1_measure.py gain <xdf1> <xdf2> <xdf3> --freq 10 --applied-mvpp 1 --configured-gain <valore-attuale> --verified-by "<verificatore>" > data/calibration/gain.json
 ```
 
  `--applied-mvpp 1` è il segnale **agli elettrodi** (1 mVpp), non quello letto sul generatore (1 Vpp, dopo il partitore 1000:1): passa `1`, non `1000`. Lo strumento stampa JSON su stdout: reindirizzalo esattamente come sopra in `data/calibration/gain.json`, lo stesso unico file che passi a `factory_calibrate.py --gain-json` nel passo 1.
 
  Il `<valore-attuale>` è il gain che la banda sta usando adesso (quello del record, se già calibrata, altrimenti 1100). Se lo lasci fuori e la banda è già calibrata, il numero sarà sbagliato. L'incertezza da registrare è sempre `--uncertainty 5` (±5 %), come nel passo 1.
 
-**Criterio:** tre misure consecutive devono concordare entro il **5 %**. Un valore fino a ±15 % dal nominale 1100 è accettato ma va annotato; oltre il doppio significa cablaggio o Kconfig sbagliato.
+**Criterio:** tre misure consecutive devono concordare entro il **5 %**. Un valore fino a ±15 % dal nominale 1100 è accettato ma va annotato; oltre il doppio significa cablaggio o Kconfig sbagliato. Lo strumento scrive anche `evidence/T15_*.json` firmato con gli hash dei tre capture: con un solo capture lo stato è FAIL perché la ripetibilità non è provata.
 
 Nota: l'XDF ECG scritto dal validatore è ora in **µV**, coerente con `g1_measure.py`: non convertire di nuovo i campioni prima di calcolare il gain.
 
@@ -211,7 +211,7 @@ uv run python scripts/factory_calibrate.py --port COM3 --dump
 
 ## 5. Matrice dei test da eseguire
 
-Ogni test ha un ID. Quando lo esegui, salva l'esito in `evidence/<ID>.json`. T05, T11, T12 e T13 richiedono sempre `--manifest` (umano o bench): senza manifest non parte la registrazione. T13 e T04b hanno un comando dedicato nel `bench_suite.py`, non si chiudono con un report T05 già verde.
+Ogni test ha un ID. Quando lo esegui, salva l'esito in `evidence/<ID>.json`. T05, T11, T12 e T13 richiedono sempre `--manifest` (umano o bench) **e** `--calibration-record <seriale>.transport.json`: senza manifest non parte la registrazione, senza il bundle firmato la riga è FAIL. T13 e T04b hanno un comando dedicato nel `bench_suite.py`, non si chiudono con un report T05 già verde.
 
 | ID | Test | Comando / azione | Criterio di passaggio |
 |---|---|---|---|
@@ -219,16 +219,20 @@ Ogni test ha un ID. Quando lo esegui, salva l'esito in `evidence/<ID>.json`. T05
 | T02 | Identità e record | `bench_suite.py factory --port COM3 --address AA:BB:CC:DD:EE:FF` | Seriale `SYN-` + 12 hex, uguale al log **e alla characteristic DIS `2A25` letta via BLE** |
 | T03 | I²C scan | `bench_suite.py sensors --port COM3 --log boot.log` | **Log fresco** con righe `answers` per 0x57, **0x68 o 0x69** (IMU, AD0 basso/alto), 0x40; la variante flashata deve essere coerente con l'indirizzo (`band-bench` → 0x68, `band-bench-ad0` → 0x69) |
 | T04 | Configurazione flashed | `validate_phase1_entry.py --live-hardware …` | Ogni campo uguale al contratto; un campo mancante è FAIL |
-| T05 | Streaming 60 s | `bench_suite.py stream --live --manifest <bench.json>` | Report fresco, zero frame persi, XDF valido; se passi `--bench-values`, serve anche `--verified-by` |
+| T05 | Streaming 60 s | `bench_suite.py stream --live --manifest <bench.json> --calibration-record <seriale>.transport.json` | Report fresco legato al seriale del manifest e all'hash dell'artifact, zero frame persi, XDF valido; senza bundle di calibrazione la riga è FAIL; se passi `--bench-values`, serve anche `--verified-by` |
 | T06 | Qualità PPG | Stesso run | SQI ≥ 0,3 e MAP ≤ 0,5 per oltre 30 s |
 | T07 | Frequenza cardiaca | Run con manifest **umano** + conteggio del polso | Errore medio ≤ 2 bpm |
 | T08 | RMSSD | Confronto con reference NeuroKit2 | **INVESTIGATIONAL** (MVP-2.14): il report conserva il valore misurato, la soglia di 5 ms e lo stato FAIL/PASS; un FAIL è investigativo e **non blocca G1**. `hr_accuracy` resta obbligatorio |
 | T09 | Potenza INA219 | `g1_measure.py ina219 --voltage-v <V> --resistance-ohm <R> --current-with-load-ma <I₁> --current-without-load-ma <I₀> --verified-by "<nome>"` | Lo strumento calcola `1000 × V / R` mA e verifica che `I₁ − I₀` sia entro ±5 %; scrive `evidence/T09_*.json` firmato. `--bench-values` non si usa qui |
 | T10 | Sync a due pod | `bench_suite.py sync --pods a.xdf b.xdf` | **Almeno 30 min di sovrapposizione**, correlazione ≥ 0,7 e residuo ≤ 10 ms (soglia da `sync.tier_budgets.T0`) |
-| T11 | Gate report | `bench_suite.py g1-report --live --manifest <manifest.json>` (dopo un soak aggiungi `--duration 21600`) | Report fresco, `rehearsal: false`, PASS/FAIL esplicito, `duration` richiesta uguale a quella del report; **senza `--manifest` scrive un'evidenza FAIL, non si arresta** |
-| T12 | Soak 6 ore | `bench_suite.py soak --live --manifest <manifest.json> --duration 21600` con LabRecorderCLI | Report fresco, `rehearsal: false`, `duration_s == 21600` e **`elapsed_s >= 21600`** misurato, artifact da **LabRecorderCLI**, zero drop, XDF monotono |
-| T13 | Finestra 30 min senza drop | `bench_suite.py drops-window --live --manifest <bench.json>` (predefinito 1800 s; vale anche una finestra live più lunga) | Report fresco, `rehearsal: false`, live, **`duration_s >= 1800` e `elapsed_s >= 1800` misurato**, zero frame persi, zero byte `dropped` e zero drop XDF, gate `research_stream_zero_loss` e `xdf_zero_drop` PASS. Un report verde di 60 s non chiude la riga |
-| T04b | Readback configurazione completo | `bench_suite.py config-readback --serial <seriale> --address <indirizzo-ble>` | Al massimo tre tentativi, tutti registrati; l'ultimo oggetto JSON si parse, contiene tutte le chiavi del contratto, è lungo almeno 256 byte con SHA-256 registrato, `cal_serial` uguale al seriale richiesto, `build_variant` uguale a `bringup.firmware.build_variant`, seriale non nullo. **È solo un harness**: prova il parse lato host; il long-read NimBLE reale si chiude solo con la scheda |
+| T11 | Gate report | `bench_suite.py g1-report --live --manifest <manifest.json> --calibration-record <seriale>.transport.json` | Report fresco, `rehearsal: false`, PASS/FAIL esplicito, `duration` richiesta uguale a quella del report. **Non usarlo dopo il soak**: `--duration 21600` senza `--soak` è rifiutato e nessun comando live sovrascrive un report LabRecorderCLI non-rehearsal; T12 è il solo modo di chiudere il soak. **Senza `--manifest` scrive un'evidenza FAIL, non si arresta** |
+| T12 | Soak 6 ore | `bench_suite.py soak --live --manifest <manifest.json> --duration 21600 --calibration-record <seriale>.transport.json` con LabRecorderCLI | Report fresco, `rehearsal: false`, `duration_s == 21600` e **`elapsed_s >= 21600`** misurato, artifact da **LabRecorderCLI** con file esistente e SHA-256 a 64 cifre esadecimali, zero drop, XDF monotono |
+| T13 | Finestra 30 min senza drop | `bench_suite.py drops-window --live --manifest <bench.json> --calibration-record <seriale>.transport.json` (predefinito 1800 s; vale anche una finestra live più lunga) | Report fresco, `rehearsal: false`, live, **`duration_s >= 1800` e `elapsed_s >= 1800` misurato**, zero frame persi, zero byte `dropped` e zero drop XDF, gate `research_stream_zero_loss` e `xdf_zero_drop` PASS. Un report verde di 60 s non chiude la riga |
+| T04b | Readback configurazione completo | `bench_suite.py config-readback --serial <seriale> --address <indirizzo-ble> [--log boot.log \| --expected-variant <variante>]` | Al massimo tre tentativi, tutti registrati; l'ultimo oggetto JSON si parse, contiene tutte le chiavi del contratto, è lungo almeno 256 byte con SHA-256 registrato, `cal_serial` uguale al seriale richiesto, seriale non nullo. `build_variant` uguale a quello **effettivamente flashed**: predefinito `bringup.firmware.build_variant`, oppure letto da un `--log` fresco, oppure passato esplicitamente con `--expected-variant` (la fonte è nell'evidenza). Una band AD0-alto con `band-bench-ad0` passa; la stessa con `band-bench` fallisce. **È solo un harness**: prova il parse lato host; il long-read NimBLE reale si chiude solo con la scheda |
+| T14 | Rumore ECG (benchmark, non blocca G1) | `g1_measure.py noise <xdf> --verified-by "<verificatore>"` | `evidence/T14_*.json` firmato con hash del capture, `true_noise_uv == std_uv` e PASS se std ≤ 30 µV; exit 0 su PASS, 1 su FAIL |
+| T15 | Gain ECG (benchmark, non blocca G1) | `g1_measure.py gain <xdf1> <xdf2> <xdf3> --freq 10 --applied-mvpp 1 --configured-gain <gain> --verified-by "<verificatore>"` | `evidence/T15_*.json` firmato con tre hash e tre `gain_measured`; PASS se concordano entro il 5 %, sono entro il 15 % da 1100 e entro 2×; con un solo capture è FAIL; exit 0/1 |
+
+Quando hai tutte le evidenze, esegui `uv run python scripts/g1_acceptance.py`: stampa `G1: PASS` o `G1: FAIL` con la lista delle righe mancanti o rosse. È un comando solo locale: non misura nulla e non può chiudere una riga al posto tuo.
 
 Le quattro righe manuali di T01 (con i valori misurati) e le righe misurate a mano (T07 e le due correnti di `--bench-values`) le compili tu; io le verifico e aggiungo `--verified-by` nel report: il nome del verificatore resta nello storico del run. T09 usa invece il comando `g1_measure.py ina219` con il suo `--verified-by`, non `--bench-values`. Il pin map non va firmato a mano: la riga `answers` del log di avvio la prova in T03.
 
@@ -296,7 +300,7 @@ Le righe di calibrazione e il controllo INA219 si fanno con elettrodi cortocircu
 
 Salvalo in `data/bench/manifest.json` e passalo a `bench_suite.py stream --live --manifest data/bench/manifest.json`. I file XDF finiscono in `data/bench/`, mai nell'albero delle sessioni umane. I gate T07/T08 (che richiedono un riferimento umano) risultano `N/A` dichiarato: non è un pass gratuito, ma non può nemmeno far fallire una prova tecnica.
 
-Se durante la prova misuri a mano corrente a riposo o corrente media, scrivi un file JSON con `{"idle_current_ma": 83.2}` e passalo con `--bench-values <file>` insieme a `--verified-by "nome verificatore"`. Il validatore rifiuta il comando se manca il verificatore, e il valore resta nello storico del run.
+Se durante la prova misuri a mano corrente a riposo e corrente media in streaming, scrivi un file JSON con `{"idle_current_ma": 83.2, "tier0_avg_current_ma": 141.5}` e passalo con `--bench-values <file>` insieme a `--verified-by "nome verificatore"`. Il validatore accetta solo queste due chiavi numeriche, rifiuta il comando se manca il verificatore, e i valori restano nello storico del run.
 
 ---
 
@@ -309,7 +313,7 @@ Serve per provare il clock, la radio e la batteria per davvero.
 - Comando: usa `bench_suite.py`, non il solo validatore: è lui a scrivere `evidence/T12_*.json`. Il validatore da solo non produce l'evidenza T12.
 
 ```powershell
-uv run python scripts/bench_suite.py soak --live --manifest data/sessions/<data>/manifest.json --duration 21600
+uv run python scripts/bench_suite.py soak --live --manifest data/sessions/<data>/manifest.json --duration 21600 --calibration-record data/calibration/<seriale>.transport.json
 ```
 
 Con 4-6 ore a settimana non puoi stare presente per sei ore di fila: fai l'avvio insieme a me, poi fissiamo un controllo a metà e la verifica finale. **Non** usare `--soak-rehearsal` come prova: è solo una prova del meccanismo e il suo report è marcato `rehearsal: true`.
@@ -351,7 +355,7 @@ Un compito è finito solo se:
 - [ ] il gate report dice PASS o FAIL esplicitamente (no N/A su una prova live);
 - [ ] è collegata una issue, anche se il risultato è verde;
 - [ ] io ho aggiunto `verified_by`;
-- [ ] la tabella in `STATUS.md` è aggiornata.
+- [ ] lo stato del gate corrispondente in `STATUS.md` è aggiornato (lì non c'è una tabella T01–T13, ma la tabella dei gate G0–G3 e le evidenze richiamate).
 
 Un tentativo fallito **non** si cancella: si segnala e si ripete.
 

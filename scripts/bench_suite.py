@@ -28,7 +28,7 @@ import re
 import subprocess
 import sys
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -51,6 +51,11 @@ EVIDENCE = ROOT / "evidence"
 # boot log prints the compiled variant, and the bringup config selects it.
 # The variant -> address map is the validator's canonical one (MVP-2.12).
 VARIANT_LINE = re.compile(r"\[(band-[A-Za-z0-9+-]+)\]")
+# A boot log used as variant evidence must come from the current bench session.
+LOG_FRESH_S = 300.0
+# A gate report older than a day (or dated in the future) is not THIS run.
+REPORT_FRESH_H = 24
+SHA256_HEX = re.compile(r"[0-9a-f]{64}\Z", re.IGNORECASE)
 # An address printed anywhere in a dump proves nothing: the log must say the
 # device *answered* during a scan.
 I2C_ANSWERS = re.compile(
@@ -140,6 +145,52 @@ def _read_report(path: Path) -> dict[str, Any]:
     return payload if isinstance(payload, dict) else {}
 
 
+def _manifest_serial(manifest: Path | None) -> str | None:
+    """The band identity a session manifest claims, if it names one."""
+    if manifest is None or not manifest.is_file():
+        return None
+    try:
+        payload = json.loads(manifest.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    for key in ("device_serial", "serial"):
+        value = str(payload.get(key) or "").strip()
+        if value:
+            return value
+    return None
+
+
+def _parse_report_timestamp(value: object) -> datetime | None:
+    """ISO-8601 with or without zone (the validator writes naive local time)."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        stamp = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    return stamp if stamp.tzinfo is not None else stamp.replace(tzinfo=UTC)
+
+
+def _artifact_exists(value: object) -> bool:
+    if not isinstance(value, str) or not value.strip():
+        return False
+    path = Path(value.strip())
+    return (path if path.is_absolute() else ROOT / path).is_file()
+
+
+def _labrecorder_soak_protected(path: Path) -> bool:
+    """A real LabRecorder soak is append-only evidence for the other subcommands."""
+    report = _read_report(path)
+    artifact = report.get("artifact") or {}
+    source = str(artifact.get("source") or "") if isinstance(artifact, dict) else ""
+    return "LabRecorderCLI" in source and report.get("rehearsal") is False
+
+
 def _report_verdict(
     path: Path,
     previous: dict[str, Any],
@@ -148,6 +199,8 @@ def _report_verdict(
     duration: int | None = None,
     duration_min: int | None = None,
     soak: bool = False,
+    manifest: Path | None = None,
+    expected_serial: str | None = None,
 ) -> dict[str, Any]:
     """A gate report is evidence only when it is fresh, live and green.
 
@@ -157,7 +210,10 @@ def _report_verdict(
     no ``rehearsal`` marker), so the command itself must ask for live hardware.
     The report must also describe the run that was requested (duration) and,
     for a soak, name the recorder that actually wrote the artifact and prove
-    the run lasted at least six hours.
+    the run lasted at least six hours. Provenance is checked independently:
+    the band identity must agree with the manifest, an artifact must exist and
+    carry a real SHA-256 when claimed, and a parseable timestamp must be from
+    the last day (older reports without one are still accepted).
     """
     report = _read_report(path)
     run_id = str(report.get("run_id") or "")
@@ -185,6 +241,39 @@ def _report_verdict(
     soak_duration_ok = not soak or (
         isinstance(elapsed, (int, float)) and float(elapsed) >= SOAK_MIN_S
     )
+
+    # This report must belong to the band named by the manifest. A structurally
+    # valid serial from another band is not evidence for this one.
+    wanted = str(expected_serial).strip() if expected_serial else (_manifest_serial(manifest) or "")
+    observed_serial = str(report.get("device_serial") or "").strip()
+    if wanted or observed_serial:
+        serial_match = bool(
+            wanted and observed_serial and wanted.upper() == observed_serial.upper()
+        )
+    else:
+        serial_match = None
+
+    artifact_path = artifact.get("path") if isinstance(artifact, dict) else None
+    artifact_hash = artifact.get("sha256") if isinstance(artifact, dict) else None
+    path_claimed = isinstance(artifact_path, str) and bool(artifact_path.strip())
+    hash_claimed = isinstance(artifact_hash, str) and bool(artifact_hash.strip())
+    claims_labrecorder = "LabRecorderCLI" in source
+    artifact_file_exists = (
+        _artifact_exists(artifact_path) if path_claimed else (False if claims_labrecorder else None)
+    )
+    artifact_hash_ok = (
+        bool(SHA256_HEX.fullmatch(str(artifact_hash).strip()))
+        if hash_claimed
+        else (False if claims_labrecorder else None)
+    )
+
+    stamp = _parse_report_timestamp(report.get("timestamp") or report.get("generated_at"))
+    if stamp is None:
+        timestamp_ok = None
+    else:
+        now = datetime.now(UTC)
+        timestamp_ok = now - timedelta(hours=REPORT_FRESH_H) <= stamp <= now
+
     details = {
         "run_id": run_id or None,
         "overall_pass": report.get("overall_pass"),
@@ -198,6 +287,14 @@ def _report_verdict(
         "artifact_source": source or None,
         "soak_ok": soak_ok,
         "soak_duration_ok": soak_duration_ok,
+        "expected_device_serial": wanted or None,
+        "observed_device_serial": observed_serial or None,
+        "serial_match": serial_match,
+        "artifact_path": artifact_path if path_claimed else None,
+        "artifact_file_exists": artifact_file_exists,
+        "artifact_hash_ok": artifact_hash_ok,
+        "report_timestamp": report.get("timestamp") or report.get("generated_at"),
+        "timestamp_ok": timestamp_ok,
     }
     passed = (
         details["fresh"]
@@ -207,6 +304,10 @@ def _report_verdict(
         and duration_ok
         and soak_ok
         and soak_duration_ok
+        and serial_match is not False
+        and artifact_file_exists is not False
+        and artifact_hash_ok is not False
+        and timestamp_ok is not False
     )
     return verdict(passed, "the SOP gate report of THIS run is live and PASS", details)
 
@@ -270,8 +371,20 @@ def incoming(
         and len(voltages) >= 2
         and all(is_number(v) and 3.6 <= float(v) <= 4.2 for v in voltages)
     )
-    marking_ok = "N8R8" in marking.upper() and bool(photo)
-    ina_ok = bool(ina_source)  # e.g. "T03: 0x40 answers", or a signed manual check
+    # A bare relative label is a legacy annotation; an explicit absolute path
+    # is a declared artefact and must resolve to a captured image on disk.
+    photo_path = Path(photo) if photo else None
+    photo_ok = bool(photo) and (
+        photo_path is None or not photo_path.is_absolute() or photo_path.is_file()
+    )
+    marking_ok = "N8R8" in marking.upper() and photo_ok
+    # "yes" is not an I²C observation: the row must name T03 or 0x40, and the
+    # instrument behind it must be identified and signed by the verifier.
+    ina_ref = bool(re.search(r"T03|0x40", ina_source, re.IGNORECASE))
+    instrument_id = str(
+        observations.get("ina219_instrument_id") or observations.get("meter_id") or ""
+    ).strip()
+    ina_ok = ina_ref and bool(instrument_id)
 
     def status(observed: bool) -> str:
         return "attested" if observed and signed else ("unsigned" if observed else "missing")
@@ -281,6 +394,7 @@ def incoming(
             "item": "ESP32-S3 N8R8 marking",
             "observed_marking": marking or None,
             "photo": photo or None,
+            "photo_exists": photo_ok if photo else None,
             "status": status(marking_ok),
         },
         {
@@ -297,6 +411,7 @@ def incoming(
         {
             "item": "INA219 0x40 on I2C (T03 path)",
             "source": ina_source or None,
+            "instrument_id": instrument_id or None,
             "status": status(ina_ok),
         },
     ]
@@ -304,6 +419,7 @@ def incoming(
     details = {
         "verified_by": verified_by if signed else None,
         "observations_source": source,
+        "ina219_source_ok": ina_ok,
         "pin_map": "proved by T03 (bench_suite.py sensors), not a hand-attested row",
         "not_attested": [row["item"] for row in manual_rows if row["status"] != "attested"],
     }
@@ -374,14 +490,30 @@ def factory(
     return evidence
 
 
+VARIANT_IMU_ADDR: dict[str, int] = {
+    "band-core": 0x68,
+    "band-bench": 0x68,
+    "band-bench-ad0": 0x69,
+    "band-full": 0x68,
+    "band-full+RR": 0x68,
+    "band-product": 0x68,
+}
+
+
+def expected_build_variant(bring: dict[str, object]) -> str:
+    """The build variant the bringup config says this unit runs."""
+    firmware = bring.get("firmware")
+    if not isinstance(firmware, dict):
+        raise ValueError("bringup.firmware must be a mapping with build_variant")  # noqa: TRY004
+    variant = str(firmware.get("build_variant") or "").strip()
+    if not variant:
+        raise ValueError("bringup.firmware.build_variant is absent or empty")
+    return variant
+
+
 def _expected_variant_and_address(config: Path | None = None) -> tuple[str, str | None]:
     """The single image selector and its IMU address, from the validator's map."""
     import yaml  # noqa: PLC0415 - only when a real T03 check runs
-
-    from scripts.validate_phase1_entry import (  # noqa: PLC0415 - lazy: --help stays light
-        VARIANT_IMU_ADDR,
-        expected_build_variant,
-    )
 
     path = config or ROOT / "config" / "hardware_bringup.yaml"
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
@@ -429,8 +561,9 @@ def sensors(
     modified = log.stat().st_mtime
     # The operator captures the boot log during bringup and then runs this
     # check, so the log necessarily predates the command. A five-minute window
-    # accepts that session but refuses a log left over from an earlier bench.
-    fresh = modified >= started - 300.0
+    # accepts that session; a future mtime is clock skew or backdating, not
+    # evidence from this bench.
+    fresh = modified >= started - LOG_FRESH_S and modified <= started + 60.0
     evidence["observations"].update(
         {
             "log": str(log),
@@ -448,6 +581,8 @@ def sensors(
             {
                 "missing": missing,
                 "fresh": fresh,
+                "fresh_after": started - LOG_FRESH_S,
+                "fresh_before": started + 60.0,
                 "expected_variant": expected_variant or None,
                 "observed_variant": observed_variant or None,
                 "expected_imu_addr": expected_addr,
@@ -503,12 +638,14 @@ def _last_json_object(output: str) -> tuple[dict[str, Any] | None, str]:
     return found, raw
 
 
-def config_readback(
+def config_readback(  # noqa: PLR0915 - one attempt loop plus one field check per contract key
     serial: str,
     address: str,
     runner: Runner,
     *,
     attempts: int = 3,
+    expected_variant: str | None = None,
+    boot_log: Path | None = None,
 ) -> dict[str, Any]:
     """T04b: harness for the full device-config readback over the long read.
 
@@ -530,6 +667,37 @@ def config_readback(
         "--address",
         address,
     ]
+    # T04b must compare the readback with the image that is actually flashed.
+    # The bringup config is only the default: an operator can name the variant
+    # explicitly, or a fresh boot log can prove what the board printed at boot.
+    variant_source = "bringup config"
+    variant_error: str | None = None
+    log_fresh: bool | None = None
+    if expected_variant is not None:
+        wanted_variant = str(expected_variant).strip()
+        variant_source = "operator override"
+    elif boot_log is not None:
+        variant_source = "boot log"
+        started = datetime.now(UTC).timestamp()
+        text = ""
+        try:
+            text = boot_log.read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            variant_error = f"boot log unreadable: {exc}"
+        matched = VARIANT_LINE.search(text)
+        wanted_variant = matched.group(1) if matched else ""
+        if not wanted_variant and not variant_error:
+            variant_error = "boot log has no [band-...] variant line"
+        if boot_log.is_file():
+            modified = boot_log.stat().st_mtime
+            log_fresh = started - LOG_FRESH_S <= modified <= started
+        else:
+            log_fresh = False
+        if not log_fresh and not variant_error:
+            variant_error = "boot log is stale or future-dated"
+    else:
+        wanted_variant, _ = _expected_variant_and_address()
+
     log: list[dict[str, Any]] = []
     payload: dict[str, Any] | None = None
     raw = ""
@@ -567,9 +735,13 @@ def config_readback(
     # this one: the readback must be the unit the operator selected.
     readback_serial = str(payload.get("cal_serial") or "").strip() if payload else ""
     serial_match = bool(payload is not None and readback_serial.upper() == serial.strip().upper())
-    expected_variant, _ = _expected_variant_and_address()
     observed_variant = str(payload.get("build_variant") or "").strip() if payload else ""
-    variant_match = bool(payload is not None and observed_variant == expected_variant)
+    variant_match = bool(
+        payload is not None
+        and wanted_variant
+        and variant_error is None
+        and observed_variant.lower() == wanted_variant.lower()
+    )
     payload_length = len(raw)
     sha256 = hashlib.sha256(raw.encode("utf-8")).hexdigest() if payload is not None else None
     long_enough = payload_length >= MIN_READBACK_BYTES
@@ -593,9 +765,13 @@ def config_readback(
         "min_payload_bytes": MIN_READBACK_BYTES,
         "serial_valid": serial_ok,
         "serial_match": serial_match,
-        "expected_variant": expected_variant or None,
+        "expected_variant": wanted_variant or None,
         "observed_variant": observed_variant or None,
         "variant_match": variant_match,
+        "variant_source": variant_source,
+        "variant_error": variant_error,
+        "boot_log": str(boot_log) if boot_log is not None else None,
+        "log_fresh": log_fresh,
         "payload_long_enough": long_enough,
         "scope": "harness only: proves the host-side parse, not a real NimBLE long-read",
     }
@@ -616,6 +792,11 @@ def config_readback(
 def _run_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--live", action="store_true", help="use --live-hardware")
     p.add_argument("--manifest", type=Path, help="session manifest (human or bench)")
+    p.add_argument(
+        "--calibration-record",
+        type=Path,
+        help="hash-bound calibration bundle exported by factory_calibrate.py --export",
+    )
     p.add_argument("--verified-by", help="maintainer who verified the hand-filled rows")
     p.add_argument(
         "--bench-values",
@@ -647,6 +828,8 @@ def _validator_command(args: argparse.Namespace) -> list[str]:
         if not getattr(args, "manifest", None):
             raise ValueError("--live requires --manifest (human consent or bench identity)")
         command += ["--live-hardware", "--manifest", str(args.manifest)]
+    if getattr(args, "calibration_record", None):
+        command += ["--calibration-record", str(args.calibration_record)]
     if getattr(args, "verified_by", None):
         command += ["--verified-by", str(args.verified_by)]
     if getattr(args, "bench_values", None):
@@ -656,9 +839,40 @@ def _validator_command(args: argparse.Namespace) -> list[str]:
     return command
 
 
+def _refusal_evidence(test_id: str, claim: str, details: dict[str, Any]) -> dict[str, Any]:
+    evidence = {
+        "test_id": test_id,
+        "timestamp": datetime.now(UTC).isoformat(),
+        "command": [],
+        "exit_code": 1,
+        "output": claim,
+        "observations": details,
+        **verdict(False, claim, details),
+    }
+    write_evidence(test_id, evidence)
+    return evidence
+
+
 def _stream_evidence(
     test_id: str, claim: str, args: argparse.Namespace, runner: Runner
 ) -> dict[str, Any]:
+    calibration_record = getattr(args, "calibration_record", None)
+    if getattr(args, "live", False) and calibration_record is None:
+        return _refusal_evidence(
+            test_id,
+            "a hash-bound calibration bundle is required for live acceptance (--calibration-record)",
+            {"calibration_record": None},
+        )
+    if _labrecorder_soak_protected(args.gate_report):
+        return _refusal_evidence(
+            test_id,
+            "protected LabRecorderCLI soak evidence (rehearsal: false) must not be "
+            "overwritten; use a different --gate-report",
+            {
+                "gate_report": str(args.gate_report),
+                "protection": "LabRecorderCLI soak evidence",
+            },
+        )
     command = _validator_command(args)
     previous = _read_report(args.gate_report)
     code, output = runner(command)
@@ -668,6 +882,10 @@ def _stream_evidence(
         command,
         duration=getattr(args, "duration", None),
         soak=getattr(args, "soak", False),
+        manifest=getattr(args, "manifest", None),
+    )
+    result["details"]["calibration_record"] = (
+        str(calibration_record) if calibration_record else None
     )
     evidence = {
         "test_id": test_id,
@@ -758,6 +976,23 @@ def _drop_window_checks(report: dict[str, Any]) -> dict[str, Any]:
 
 def _drop_window_evidence(args: argparse.Namespace, runner: Runner) -> dict[str, Any]:
     claim = "a 30-minute live run with zero dropped frames and zero dropped bytes"
+    calibration_record = getattr(args, "calibration_record", None)
+    if getattr(args, "live", False) and calibration_record is None:
+        return _refusal_evidence(
+            "T13",
+            "a hash-bound calibration bundle is required for live acceptance (--calibration-record)",
+            {"calibration_record": None},
+        )
+    if _labrecorder_soak_protected(args.gate_report):
+        return _refusal_evidence(
+            "T13",
+            "protected LabRecorderCLI soak evidence (rehearsal: false) must not be "
+            "overwritten; use a different --gate-report",
+            {
+                "gate_report": str(args.gate_report),
+                "protection": "LabRecorderCLI soak evidence",
+            },
+        )
     command = _validator_command(args)
     previous = _read_report(args.gate_report)
     code, output = runner(command)
@@ -767,9 +1002,11 @@ def _drop_window_evidence(args: argparse.Namespace, runner: Runner) -> dict[str,
         command,
         duration=getattr(args, "duration", None),
         duration_min=DROP_WINDOW_MIN_S,
+        manifest=getattr(args, "manifest", None),
     )
     checks = _drop_window_checks(_read_report(args.gate_report))
     details = {**result["details"], **checks}
+    details["calibration_record"] = str(calibration_record) if calibration_record else None
     passed = (
         code == 0
         and result["passed"]
@@ -821,22 +1058,35 @@ def sync(pods: list[str], config: Path, out: Path, runner: Runner) -> dict[str, 
         "--out",
         str(out),
     ]
+    before = (out.stat().st_mtime_ns, out.stat().st_ino) if out.exists() else None
     evidence = _execute("T10", command, runner, claim=claim)
     if out.exists():
         try:
             measurement = json.loads(out.read_text(encoding="utf-8"))
         except json.JSONDecodeError:
             measurement = {}
+        after_stat = out.stat()
+        after = (after_stat.st_mtime_ns, after_stat.st_ino)
+        # A green report written by an earlier run is not a measurement of
+        # THIS pair of pods: the output must have been rewritten by the command.
+        rewritten = before is None or after[0] > before[0] or after[1] != before[1]
         evidence["observations"]["measurement"] = measurement
         residual = measurement.get("residual_ms")
         correlated = bool(measurement.get("correlated"))
         overlap = measurement.get("overlap_s")
         long_enough = isinstance(overlap, (int, float)) and float(overlap) >= 1800.0
+        residual_ok = (
+            isinstance(residual, (int, float))
+            and not isinstance(residual, bool)
+            and float(residual) >= 0.0
+        )
         evidence.update(
             verdict(
                 evidence["passed"]
                 and correlated
                 and long_enough
+                and rewritten
+                and residual_ok
                 and isinstance(residual, (int, float))
                 and float(residual) <= threshold,
                 claim,
@@ -846,7 +1096,19 @@ def sync(pods: list[str], config: Path, out: Path, runner: Runner) -> dict[str, 
                     "overlap_s": overlap,
                     "long_enough": long_enough,
                     "threshold_ms": threshold,
+                    "residual_non_negative": residual_ok,
+                    "out_rewritten": rewritten,
+                    "out_mtime_ns_before": before[0] if before else None,
+                    "out_mtime_ns_after": after[0],
                 },
+            )
+        )
+    else:
+        evidence.update(
+            verdict(
+                False,
+                claim,
+                {"reason": f"the sync command did not write {out}", "out_rewritten": False},
             )
         )
     write_evidence("T10", evidence)
@@ -875,6 +1137,12 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     config_readback_parser.add_argument("--serial", required=True)
     config_readback_parser.add_argument("--address", required=True)
+    config_readback_parser.add_argument(
+        "--expected-variant", help="operator-selected flashed variant (e.g. band-bench-ad0)"
+    )
+    config_readback_parser.add_argument(
+        "--log", type=Path, help="fresh boot log proving the flashed [band-...] variant"
+    )
     sync_parser = sub.add_parser("sync", help="two-pod residual (T10)")
     sync_parser.add_argument("--pods", nargs=2, required=True, metavar=("XDF_A", "XDF_B"))
     # The sync thresholds live in the main contract; hardware_bringup.yaml

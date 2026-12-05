@@ -312,7 +312,8 @@ export SYNAPSE_FOREARM_BLE="aa:bb:cc:dd:ee:ff"   # or leave as auto
 # instead; it must never declare a subject or a consent that did not happen.
 uv run python scripts/validate_phase1_entry.py --live-hardware \
     --manifest data/sessions/2026-11-26/manifest.json \
-    --config config/hardware_bringup.yaml --duration 60
+    --config config/hardware_bringup.yaml --duration 60 \
+    --calibration-record data/calibration/<serial>.transport.json
 # Hand-measured rows belong to the same run and need a verifier:
 #   ... --bench-values data/bench/values.json --verified-by "<maintainer>"
 # Human references (stopwatch HR, reference R-peaks) live in an untracked
@@ -371,8 +372,10 @@ validation:
   verified_by: "A. Brillo"
 ```
 
-`manual_hr_bpm` requires `verified_by`; a missing reference file still fails
-the gate. Only those three keys are accepted — an overlay that tries to change
+`manual_hr_bpm` requires the CLI `--verified-by`; without a manual pulse count
+`hr_accuracy` is N/A and a live run FAILS. A missing RMSSD reference is
+reported as N/A and is **investigational**: it never blocks G1 and never
+becomes a free PASS. Only those three keys are accepted — an overlay that tries to change
 a rate, a pin, a gate list or the contract is refused, not merged. The verifier
 is copied into the gate report and the append-only history.
 
@@ -433,13 +436,20 @@ evidence for spending €350.
 
 ## 4. Record the numbers
 
-Write every measured value into `data/live_validation/gate_report.json` —
-current per tier, throughput, drift, HR/RMSSD errors, SQI/MAP. `PROCUREMENT.md`
-treats those numbers as the only legitimate basis for the Phase 2 order.
+The validator writes `data/live_validation/gate_report.json` with the values it
+measures — current per tier, throughput, drift, HR/RMSSD errors, SQI/MAP.
+**Never type hand values into that file**: hand measurements go into
+`--bench-values <file> --verified-by "<name>"` and human references into the
+untracked `--session-overrides` file. Use `--gate-report <per-run path>` to keep
+each attempt separate and `history.jsonl` as the append-only record.
+`PROCUREMENT.md` treats those numbers as the only legitimate basis for the
+Phase 2 order.
 
 ### 4a. Bench characterization (before wearing the rig)
 
-Three cheap bench numbers that make the G1 dataset interpretable later:
+Three cheap bench numbers that make the G1 dataset interpretable later (the
+noise and gain tools write signed `evidence/T14_*.json` and `T15_*.json` and
+exit 0 on PASS / 1 on FAIL):
 
 1. **AD8232 noise floor**: electrodes unplugged, RA/LA/RL shorted together,
    60 s of recording. Record the std of the raw stream in µV-equivalent units.
@@ -456,18 +466,26 @@ Three cheap bench numbers that make the G1 dataset interpretable later:
    estimate, not a measurement. If the first real run misses it, record the value,
    find the cause (floating RL, USB noise, wiring) and only then revise the
    threshold, with the reason, in this file.
+   Record it with
+   `uv run python scripts/g1_measure.py noise <capture.xdf> --verified-by "<verifier>"`:
+   signed `evidence/T14_*.json`, exit 0 on PASS / 1 on FAIL.
 2. **AD8232 gain calibration (per-rig).** Generic clones' gain is set by
    their instrumentation resistors, not by `hardware.yaml`'s `gain: 1100.0`
    nominal value. Set the generator to **1 Vpp 10 Hz** and feed it through the
    **1000:1 divider** (1 % resistors) so that **1 mVpp reaches the electrodes**
-   — 1 mVpp *at the electrodes*, not at the generator. Record 60 s of ECG, then
-   compute `gain_measured = (mV measured at the output) / (mV applied)`:
+   — 1 mVpp *at the electrodes*, not at the generator. Record three back-to-back
+   60 s ECG captures, then compute `gain_measured = (mV measured at the output) /
+   (mV applied)` for each:
 
    ```bash
-   uv run python scripts/g1_measure.py gain <capture.xdf> --freq 10 \
+   uv run python scripts/g1_measure.py gain <capture1.xdf> <capture2.xdf> <capture3.xdf> \
+       --verified-by "<verifier>" \
        --applied-mvpp 1 --configured-gain <gain-currently-in-use> \
        > data/calibration/gain.json
    ```
+
+   The three capture hashes and values are signed into `evidence/T15_*.json`;
+   a single capture reports FAIL because repeatability cannot be proven.
 
    `--applied-mvpp 1` is the signal at the electrodes (1 mVpp); pass `1`, not
    `1000`. `--configured-gain` is the gain the band is using *right now* (the
@@ -542,7 +560,7 @@ There are exactly two soak modes, and only one of them counts:
 
 | Mode | Command | What it proves |
 |---|---|---|
-| **Real soak (`--soak`)** — the G1 evidence | `uv run python scripts/bench_suite.py soak --live --manifest data/sessions/<id>/manifest.json --duration 21600` | six physical hours on the pod: radio, ring, clock wrap, battery. Writes the XDF through LabRecorderCLI (single writer, see the note at the top) and the gate report to `data/live_validation/gate_report.json` (override with `--gate-report`) |
+| **Real soak (`--soak`)** — the G1 evidence | `uv run python scripts/bench_suite.py soak --live --manifest data/sessions/<id>/manifest.json --duration 21600 --calibration-record data/calibration/<serial>.transport.json` | six physical hours on the pod: radio, ring, clock wrap, battery. Writes the XDF through LabRecorderCLI (single writer, see the note at the top) and the gate report to `data/live_validation/gate_report.json` (override with `--gate-report`) |
 | **Rehearsal (`--soak-rehearsal`)** — machinery proof only | `uv run python scripts/validate_phase1_entry.py --config config/hardware_bringup.yaml --duration 300 --soak-rehearsal` | the same validation loop and gate-report path over a deterministic synthetic spool, runnable in CI and without LabRecorderCLI. Its artifact marks itself (`rehearsal: true`, `source: "spool (synthetic rehearsal)"`) and is **never** G1 evidence |
 
 The two flags are mutually exclusive — the script refuses the combination.

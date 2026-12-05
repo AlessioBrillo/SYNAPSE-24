@@ -4,11 +4,13 @@ This file is the authoritative status of the project. README, Roadmap,
 AGENTS.md, CONTRIBUTING.md and the compliance documents point here instead of
 keeping their own copy. If a number below changes, change it here first.
 
-**Latest increment:** MVP-2.16 (operative closure of bench acceptance:
-T13/T04b documented, T03 variant truth, T04b band binding, ≥1800 s window,
-fail-closed T09/gain and honest runbooks). **Last gate:** see
-`docs/increments/MVP2_16_ACCEPTANCE_CLOSURE.md` for the exact command sequence
-and result. MVP-2.15 (executable acceptance) is recorded in
+**Latest increment:** MVP-2.17 (acceptance truth: T04b variant binding, soak
+protection, report provenance, signed gain/noise evidence, executable power
+and mode gates, and one `g1_acceptance.py` verdict over the evidence set).
+**Last gate:** see `docs/increments/MVP2_17_ACCEPTANCE_TRUTH.md` for the exact
+command sequence and result. MVP-2.16 (operative closure of bench acceptance)
+is recorded in `docs/increments/MVP2_16_ACCEPTANCE_CLOSURE.md`; MVP-2.15
+(executable acceptance) is recorded in
 `docs/increments/MVP2_15_ACCEPTANCE_EXECUTABLE.md`; MVP-2.14 (first-device truth, recovery and signed-update
 chain) is recorded in `docs/increments/MVP2_14_FIRST_DEVICE_TRUTH.md`;
 MVP-2.13 (real-device unblock) is recorded in
@@ -77,6 +79,13 @@ MVP-2.6 (readiness governance) is recorded in
   bundle; a missing, corrupt or foreign record fails T04 instead of falling
   back to nominal values. Consent is bound to the connected DIS serial, and a
   human reference requires a CLI signature independent of the overlay.
+- Acceptance evidence is assembled by one command:
+  `scripts/g1_acceptance.py` requires every T01…T13 + T04b row to be fresh,
+  signed where a hand measurement is involved and consistent with the band
+  serial; T08 stays investigational and never blocks, while `hr_accuracy`
+  remains required. The bench suite refuses to overwrite a LabRecorder soak
+  report, binds each gate report to the manifest serial and artifact hash,
+  and T04b accepts the AD0-high build variant the band actually runs.
 
 ## What is not proven
 

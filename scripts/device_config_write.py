@@ -42,10 +42,17 @@ SERIAL_RE = re.compile(r"SYN-[0-9A-F]{12}")
 
 
 def validate_serial(serial: str) -> str:
-    """Reject anything but the DIS identity before touching a file or device."""
-    if not SERIAL_RE.fullmatch(str(serial)):
+    """Return the canonical DIS identity before touching a file or device.
+
+    ``calibration_record.serial_is_valid`` accepts either hex case; rejecting
+    lowercase here meant the same band was valid over USB and invalid over BLE.
+    Normalize to uppercase in both entry points so file names, readbacks and
+    calibration records can only ever use one spelling.
+    """
+    normalized = str(serial).strip().upper()
+    if not SERIAL_RE.fullmatch(normalized) or normalized == "SYN-000000000000":
         raise ValueError(f"invalid serial {serial!r}: expected SYN- + 12 hex characters")
-    return str(serial)
+    return normalized
 
 
 # Payload key -> key in the device-config readback. The two formats use
