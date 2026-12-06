@@ -4,11 +4,12 @@ This file is the authoritative status of the project. README, Roadmap,
 AGENTS.md, CONTRIBUTING.md and the compliance documents point here instead of
 keeping their own copy. If a number below changes, change it here first.
 
-**Latest increment:** MVP-2.17 (acceptance truth: T04b variant binding, soak
+**Latest increment:** MVP-2.18 (acceptance truth fixes: INA219 fallback, CLI arg forwarding, G1 report freshness, T08 non-blocking, and serial normalization).
+**Last gate:** see `docs/increments/MVP2_18_ACCEPTANCE_TRUTH_FIXES.md` for the exact
+command sequence and result. MVP-2.17 (acceptance truth: T04b variant binding, soak
 protection, report provenance, signed gain/noise evidence, executable power
 and mode gates, and one `g1_acceptance.py` verdict over the evidence set).
-**Last gate:** see `docs/increments/MVP2_17_ACCEPTANCE_TRUTH.md` for the exact
-command sequence and result. MVP-2.16 (operative closure of bench acceptance)
+is recorded in `docs/increments/MVP2_17_ACCEPTANCE_TRUTH.md`; MVP-2.16 (operative closure of bench acceptance)
 is recorded in `docs/increments/MVP2_16_ACCEPTANCE_CLOSURE.md`; MVP-2.15
 (executable acceptance) is recorded in
 `docs/increments/MVP2_15_ACCEPTANCE_EXECUTABLE.md`; MVP-2.14 (first-device truth, recovery and signed-update
