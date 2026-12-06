@@ -87,8 +87,8 @@ def verify_transport(bundle: Any, expected_serial: str | None = None) -> dict[st
     record = bundle.get("record")
     if not isinstance(record, dict):
         raise ValueError("calibration transport has no 'record' object")  # noqa: TRY004
-    serial = str(bundle.get("serial") or "").strip()
-    record_serial = str(record.get("serial") or "").strip()
+    serial = str(bundle.get("serial") or "").strip().upper()
+    record_serial = str(record.get("serial") or "").strip().upper()
     if serial != record_serial:
         raise ValueError(
             f"calibration transport serial {serial!r} does not match record serial {record_serial!r}"
@@ -98,10 +98,14 @@ def verify_transport(bundle: Any, expected_serial: str | None = None) -> dict[st
             f"calibration transport has no valid device serial: "
             f"bundle {serial!r}, record {record_serial!r}"
         )
-    if expected_serial is not None and serial != expected_serial:
-        raise ValueError(f"calibration transport is for {serial}, expected {expected_serial}")
-    if expected_serial is not None and not serial_is_valid(expected_serial):
-        raise ValueError(f"expected device serial {expected_serial!r} is not valid")
+    if expected_serial is not None:
+        exp = str(expected_serial).strip().upper()
+        if serial != exp:
+            raise ValueError(f"calibration transport is for {serial}, expected {exp}")
+        if not serial_is_valid(exp):
+            raise ValueError(f"expected device serial {expected_serial!r} is not valid")
+    else:
+        exp = None
     digest = str(bundle.get("sha256") or "")
     actual = record_digest(canonical_record(record))
     if len(digest) != 64 or digest != actual:

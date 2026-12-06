@@ -62,6 +62,7 @@ static uint8_t g_last_notified_pct = 0xFF;
 
 #ifdef CONFIG_SYNAPSE_FEATURE_POWER_MONITOR
 static bool g_ina_present = false;
+static bool g_ina_last_read_ok = false;
 #endif
 
 // Battery voltage to percentage mapping (LiPo 3.7V)
@@ -146,6 +147,7 @@ esp_err_t synapse_power_init(void) {
     esp_err_t ina_ret = ina219_init(&ina_cfg);
     if (ina_ret == ESP_OK) {
         g_ina_present = true;
+        g_ina_last_read_ok = true;
         ESP_LOGI(TAG, "INA219 power monitor active: measured current telemetry enabled");
     } else {
         ESP_LOGW(TAG, "INA219 not available (%s): current draw stays a tier-model estimate",
@@ -216,6 +218,7 @@ void synapse_power_tick(void) {
     if (g_ina_present) {
         ina219_data_t meas = {0};
         if (ina219_read_once(&meas) == ESP_OK) {
+            g_ina_last_read_ok = true;
             g_status.voltage_v = meas.bus_voltage_v;
             g_status.current_ma = meas.current_a * 1000.0f;  // A -> mA
             current_measured = true;
@@ -230,6 +233,8 @@ void synapse_power_tick(void) {
                 g_telemetry_sink(g_status.voltage_v * 1000.0f, g_status.current_ma,
                                  battery_plausible ? (float)g_status.battery_level_pct : -1.0f);
             }
+        } else {
+            g_ina_last_read_ok = false;
         }
     }
 #endif
@@ -323,7 +328,7 @@ void synapse_power_set_telemetry_sink(synapse_power_telemetry_sink_t sink) {
 
 bool synapse_power_has_measured_current(void) {
 #ifdef CONFIG_SYNAPSE_FEATURE_POWER_MONITOR
-    return g_ina_present;
+    return g_ina_present && g_ina_last_read_ok;
 #else
     return false;
 #endif
