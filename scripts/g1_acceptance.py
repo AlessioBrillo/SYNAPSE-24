@@ -219,11 +219,20 @@ def _gate_row(test_id: str, report: dict[str, Any] | None) -> dict[str, Any]:
     return _row(test_id, "PASS", "gates PASS: " + ", ".join(names), "gate_report", True)
 
 
-def _report_row(report: dict[str, Any] | None) -> dict[str, Any]:
+def _report_row(report: dict[str, Any] | None, now: datetime) -> dict[str, Any]:
     """Global gate-report checks that no single ID owns."""
     if report is None:
         return _row("GATE", "FAIL", "gate report missing or unreadable", "gate_report", True)
     reasons: list[str] = []
+
+    stamp = _parse_timestamp(report.get("timestamp"))
+    if stamp is None:
+        reasons.append("missing or invalid report ISO timestamp")
+    elif stamp > now + timedelta(seconds=FUTURE_SKEW_S):
+        reasons.append("report timestamp is in the future")
+    elif now - stamp > FRESHNESS:
+        reasons.append("report timestamp older than 7 days")
+
     if report.get("rehearsal") is not False:
         reasons.append(f"rehearsal={report.get('rehearsal')!r} (must be False)")
     if report.get("overall_pass") is not True:
@@ -285,19 +294,20 @@ def evaluate(evidence_dir: Path, gate_report: Path, config: Path) -> dict[str, A
     """Assemble every row and the single G1 verdict."""
     now = datetime.now(UTC)
     report = _load_json(gate_report)
-    rows: list[dict[str, Any]] = [_report_row(report)]
+    rows: list[dict[str, Any]] = [_report_row(report, now)]
     serials: set[str] = _serials(report)
 
     for test_id in REQUIRED_IDS:
+        is_blocking = test_id not in INVESTIGATIONAL_IDS
         if test_id in GATE_ROWS:
             file_path = None if test_id == "T04" else _newest_evidence(evidence_dir, test_id)
             if file_path is None:
                 row = _gate_row(test_id, report)
             else:
-                row, found = _evidence_row(test_id, evidence_dir, now)
+                row, found = _evidence_row(test_id, evidence_dir, now, blocking=is_blocking)
                 serials |= found
         else:
-            row, found = _evidence_row(test_id, evidence_dir, now)
+            row, found = _evidence_row(test_id, evidence_dir, now, blocking=is_blocking)
             serials |= found
         if test_id == "T12":
             row = _corroborate_soak(row, report)
