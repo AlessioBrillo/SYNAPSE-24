@@ -1126,7 +1126,9 @@ def _build_parser() -> argparse.ArgumentParser:
     sensor_parser = sub.add_parser("sensors", help="I²C presence from the boot log (T03)")
     sensor_parser.add_argument("--port", default="COM3")
     sensor_parser.add_argument("--log", type=Path, help="boot/factory log to parse")
-    sensor_parser.add_argument("--config", type=Path, default=ROOT / "config" / "hardware_bringup.yaml")
+    sensor_parser.add_argument(
+        "--config", type=Path, default=ROOT / "config" / "hardware_bringup.yaml"
+    )
     _run_args(sub.add_parser("stream", help="60 s streaming gate (T05)"))
     _run_args(sub.add_parser("g1-report", help="SOP gate report (T11)"))
     _run_args(sub.add_parser("soak", help="six-hour soak (T12)"))

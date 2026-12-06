@@ -224,7 +224,7 @@ def _report_row(report: dict[str, Any] | None, now: datetime) -> dict[str, Any]:
     if report is None:
         return _row("GATE", "FAIL", "gate report missing or unreadable", "gate_report", True)
     reasons: list[str] = []
-    
+
     stamp = _parse_timestamp(report.get("timestamp"))
     if stamp is None:
         reasons.append("missing or invalid report ISO timestamp")
