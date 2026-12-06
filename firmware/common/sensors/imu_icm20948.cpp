@@ -56,6 +56,7 @@ typedef struct {
     float gyro_scale;
     float mag_scale;
     int16_t mag_raw[3];  // last valid magnetometer sample (held while the AK09916 is not ready)
+    uint32_t lost_unreported;  // polls that failed on the bus (a sequence hole, see imu_icm20948_take_lost)
 } imu_icm20948_ctx_t;
 
 static imu_icm20948_ctx_t s_ctx = {};
@@ -104,6 +105,10 @@ static esp_err_t imu_configure(const imu_icm20948_config_t* config) {
         return ESP_ERR_INVALID_ARG;
     }
 
+    // WHO_AM_I lives in bank 0 only. After a warm reset of the ESP the chip keeps the bank the previous
+    // run left it in (init ends in bank 0, but a reset mid-init does not), and WHO_AM_I would read
+    // another register and fail until the power is cycled. BANK_SEL (0x7F) answers in every bank.
+    CHK(icm20948_select_bank(ICM20948_BANK_0));
     uint8_t whoami;
     CHK(i2c_read_reg(config->i2c_port, config->i2c_addr, ICM20948_REG_WHO_AM_I, &whoami));
     if (whoami != 0xEA) {
@@ -111,6 +116,11 @@ static esp_err_t imu_configure(const imu_icm20948_config_t* config) {
         return ESP_ERR_NOT_FOUND;
     }
 
+    // DEVICE_RESET only once the chip is known to be an ICM-20948: 0x68 is also the address of other
+    // parts (MPU-6050, DS3231) and a reset write must not reach them. The reset leaves bank 0 and
+    // the register defaults, so a half configured chip from the previous run starts clean.
+    CHK(i2c_write_reg(config->i2c_port, config->i2c_addr, ICM20948_REG_PWR_MGMT_1, 0x80));
+    vTaskDelay(pdMS_TO_TICKS(100));
     CHK(i2c_write_reg(config->i2c_port, config->i2c_addr, ICM20948_REG_PWR_MGMT_1, 0x01));
     vTaskDelay(pdMS_TO_TICKS(100));
     CHK(i2c_write_reg(config->i2c_port, config->i2c_addr, ICM20948_REG_PWR_MGMT_2, 0x00));
@@ -200,6 +210,7 @@ esp_err_t imu_icm20948_init(const imu_icm20948_config_t* config) {
     }
     s_ctx.config = *config;
     s_ctx.initialized = false;
+    s_ctx.lost_unreported = 0;
 
     esp_err_t err = synapse_i2c_acquire(config->i2c_port, config->sda_gpio_num, config->scl_gpio_num,
                                         config->i2c_freq_hz);
@@ -231,7 +242,14 @@ esp_err_t imu_icm20948_read(sensor_sample_t* sample, void* user_ctx) {
     // so accel and gyro come from the same instant of the shadow registers.
     static_assert(ICM20948_REG_GYRO_XOUT_H == ICM20948_REG_ACCEL_XOUT_H + 6, "accel and gyro registers are contiguous");
     uint8_t data[12];
-    CHK(i2c_read_multi(s_ctx.config.i2c_port, s_ctx.config.i2c_addr, ICM20948_REG_ACCEL_XOUT_H, data, 12));
+    esp_err_t rd = i2c_read_multi(s_ctx.config.i2c_port, s_ctx.config.i2c_addr, ICM20948_REG_ACCEL_XOUT_H, data, 12);
+    if (rd != ESP_OK) {
+        // The poll slot passed without a sample: a hole in the sequence (take_lost), not a silent
+        // shift of the timeline. No log here: at 50 Hz it would flood the console, and the scheduler
+        // reports a sensor that stops answering once.
+        s_ctx.lost_unreported++;
+        return rd;
+    }
     int16_t ax_raw = (int16_t)((data[0] << 8) | data[1]);
     int16_t ay_raw = (int16_t)((data[2] << 8) | data[3]);
     int16_t az_raw = (int16_t)((data[4] << 8) | data[5]);
@@ -270,6 +288,13 @@ esp_err_t imu_icm20948_read(sensor_sample_t* sample, void* user_ctx) {
     sample->data.imu.mz = mz_raw * s_ctx.mag_scale;
 
     return ESP_OK;
+}
+
+uint32_t imu_icm20948_take_lost(void* user_ctx) {
+    (void)user_ctx;
+    uint32_t lost = s_ctx.lost_unreported;
+    s_ctx.lost_unreported = 0;
+    return lost;
 }
 
 esp_err_t imu_icm20948_deinit(void* user_ctx) {

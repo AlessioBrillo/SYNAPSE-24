@@ -57,7 +57,12 @@ esp_err_t synapse_acquisition_init(EventGroupHandle_t system_events) {
 
     // Load hardware config for thresholds
     synapse_hw_config_t hw_cfg;
-    ESP_ERROR_CHECK(synapse_config_get(&hw_cfg));
+    const esp_err_t cfg_err = synapse_config_get(&hw_cfg);
+    if (cfg_err != ESP_OK) {
+        // Returned, not ESP_ERROR_CHECK'd: app_main already stops its boot on this error and says why.
+        ESP_LOGE(TAG, "Hardware configuration unavailable: %s", esp_err_to_name(cfg_err));
+        return cfg_err;
+    }
 
     // Initialize FSM state
     memset(&g_acq, 0, sizeof(synapse_acquisition_t));

@@ -104,7 +104,13 @@ def test_the_ecg_driver_reports_its_calibration_gap_and_remeasures_on_contact() 
     read = _body(code, "esp_err_t ecg_ad8232_read(")
     assert "ecg_contact_update(&s_ctx.contact, s_ctx.lead_off_detected)" in read
     assert "s_ctx.config.midrail_mv <= 0.0f" in read, "an explicit bias is trusted, never replaced"
-    assert read.count("s_ctx.lost_unreported++") == 1
+    # Two paths hand a slot over without a sample, and each counts it exactly once: an ADC error (MVP-2.19,
+    # before anything else is read) and the bias measurement ("Calibrating", which returns NOT_FOUND).
+    assert read.count("s_ctx.lost_unreported++") == 2
+    calibrating = read[read.index("if (++s_ctx.cal_n < ECG_MIDRAIL_CAL_SAMPLES)") :]
+    assert calibrating.index("s_ctx.lost_unreported++") < calibrating.index(
+        "return ESP_ERR_NOT_FOUND;"
+    )
     assert "uint32_t ecg_ad8232_take_lost(" in code
     sensors = _text(BAND / "sensors" / "synapse_sensors.c")
     assert ".take_lost = ecg_ad8232_take_lost" in sensors

@@ -14,6 +14,7 @@
 #include "freertos/task.h"
 #include "freertos/event_groups.h"
 #include "esp_system.h"
+#include "esp_task_wdt.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_err.h"
@@ -249,6 +250,14 @@ void app_main(void)
     synapse_factory_cli_start();
 #endif
 
+    // 4a. Signal quality BEFORE the sensors: its processors also initialise themselves lazily from the
+    //     sensor path, and an init that ran after the tasks had started would memset their state from
+    //     this core while a sensor task is using it. A failure here costs the quality metrics only.
+    ret = synapse_signal_quality_init();
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Signal quality init failed (quality metrics off): %s", esp_err_to_name(ret));
+    }
+
     // 4. Initialize sensors (ECG, PPG, IMU, GPS, Temp)
     //    band-core build: ECG + PPG + IMU only.
     ret = synapse_sensors_init();
@@ -264,8 +273,7 @@ void app_main(void)
         return;
     }
 
-    // 5. Initialize signal quality module
-    synapse_signal_quality_init();
+    // 5. (signal quality: initialised at 4a, before the sensor tasks exist)
 
     // 6. Initialize Edge AI models (stress triage, motion classifier).
     //    ponytail: off until the interpreter/arena bug is fixed (see Kconfig help).
@@ -387,7 +395,13 @@ void app_main(void)
     synapse_rr_init(&s_rr);
 #endif
     ESP_LOGI(TAG, "Entering main loop");
+    // Subscribe this task to the task watchdog only now: the boot above can legitimately take longer
+    // than its timeout (CONFIG_ESP_TASK_WDT_TIMEOUT_S). A stuck loop then shows up as a TWDT report
+    // naming this task on the bench, and as a panic + reboot in the product image
+    // (CONFIG_ESP_TASK_WDT_PANIC=y in sdkconfig.defaults.product).
+    (void)esp_task_wdt_add(NULL);
     while (1) {
+        (void)esp_task_wdt_reset();
         // Drain the sensor queue into the on-device processors AND the raw
         // research stream. The research service never derives features; it
         // forwards samples so the host can rebuild the full dataset.

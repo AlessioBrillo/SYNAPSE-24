@@ -275,16 +275,27 @@ esp_err_t gps_max_m10s_init(const gps_max_m10s_config_t *config) {
         .source_clk = UART_SCLK_DEFAULT,
     };
     
-    ESP_ERROR_CHECK(uart_param_config((uart_port_t)config->uart_port, &uart_cfg));
-    ESP_ERROR_CHECK(uart_set_pin((uart_port_t)config->uart_port, config->tx_gpio, config->rx_gpio, 
-                                  UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
-    ESP_ERROR_CHECK(uart_driver_install((uart_port_t)config->uart_port, config->uart_rx_buffer_size * 2, 
-                                         0, 0, NULL, 0));
-    
+    // Errors are returned, never ESP_ERROR_CHECK'd: the caller (synapse_sensors.c) treats a GPS that does
+    // not come up as "no GPS", and an abort here would reboot-loop a band that has no module wired.
+    esp_err_t err = uart_param_config((uart_port_t)config->uart_port, &uart_cfg);
+    if (err == ESP_OK) {
+        err = uart_set_pin((uart_port_t)config->uart_port, config->tx_gpio, config->rx_gpio,
+                           UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
+    }
+    if (err == ESP_OK) {
+        err = uart_driver_install((uart_port_t)config->uart_port, config->uart_rx_buffer_size * 2,
+                                  0, 0, NULL, 0);
+    }
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "GPS UART%d setup failed: %s", config->uart_port, esp_err_to_name(err));
+        return err;
+    }
+
     // Create mutex
     g_gps.data_mutex = xSemaphoreCreateMutex();
     if (!g_gps.data_mutex) {
         ESP_LOGE(TAG, "Failed to create mutex");
+        uart_driver_delete((uart_port_t)config->uart_port);  // do not leave the driver installed
         return ESP_ERR_NO_MEM;
     }
     

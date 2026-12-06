@@ -24,6 +24,7 @@ static const char *TAG = "synapse_i2c";
 
 typedef struct {
     i2c_master_bus_handle_t bus;
+    uint32_t resets;   /* bus resets after a timed-out transfer (logged on the first and every 100th) */
     int refs;
     int sda;
     int scl;
@@ -185,6 +186,24 @@ static esp_err_t device_get_locked(int port, uint8_t addr, i2c_master_dev_handle
     return err;
 }
 
+/* A transfer that timed out can leave the controller's state machine busy, and every later transfer then
+ * fails until a reboot. Reset it, with the lock held (the caller still holds it). A NACK (device absent)
+ * is another error code and does not come here. ponytail: this resets the controller only; a slave that
+ * holds SDA low needs the 9-clock bus clear (deleting the bus and toggling SCL as a GPIO), add it if the
+ * first hardware day shows a bus that stays dead after this reset. */
+static void recover_after_timeout(bus_t *b, esp_err_t err)
+{
+    if (err != ESP_ERR_TIMEOUT || b->refs <= 0) {
+        return;
+    }
+    const esp_err_t r = i2c_master_bus_reset(b->bus);
+    (void)r;  /* only the log reads it, and a host build compiles the log away */
+    if ((b->resets++ % 100u) == 0u) {
+        ESP_LOGW(TAG, "transfer timed out: I2C bus reset %s (%lu so far)", esp_err_to_name(r),
+                 (unsigned long)b->resets);
+    }
+}
+
 esp_err_t synapse_i2c_probe(int port, uint8_t addr)
 {
     if (!port_ok(port)) {
@@ -212,6 +231,7 @@ esp_err_t synapse_i2c_write(int port, uint8_t addr, const uint8_t *data, size_t 
     esp_err_t err = device_get_locked(port, addr, &h);
     if (err == ESP_OK) {
         err = i2c_master_transmit(h, data, len, SYNAPSE_I2C_TIMEOUT_MS);
+        recover_after_timeout(&s_bus[port], err);
     }
     xSemaphoreGive(lock);
     return err;
@@ -229,6 +249,7 @@ esp_err_t synapse_i2c_write_read(int port, uint8_t addr, const uint8_t *write, s
     esp_err_t err = device_get_locked(port, addr, &h);
     if (err == ESP_OK) {
         err = i2c_master_transmit_receive(h, write, write_len, read, read_len, SYNAPSE_I2C_TIMEOUT_MS);
+        recover_after_timeout(&s_bus[port], err);
     }
     xSemaphoreGive(lock);
     return err;

@@ -131,7 +131,12 @@ esp_err_t ecg_ad8232_read(sensor_sample_t* sample, void* user_ctx) {
 
     int raw = 0;
     esp_err_t err = adc_oneshot_read(s_ctx.adc_handle, (adc_channel_t)s_ctx.config.adc_channel, &raw);
-    if (err != ESP_OK) return err;
+    if (err != ESP_OK) {
+        // The slot passed without a sample (ADC busy/timeout): a hole in the sequence, not a silent
+        // shift of the timeline.
+        s_ctx.lost_unreported++;
+        return err;
+    }
 
     // A dead front end (broken wire, no power) is not a quiet ECG: the code sits on a rail or does
     // not move at all. Reported (log once + is_signal_stuck), the stream is not gated on it.

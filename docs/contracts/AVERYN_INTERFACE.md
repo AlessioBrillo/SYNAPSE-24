@@ -28,7 +28,7 @@ Il **Data Plane HTTP** descritto sotto è uno strumento di ricerca **locale**: s
 
 ## Dalla 2.2 alla 2.3: cosa deve fare Averyn al re-pin
 
-SYNAPSE-24 non tocca Averyn. Quando Averyn riallinea i suoi file, questo è l'elenco completo (le modifiche sono tutte compatibili con un client 2.2: nessun layout cambia):
+SYNAPSE-24 non tocca Averyn. Quando Averyn riallinea i suoi file, questo è l'elenco completo (nessun layout cambia, quindi un client 2.2 continua a decodificare; ma **un significato cambia**: vedi il punto 8):
 
 1. **Nuovi sha256** (LF): `gatt_v2.json` `ede7b591…1b00`, `vectors/consumer_v2.json` `d9db318e…8e73`, `raw_frame_v1.json` `eabc1503…e7e6`, `vectors/raw_frame_v1.json` `fc3b66f2…c73a`. Il vettore `consumer_v2.json` ha sezioni nuove (`stream_metadata`, `control`, `heart_rate_measurement`, `feature_sequence_wrap`) e `contract_version` dice la versione.
 2. **Le UUID del servizio research sono ora in `gatt_v2.json`** (`research_service`: servizio + una characteristic per stream + `sync`): non servono più copie scritte a mano da `gatt_v1.json`.
@@ -37,6 +37,7 @@ SYNAPSE-24 non tocca Averyn. Quando Averyn riallinea i suoi file, questo è l'el
 5. **POWER (stream raw): il canale `battery` vale −1 quando la tensione del bus non è quella di una cella LiPo (3,0–4,4 V)**: con l'USB a 5 V la percentuale sarebbe stata 100 %. Va letto come "non disponibile", non come una percentuale negativa.
 6. **`ecg_quality` è sempre 255 (non disponibile)**: non esiste ancora un indice di qualità ECG vero e il valore non va mostrato.
 7. **MTU ATT preferito 247** (era 256 per il default di NimBLE): il dato nel contratto e quello della band ora coincidono. Dopo la connessione la band chiede intervallo 15–30 ms, data length 251 e PHY 2M; il telefono può rifiutare.
+8. **`flags` bit 1 del frame raw = `power_is_model` (solo stream POWER)**: la corrente del frame è il **modello a livelli** della band (un obiettivo), non una misura dell'INA219 (INA219 assente o lettura fallita). Il bit è in `raw_frame_v1.json` (`flag_bits`) ma **non era nell'elenco della 2.2**: un decoder che legge solo il bit 0 mostra un modello come se fosse misurato. Va letto, e una registrazione che ne contiene non deve presentare la potenza come misurata. Lo recepisce il re-pin 2.3 preparato per Averyn, in una PR separata (`SynapseRawHeader.powerIsModel`, conteggio per stream in `SynapseRawSession`); la sua API e la sua vista web non lo espongono ancora.
 
 ## Regole del frame raw (servizio research)
 

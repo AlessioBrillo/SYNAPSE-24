@@ -1,6 +1,7 @@
 #include "sensor_scheduler.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "esp_task_wdt.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/queue.h"
@@ -342,8 +343,15 @@ void sensor_task_fn(void* arg) {
     if (period_ticks == 0) period_ticks = 1;
     TickType_t last_wake = xTaskGetTickCount();
 
+    // Watched by the task watchdog: a driver stuck inside read() (a bus that never answers) stops this
+    // task, and the TWDT then names it (bench: report; product: panic + reboot, see
+    // sdkconfig.defaults.product). The reset comes before the `running` check, so a stopped scheduler
+    // is not a hang. An error (TWDT not initialised) only means the task is not watched.
+    (void)esp_task_wdt_add(NULL);
+
     while (1) {
         vTaskDelayUntil(&last_wake, period_ticks);
+        (void)esp_task_wdt_reset();
 
         if (!scheduler || !scheduler->running) continue;
 
@@ -369,9 +377,19 @@ void sensor_task_fn(void* arg) {
                 if (rd != ESP_OK) {
                     if (rd != ESP_ERR_NOT_FOUND) {  // NOT_FOUND = nothing new to report
                         scheduler->read_errors[config->type]++;
+                        // Say once that the sensor stopped answering. The wire contract keeps its meaning
+                        // (sensor_health = "initialised"); the bench reads this line and read_errors.
+                        if (++scheduler->consecutive_errors[config->type] == SENSOR_SCHEDULER_STALL_READS) {
+                            ESP_LOGW(TAG, "%s: %u reads in a row failed (last: %s): its stream has stopped",
+                                     config->name, (unsigned)SENSOR_SCHEDULER_STALL_READS, esp_err_to_name(rd));
+                        }
                     }
                     break;
                 }
+                if (scheduler->consecutive_errors[config->type] >= SENSOR_SCHEDULER_STALL_READS) {
+                    ESP_LOGI(TAG, "%s answers again", config->name);
+                }
+                scheduler->consecutive_errors[config->type] = 0;
             }
             // Samples the driver lost before handing this one over take their sequence numbers
             // with them: the hole is what tells the research service (and so the host) they

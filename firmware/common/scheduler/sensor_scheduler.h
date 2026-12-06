@@ -20,6 +20,9 @@ extern "C" {
 // another pod, and its unused slot cost 16 KB of internal RAM (256 samples x 64 B).
 #define SENSOR_SCHEDULER_MAX_SENSORS 3
 #define SENSOR_SCHEDULER_RING_BUFFER_SIZE 256
+// Failed reads in a row after which a sensor is reported as having stopped answering (one log line,
+// not one per read: 50 to 500 a second). About 1 s at the 50 Hz IMU/PPG, 0.1 s at the 500 Hz ECG.
+#define SENSOR_SCHEDULER_STALL_READS 50
 // Samples between the scheduler and the main loop, which drains 64 per 10 ms tick but also runs the
 // power and quality tick. 32 (and the 64 that was used) was ~100 ms of production at 600 samples/s:
 // one slow I2C timeout in that tick overflowed it. 256 = ~430 ms.
@@ -85,6 +88,7 @@ typedef struct {
     uint32_t sample_counts[SENSOR_SCHEDULER_MAX_SENSORS];
     uint32_t dropped_samples[SENSOR_SCHEDULER_MAX_SENSORS];
     uint32_t read_errors[SENSOR_SCHEDULER_MAX_SENSORS];  // reads that did not deliver a sample
+    uint32_t consecutive_errors[SENSOR_SCHEDULER_MAX_SENSORS];  // failed reads since the last good one
     volatile uint32_t rates_hz[SENSOR_SCHEDULER_MAX_SENSORS];
 } sensor_scheduler_t;
 
