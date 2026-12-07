@@ -9,3 +9,8 @@ CONFIG_SYNAPSE_FACTORY_MODE=n
 CONFIG_SYNAPSE_FEATURE_PROVISIONING=n
 CONFIG_SYNAPSE_FEATURE_OTA=n
 CONFIG_SYNAPSE_FIRMWARE_VERSION="1.0.0-product"
+# The product board has the battery divider on GPIO4 (the bench DevKit does not: default n).
+CONFIG_SYNAPSE_BATTERY_DIVIDER_FITTED=y
+# A hung task (the main loop or a sensor task, both on the task watchdog) must reboot the shipped band.
+# The bench profiles keep the default (report only): the log is what the bench reads.
+CONFIG_ESP_TASK_WDT_PANIC=y

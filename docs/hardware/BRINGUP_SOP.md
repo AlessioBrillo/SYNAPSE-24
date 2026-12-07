@@ -58,7 +58,7 @@ octal-PSRAM S3 modules.
 |---|---|
 | AD8232 OUTPUT | **1** (ADC1_CH0) |
 | AD8232 LO+ (lead-off) | **15** (optional, see below) |
-| Battery divider (optional) | **4** (ADC1_CH3) |
+| Battery divider (optional) | **4** (ADC1_CH3). Not wired on a DevKit powered over USB: the build then keeps `CONFIG_SYNAPSE_BATTERY_DIVIDER_FITTED` off (the default of every bench image) and the battery is reported as not available. Wire it **and** set that option to `y` in `sdkconfig.defaults.core` to read it |
 | MAX30102 + ICM-20948 + INA219 SDA | **8** |
 | MAX30102 + ICM-20948 + INA219 SCL | **9** |
 | MAX30102 INT | 5 |

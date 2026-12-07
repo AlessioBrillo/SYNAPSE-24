@@ -21,11 +21,15 @@ the user-facing views live in the separate **Averyn** repository (see
 
 ## What is NOT pinned yet
 
-- **Averyn's commit is not pinned.** There is no checked-out Averyn tree in
-  this repository, so no commit SHA can be asserted truthfully here. Before a
-  design freeze, record the exact Averyn release/commit used for the first
-  integrated prototype in this file, together with the commit that last passed
-  `tools/check_interfaces.py` on both sides.
+- **Averyn's commit is not pinned here, and no check spans both repositories.**
+  The pin runs the other way: Averyn vendors this repository's `contracts/` files
+  and pins them by sha256 (`docs/integrations/synapse.md` and
+  `SynapseContractPinTest` in the Averyn repository). It followed contract 2.2
+  while this repository was at 2.3 until the 2.3 re-pin (MVP-2.19, a separate pull
+  request in the Averyn repository, to be merged the same day as this one). Nothing
+  here fails when the two drift apart again. Before a design freeze, record the exact
+  Averyn release/commit used for the first integrated prototype in this file,
+  together with the commit that last passed `tools/check_interfaces.py` on both sides.
 - The phone/radio path is **manual and outside the CI gate** (`AGENTS.md`).
   `scripts/virtual_band.py` and `check_phone_capture.py pull` are run by a
   person; their pure cores are tested in the suite. A green gate here is not

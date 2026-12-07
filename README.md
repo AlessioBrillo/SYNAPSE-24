@@ -2,7 +2,7 @@
 
 > **Software ready for the first bench day — nothing verified on hardware**
 >
-> The signal processing, edge AI, firmware (acquisition → BLE) and host pipeline are built and tested against public datasets, recorded signals and simulated pods. **No board, sensor, radio or phone has ever run this code**: read `docs/hardware/STATUS.md`, in particular its **"What is proven"** and **"What is not proven"** sections, for the authoritative state (latest increment: MVP-2.17, `docs/increments/MVP2_17_ACCEPTANCE_TRUTH.md`). Phase 0 baseline claims are still `partial`.
+> The signal processing, edge AI, firmware (acquisition → BLE) and host pipeline are built and tested against public datasets, recorded signals and simulated pods. **No board, sensor, radio or phone has ever run this code**: read `docs/hardware/STATUS.md`, in particular its **"What is proven"** and **"What is not proven"** sections, for the authoritative state (latest increment: MVP-2.19, `docs/increments/MVP2_19_FIRST_POWER_ON.md`). Phase 0 baseline claims are still `partial`.
 
 [![License: AGPL-3.0-or-later / Commercial](https://img.shields.io/badge/license-AGPL--3.0--or--later%20%2F%20Commercial-blue.svg)](compliance/LICENSING.md)
 [![CI gate: Woodpecker](https://img.shields.io/badge/CI-Woodpecker-blue)](.woodpecker/ci.yml)

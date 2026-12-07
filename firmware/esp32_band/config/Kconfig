@@ -317,16 +317,19 @@ config SYNAPSE_IMU_GYRO_FSR_DPS
         Gyroscope full-scale range in dps.
 
 config SYNAPSE_IMU_ACCEL_ODR_HZ
-    int "IMU Accelerometer ODR (Hz)"
+    int "IMU Accelerometer poll rate (Hz)"
     default 50
     help
-        Accelerometer output data rate in Hz.
+        How often the accelerometer is READ, and the rate of the ACC stream. The chip
+        itself samples at about twice this (imu_odr.h, IMU_ODR_OVERSAMPLE) so that every
+        read finds a fresh sample; the name keeps "ODR" for the contract and the config key.
 
 config SYNAPSE_IMU_GYRO_ODR_HZ
-    int "IMU Gyroscope ODR (Hz)"
+    int "IMU Gyroscope poll rate (Hz)"
     default 50
     help
-        Gyroscope output data rate in Hz.
+        How often the gyroscope is READ, and the rate of the GYRO stream (the chip samples
+        at about twice this, see SYNAPSE_IMU_ACCEL_ODR_HZ).
 
 config SYNAPSE_GPS_UART_PORT
     int "GPS UART Port"
@@ -434,6 +437,17 @@ config SYNAPSE_HUB_BATTERY_MAH
     default 3000
     help
         Battery capacity in mAh for power budget calculations.
+
+config SYNAPSE_BATTERY_DIVIDER_FITTED
+    bool "A battery voltage divider is wired to the battery ADC pin (GPIO4)"
+    default n
+    help
+        Off: the band never reads the battery ADC and reports the battery as not
+        available (the voltage then comes only from the INA219, when it is fitted).
+        A DevKit powered over USB has nothing on GPIO4: the pin floats and can read a
+        plausible 3.0-4.4 V, which would be published as a battery that is not there.
+        On: set it only when the divider of the BRINGUP_SOP (ADC1_CH3) is wired, or on
+        the product board. The reading is then the mean of 8 ADC reads.
 
 config SYNAPSE_TARGET_LIFETIME_H
     int "Target Lifetime (hours)"

@@ -4,9 +4,11 @@ This file is the authoritative status of the project. README, Roadmap,
 AGENTS.md, CONTRIBUTING.md and the compliance documents point here instead of
 keeping their own copy. If a number below changes, change it here first.
 
-**Latest increment:** MVP-2.18 (acceptance truth fixes: INA219 fallback, CLI arg forwarding, G1 report freshness, T08 non-blocking, and serial normalization).
-**Last gate:** see `docs/increments/MVP2_18_ACCEPTANCE_TRUTH_FIXES.md` for the exact
-command sequence and result. MVP-2.17 (acceptance truth: T04b variant binding, soak
+**Latest increment:** MVP-2.19 (first power-on: every sensor fault becomes visible and recoverable, the battery is no longer invented on a USB DevKit, a hung task is on the watchdog, and the Averyn pin follows contract 2.3).
+**Last gate:** see `docs/increments/MVP2_19_FIRST_POWER_ON.md` for the exact
+command sequence and result. MVP-2.18 (acceptance truth fixes: INA219 fallback, CLI arg
+forwarding, G1 report freshness, T08 non-blocking, serial normalisation) is recorded in
+`docs/increments/MVP2_18_ACCEPTANCE_TRUTH_FIXES.md`. MVP-2.17 (acceptance truth: T04b variant binding, soak
 protection, report provenance, signed gain/noise evidence, executable power
 and mode gates, and one `g1_acceptance.py` verdict over the evidence set).
 is recorded in `docs/increments/MVP2_17_ACCEPTANCE_TRUTH.md`; MVP-2.16 (operative closure of bench acceptance)
@@ -87,6 +89,17 @@ MVP-2.6 (readiness governance) is recorded in
   remains required. The bench suite refuses to overwrite a LabRecorder soak
   report, binds each gate report to the manifest serial and artifact hash,
   and T04b accepts the AD0-high build variant the band actually runs.
+- First power-on behaviour (MVP-2.19), **in source and on the host only**: a failed
+  ECG or IMU read leaves a hole in the sequence instead of shifting the timeline; the
+  IMU is reset after a warm reset; the shared I2C bus is reset after a timed-out
+  transfer (behavioural host test, `tests/test_firmware_w2_sensor_hardening.py`); the
+  battery is reported as not available unless the divider is declared
+  (`CONFIG_SYNAPSE_BATTERY_DIVIDER_FITTED`, on only in the product image); the main
+  loop and the sensor tasks are on the task watchdog (reboot in the product image,
+  report on the bench); a missing GPS module or a failed quality processor no longer
+  reboot-loops the band. The firmware-only parts are guarded in the source by
+  `tests/test_firmware_mvp2_19_first_power_on.py` and compiled by the `firmware-band`
+  step, **not** run on a board.
 
 ## What is not proven
 
@@ -94,6 +107,11 @@ MVP-2.6 (readiness governance) is recorded in
 - Real NimBLE long-read of the full JSON readback (the host uses stubs).
 - Human data: no session has been recorded with consent yet.
 - Six-hour soak, INA219 known-load check, IMU bias at rest, PPG LED sweep.
+- Whether ECG and the battery read still collide on the shared ADC1 unit
+  (`adc_oneshot_read` returns `ESP_ERR_TIMEOUT` when the unit is busy: verified in the IDF
+  source, never measured), and whether the 30 s task watchdog is the right timeout.
+- Whether a slave holding SDA low is freed by the controller reset alone; the 9-clock
+  bus clear is not implemented (`ponytail:` note in `synapse_i2c.c`).
 - Security: config writes require an encrypted link, but pairing uses Just
   Works (`sm_mitm = 0`, PDR-02) and no bonded key store is initialised. PDR-02
   remains **explicitly accepted for the bench prototype** and open for the

@@ -13,6 +13,7 @@
 #include "freertos/semphr.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "esp_task_wdt.h"
 #include "synapse_sensors.h"
 #include "synapse_config.h"
 #include "synapse_calibration.h"
@@ -384,6 +385,7 @@ esp_err_t synapse_sensors_init(void) {
         .sampling_rate_hz = hw_cfg.imu_accel_odr_hz,
         .init = imu_init_wrap,
         .read = imu_read_wrap,
+        .take_lost = imu_icm20948_take_lost,
         .deinit = imu_deinit_wrap,
         .user_ctx = &g_sensors.imu_config,
         .task_handle = NULL
@@ -504,6 +506,7 @@ esp_err_t synapse_sensors_deinit(void) {
     // The sensor tasks hold pointers into the scheduler: delete them first.
     for (int i = 0; i < 3; i++) {
         if (s_sensor_task[i]) {
+            (void)esp_task_wdt_delete(s_sensor_task[i]);  // a deleted task must not stay on the watchdog
             vTaskDelete(s_sensor_task[i]);
             s_sensor_task[i] = NULL;
         }

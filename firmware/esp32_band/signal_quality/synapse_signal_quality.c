@@ -44,11 +44,18 @@ esp_err_t synapse_signal_quality_init(void) {
         return ESP_ERR_NO_MEM;
     }
     
-    // Initialize underlying processors
-    ESP_ERROR_CHECK(ppg_sqi_init());
-    ESP_ERROR_CHECK(ppg_processor_init());
-    ESP_ERROR_CHECK(imu_processor_init());
-    
+    // Initialize underlying processors. An error is returned, not ESP_ERROR_CHECK'd: a processor that
+    // does not come up must switch the quality metrics off, not reboot-loop the band.
+    esp_err_t err = ppg_sqi_init();
+    if (err == ESP_OK) err = ppg_processor_init();
+    if (err == ESP_OK) err = imu_processor_init();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Signal quality processors failed to initialise: %s", esp_err_to_name(err));
+        vSemaphoreDelete(g_quality_mutex);
+        g_quality_mutex = NULL;
+        return err;
+    }
+
     memset(&g_latest_ppg_quality, 0, sizeof(ppg_quality_t));
     memset(&g_latest_ecg_quality, 0, sizeof(ecg_quality_t));
     memset(&g_latest_imu_quality, 0, sizeof(imu_quality_t));

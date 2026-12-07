@@ -31,6 +31,9 @@ typedef struct {
 
 esp_err_t imu_icm20948_init(const imu_icm20948_config_t* config);
 esp_err_t imu_icm20948_read(sensor_sample_t* sample, void* user_ctx);
+// Polls that failed on the bus since the last call (the call resets the count): the scheduler turns
+// them into a sequence hole (sensor_take_lost_fn_t), as it does for the ECG and the PPG.
+uint32_t imu_icm20948_take_lost(void* user_ctx);
 esp_err_t imu_icm20948_deinit(void* user_ctx);
 /**
  * Static sanity check of a band lying still on the bench (the factory station): WHO_AM_I 0xEA,

@@ -91,6 +91,8 @@ steps:
       - SDKCONFIG_DEFAULTS="sdkconfig.defaults.core;sdkconfig.defaults.bench;sdkconfig.defaults" idf.py build
       - grep -q "^CONFIG_SYNAPSE_FACTORY_MODE=y" sdkconfig
       - grep -q "^# CONFIG_SYNAPSE_FEATURE_PROVISIONING is not set" sdkconfig
+      # a DevKit on USB has no battery divider on GPIO4: the bench image must not read that floating pin
+      - grep -q "^# CONFIG_SYNAPSE_BATTERY_DIVIDER_FITTED is not set" sdkconfig
       # ICM-20948 with AD0 tied high (0x69): the smoke kit must be flashable
       # with either address without editing Kconfig on the bench.
       - idf.py fullclean
@@ -110,3 +112,6 @@ steps:
       - SDKCONFIG_DEFAULTS="sdkconfig.defaults.product;sdkconfig.defaults" idf.py build
       - grep -q "^CONFIG_SYNAPSE_PRODUCT_MODE=y" sdkconfig
       - grep -q "^# CONFIG_SYNAPSE_FACTORY_MODE is not set" sdkconfig
+      # the product board has the divider, and a hung task reboots it (the bench only reports)
+      - grep -q "^CONFIG_SYNAPSE_BATTERY_DIVIDER_FITTED=y" sdkconfig
+      - grep -q "^CONFIG_ESP_TASK_WDT_PANIC=y" sdkconfig

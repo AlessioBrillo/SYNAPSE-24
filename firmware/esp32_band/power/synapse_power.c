@@ -188,7 +188,7 @@ esp_err_t synapse_power_init(void) {
 void synapse_power_tick(void) {
     if (!g_initialized) return;
 
-    // The main loop calls this every 10 ms, but the battery averaging (64 ADC
+    // The main loop calls this every 10 ms, but the battery averaging (8 ADC
     // reads), the INA219 read, the coulomb counter and the POWER stream are 1 Hz
     // affairs: ungated, the stream ran at 100 Hz (~2.8 kB/s against a 64 B/s budget).
     int64_t run_us = esp_timer_get_time();
@@ -383,17 +383,29 @@ void synapse_power_set_charging(bool charging) {
 }
 
 static uint16_t battery_mv_unchecked(void) {
+#ifndef CONFIG_SYNAPSE_BATTERY_DIVIDER_FITTED
+    // No divider wired (the DevKit on USB): the pin floats and can read a plausible 3.0-4.4 V, i.e. a
+    // battery that is not there. 0 = unknown, which the tick and the sinks already treat as "nothing to
+    // publish". This build never reads ADC1 here, so it cannot collide with the ECG on that unit either.
+    return 0;
+#else
     if (!g_adc_handle) return 0;
 
+    // ADC1 is shared with the ECG (500 Hz, other core): a read can fail while the unit is busy. Few
+    // reads, and the mean only over the ones that worked (the old code divided by all 64 whatever
+    // happened, so every failed read pulled the voltage down).
     int adc_raw = 0;
-    const int samples = 64;
+    const int samples = 8;
     int acc = 0;
+    int ok = 0;
     for (int i = 0; i < samples; i++) {
         if (adc_oneshot_read(g_adc_handle, g_bat_adc_channel, &adc_raw) == ESP_OK) {
             acc += adc_raw;
+            ok++;
         }
     }
-    acc /= samples;
+    if (ok == 0) return 0;  // unknown, not 0 V
+    acc /= ok;
 
     int voltage_mv = 0;
     if (g_cali_handle) {
@@ -404,6 +416,7 @@ static uint16_t battery_mv_unchecked(void) {
         voltage_mv = (acc * 3300) / 4095; // fallback raw scaling
     }
     return (uint16_t)(voltage_mv * g_voltage_divider);
+#endif
 }
 
 uint16_t synapse_power_read_battery_mv(void) {

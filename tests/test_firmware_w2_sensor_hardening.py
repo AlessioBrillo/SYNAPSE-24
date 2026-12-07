@@ -76,6 +76,7 @@ def _i2c_lib(tmp_path_factory: pytest.TempPathFactory) -> ctypes.CDLL:
         ctypes.c_size_t,
     ]
     lib.h_fail_next_bus.argtypes = [ctypes.c_int]
+    lib.h_fail_next_transfer.argtypes = [ctypes.c_int]
     lib.h_last_write_byte.argtypes = [ctypes.c_int]
     lib.h_default_freq.restype = ctypes.c_uint
     lib.h_last_dev_freq.restype = ctypes.c_uint
@@ -178,6 +179,34 @@ def test_two_ports_on_the_same_pins_are_refused(bus: ctypes.CDLL) -> None:
     bus.h_release(0)
     bus.h_release(1)
     assert bus.h_acquire(1, 8, 9, 400000) == 0, "and the pins are free again when port 0 is gone"
+
+
+def test_a_timed_out_transfer_resets_the_bus_and_a_nack_does_not(bus: ctypes.CDLL) -> None:
+    """MVP-2.19: a timeout can leave the controller busy for good; a NACK is just an absent device."""
+    assert bus.h_acquire(0, 8, 9, 400000) == 0
+    out = ctypes.create_string_buffer(2)
+
+    bus.h_fail_next_transfer(bus.h_err_timeout())
+    assert bus.h_write(0, 0x68, b"\x7f\x00", 2) == bus.h_err_timeout(), (
+        "the error still reaches the driver"
+    )
+    assert bus.h_bus_resets() == 1
+
+    bus.h_fail_next_transfer(bus.h_err_timeout())
+    assert bus.h_read_reg(0, 0x68, 0x00, out, 1) == bus.h_err_timeout()
+    assert bus.h_bus_resets() == 2, "the read path recovers too"
+
+    bus.h_fail_next_transfer(ESP_ERR_INVALID_STATE)  # what a NACK looks like
+    assert bus.h_write(0, 0x0C, b"\x31\x01", 2) == ESP_ERR_INVALID_STATE
+    assert bus.h_bus_resets() == 2, "an absent device must not reset the bus the other sensors use"
+
+    assert bus.h_write(0, 0x68, b"\x7f\x00", 2) == 0, "and the next transfer goes through"
+
+
+def test_no_bus_means_no_reset(bus: ctypes.CDLL) -> None:
+    """A transfer on a port nobody acquired fails with INVALID_STATE before any handle exists."""
+    assert bus.h_write(0, 0x68, b"\x7f\x00", 2) == ESP_ERR_INVALID_STATE
+    assert bus.h_bus_resets() == 0
 
 
 def test_a_transfer_holds_the_lock_so_release_cannot_free_its_handle() -> None:

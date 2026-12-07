@@ -15,6 +15,8 @@
 /* --- the fake bus ---------------------------------------------------------------------------- */
 static int s_buses_created, s_buses_deleted, s_devs_added, s_devs_removed, s_transfers;
 static int s_fail_next_bus;
+static int s_fail_next_transfer; /* error code the next write / write_read returns (0: succeed) */
+static int s_bus_resets;
 static uint8_t s_last_write[16];
 static size_t s_last_write_len;
 static int s_last_cfg_sda, s_last_cfg_scl, s_last_dev_addr;
@@ -73,11 +75,28 @@ esp_err_t i2c_master_probe(i2c_master_bus_handle_t bus, uint16_t address, int ti
     return (address < 128 && s_present[address]) ? ESP_OK : ESP_ERR_NOT_FOUND;
 }
 
+esp_err_t i2c_master_bus_reset(i2c_master_bus_handle_t bus)
+{
+    (void)bus;
+    s_bus_resets++;
+    return ESP_OK;
+}
+
+static esp_err_t take_injected_failure(void)
+{
+    esp_err_t e = (esp_err_t)s_fail_next_transfer;
+    s_fail_next_transfer = 0;
+    return e;
+}
+
 esp_err_t i2c_master_transmit(i2c_master_dev_handle_t dev, const uint8_t *w, size_t n, int timeout_ms)
 {
     (void)dev;
     (void)timeout_ms;
     s_transfers++;
+    if (s_fail_next_transfer != 0) {
+        return take_injected_failure();
+    }
     s_last_write_len = n < sizeof(s_last_write) ? n : sizeof(s_last_write);
     memcpy(s_last_write, w, s_last_write_len);
     return ESP_OK;
@@ -89,6 +108,9 @@ esp_err_t i2c_master_transmit_receive(i2c_master_dev_handle_t dev, const uint8_t
     (void)dev;
     (void)timeout_ms;
     s_transfers++;
+    if (s_fail_next_transfer != 0) {
+        return take_injected_failure();
+    }
     s_last_write_len = wn < sizeof(s_last_write) ? wn : sizeof(s_last_write);
     memcpy(s_last_write, w, s_last_write_len);
     memset(r, 0xA5, rn); /* a recognisable "device answered" pattern */
@@ -112,6 +134,8 @@ void h_reset(void)
     }
     s_buses_created = s_buses_deleted = s_devs_added = s_devs_removed = s_transfers = 0;
     s_fail_next_bus = 0;
+    s_fail_next_transfer = 0;
+    s_bus_resets = 0;
     s_dev_next = 0;
     s_last_write_len = 0;
     memset(s_present, 0, sizeof(s_present));
@@ -131,6 +155,9 @@ int h_read_reg(int port, int addr, uint8_t reg, uint8_t *out, size_t n)
     return synapse_i2c_write_read(port, (uint8_t)addr, &reg, 1, out, n);
 }
 void h_fail_next_bus(int err) { s_fail_next_bus = err; }
+void h_fail_next_transfer(int err) { s_fail_next_transfer = err; }
+int h_bus_resets(void) { return s_bus_resets; }
+int h_err_timeout(void) { return ESP_ERR_TIMEOUT; }
 
 int h_buses_created(void) { return s_buses_created; }
 int h_buses_deleted(void) { return s_buses_deleted; }
