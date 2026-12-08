@@ -83,7 +83,7 @@ contract versions behind and could not tell a modelled power from a measured one
   on (`CHECK_IDLE_TASK_CPU0/1`): a starvation of an idle task, never observed because nothing has run, used to
   print a report and now reboots the product, possibly in a loop. Flash the product image on a bench with the
   serial log open before it goes anywhere else.
-- 9-clock I2C bus clear: absent (`ponytail:` in `synapse_i2c.c`).
+- ~~9-clock I2C bus clear: absent.~~ Wrong, withdrawn in MVP-2.20: `i2c_master_bus_reset()` already runs it.
 - Averyn: the model flag stops at its shared module; its backend summary, API and web view do not show it.
 - Averyn: the new 2.3 sections of the consumer vectors are vendored and hashed but not replayed.
 - Left out on purpose: OTA confirmation window (the image is confirmed at the first check after 30 s), the

@@ -4,8 +4,8 @@ This file is the authoritative status of the project. README, Roadmap,
 AGENTS.md, CONTRIBUTING.md and the compliance documents point here instead of
 keeping their own copy. If a number below changes, change it here first.
 
-**Latest increment:** MVP-2.19 (first power-on: every sensor fault becomes visible and recoverable, the battery is no longer invented on a USB DevKit, a hung task is on the watchdog, and the Averyn pin follows contract 2.3).
-**Last gate:** see `docs/increments/MVP2_19_FIRST_POWER_ON.md` for the exact
+**Latest increment:** MVP-2.20 (arrival truth: the status frame names its firmware, Averyn shows an unavailable battery and a modelled power as such). MVP-2.19 (first power-on: every sensor fault becomes visible and recoverable, the battery is no longer invented on a USB DevKit, a hung task is on the watchdog, and the Averyn pin follows contract 2.3).
+**Last gate:** see `docs/increments/MVP2_20_ARRIVAL_TRUTH.md` for the exact
 command sequence and result. MVP-2.18 (acceptance truth fixes: INA219 fallback, CLI arg
 forwarding, G1 report freshness, T08 non-blocking, serial normalisation) is recorded in
 `docs/increments/MVP2_18_ACCEPTANCE_TRUTH_FIXES.md`. MVP-2.17 (acceptance truth: T04b variant binding, soak
@@ -110,8 +110,8 @@ MVP-2.6 (readiness governance) is recorded in
 - Whether ECG and the battery read still collide on the shared ADC1 unit
   (`adc_oneshot_read` returns `ESP_ERR_TIMEOUT` when the unit is busy: verified in the IDF
   source, never measured), and whether the 30 s task watchdog is the right timeout.
-- Whether a slave holding SDA low is freed by the controller reset alone; the 9-clock
-  bus clear is not implemented (`ponytail:` note in `synapse_i2c.c`).
+- Whether the I2C bus reset (which includes the ESP32-S3 hardware bus clear) frees a slave
+  holding SDA low on a real bus.
 - Security: config writes require an encrypted link, but pairing uses Just
   Works (`sm_mitm = 0`, PDR-02) and no bonded key store is initialised. PDR-02
   remains **explicitly accepted for the bench prototype** and open for the

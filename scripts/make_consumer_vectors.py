@@ -190,6 +190,17 @@ RAW_CASES: list[tuple[str, codec.RawStream, int, int, int, codec.RawFormat, list
         [3_700, -42, 155, 87],
         0,
     ),
+    (
+        # What a USB-powered bench band sends: modelled power, battery not available (-1).
+        "power_model_battery_not_available",
+        codec.RawStream.POWER,
+        4,
+        6_000_000,
+        codec.FLAG_POWER_IS_MODEL,
+        codec.RawFormat.S32,
+        [5_000, 60, 300, -1],
+        0,
+    ),
 ]
 
 
@@ -208,6 +219,7 @@ def _raw_vectors() -> dict[str, Any]:
                     "sequence": seq,
                     "timestamp_us": ts,
                     "ts_epoch_wrapped": bool(flags & codec.FLAG_TS_EPOCH_WRAPPED),
+                    "power_is_model": bool(flags & codec.FLAG_POWER_IS_MODEL),
                     "sample_format": fmt.name.lower(),
                     "dropped": min(dropped, codec.MAX_DROPPED),
                     "values": values,

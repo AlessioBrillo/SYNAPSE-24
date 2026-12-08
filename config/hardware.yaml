@@ -122,7 +122,7 @@ pods:
           accel: "SYNAPSE_ACC_T0"
           gyro: "SYNAPSE_GYRO_T0"
           mag: "SYNAPSE_MAG_T0"
-      # --- I2C bus: shared by PPG + IMU ---
+      # --- I2C bus: shared by PPG, IMU, TMP117 and INA219 ---
       # ESP32-S3 has no usable GPIO 21-25 on octal-PSRAM modules; the classic
       # ESP32 21/22 pair must NOT be used.
       i2c:

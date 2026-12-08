@@ -30,7 +30,7 @@ Il **Data Plane HTTP** descritto sotto è uno strumento di ricerca **locale**: s
 
 SYNAPSE-24 non tocca Averyn. Quando Averyn riallinea i suoi file, questo è l'elenco completo (nessun layout cambia, quindi un client 2.2 continua a decodificare; ma **un significato cambia**: vedi il punto 8):
 
-1. **Nuovi sha256** (LF): `gatt_v2.json` `ede7b591…1b00`, `vectors/consumer_v2.json` `d9db318e…8e73`, `raw_frame_v1.json` `eabc1503…e7e6`, `vectors/raw_frame_v1.json` `fc3b66f2…c73a`. Il vettore `consumer_v2.json` ha sezioni nuove (`stream_metadata`, `control`, `heart_rate_measurement`, `feature_sequence_wrap`) e `contract_version` dice la versione.
+1. **Nuovi sha256** (LF): `gatt_v2.json` `ede7b591…1b00`, `vectors/consumer_v2.json` `d9db318e…8e73`, `raw_frame_v1.json` `eabc1503…e7e6`, `vectors/raw_frame_v1.json` `a89cef20…420f`. Il vettore `consumer_v2.json` ha sezioni nuove (`stream_metadata`, `control`, `heart_rate_measurement`, `feature_sequence_wrap`) e `contract_version` dice la versione.
 2. **Le UUID del servizio research sono ora in `gatt_v2.json`** (`research_service`: servizio + una characteristic per stream + `sync`): non servono più copie scritte a mano da `gatt_v1.json`.
 3. **La characteristic di feature v1 non esiste più** sulla band. Chi la sottoscriveva usa il feature v2.
 4. **Flag attivi nel feature v2 e nello status**: `lead_off` (bit 1) è alto quando l'ingresso LO+ dell'AD8232 segnala un elettrodo staccato. **0 significa "non segnalato", non "contatto verificato"**: con il pin non cablato resta 0. `clock_wrapped` (bit 3) è alto dopo che `t_dev_ms` (uptime in ms, u32) ha fatto il giro (49,7 giorni).
@@ -38,6 +38,10 @@ SYNAPSE-24 non tocca Averyn. Quando Averyn riallinea i suoi file, questo è l'el
 6. **`ecg_quality` è sempre 255 (non disponibile)**: non esiste ancora un indice di qualità ECG vero e il valore non va mostrato.
 7. **MTU ATT preferito 247** (era 256 per il default di NimBLE): il dato nel contratto e quello della band ora coincidono. Dopo la connessione la band chiede intervallo 15–30 ms, data length 251 e PHY 2M; il telefono può rifiutare.
 8. **`flags` bit 1 del frame raw = `power_is_model` (solo stream POWER)**: la corrente del frame è il **modello a livelli** della band (un obiettivo), non una misura dell'INA219 (INA219 assente o lettura fallita). Il bit è in `raw_frame_v1.json` (`flag_bits`) ma **non era nell'elenco della 2.2**: un decoder che legge solo il bit 0 mostra un modello come se fosse misurato. Va letto, e una registrazione che ne contiene non deve presentare la potenza come misurata. Lo recepisce il re-pin 2.3 preparato per Averyn, in una PR separata (`SynapseRawHeader.powerIsModel`, conteggio per stream in `SynapseRawSession`); la sua API e la sua vista web non lo espongono ancora.
+
+## MVP-2.20: re-pin dei soli vettori raw
+
+La versione resta 2.3. Cambia `vectors/raw_frame_v1.json`: un frame POWER con `power_is_model` e `battery = −1`, e il campo `power_is_model` in ogni atteso. Dopo ogni modifica a `contracts/`: `python scripts/check_averyn_pin.py <checkout di Averyn>`.
 
 ## Regole del frame raw (servizio research)
 

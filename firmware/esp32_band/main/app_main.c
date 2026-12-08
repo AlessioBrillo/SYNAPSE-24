@@ -24,6 +24,7 @@
 #include "esp_mac.h"
 #include "nvs_flash.h"
 #include "esp_ota_ops.h"
+#include "esp_app_desc.h"
 #include "esp_partition.h"
 
 #include "ble_gatt_server.h"
@@ -170,7 +171,11 @@ static void fill_status(synapse_status_v2_t *st)
     st->stale_samples = synapse_research_service_stale_samples();
     st->dropped_frames = synapse_research_service_dropped_frames();
     st->read_errors = synapse_sensors_read_errors();
-    st->fw_build = 0;  // ponytail: no build hash is embedded yet; 0 = unknown
+    // First 4 bytes of the ELF SHA256, big-endian: the same hex the IDF boot log prints as
+    // "ELF file SHA256", so a status frame can be matched to a build by eye.
+    const uint8_t *sha = esp_app_get_description()->app_elf_sha256;
+    st->fw_build = ((uint32_t)sha[0] << 24) | ((uint32_t)sha[1] << 16) |
+                   ((uint32_t)sha[2] << 8) | (uint32_t)sha[3];
     st->ppg_skipped = synapse_sensors_ppg_skipped();
     st->power_dropped = synapse_research_service_power_dropped();
 }

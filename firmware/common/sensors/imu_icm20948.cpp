@@ -140,7 +140,8 @@ static esp_err_t imu_configure(const imu_icm20948_config_t* config) {
         case 16: accel_fsr = 0x06; s_ctx.accel_scale = 16.0f / 32768.0f; break;
         default: return ESP_ERR_INVALID_ARG;  // unreachable: validated above
     }
-    // DLPF on (FCHOICE=1) at ~24 Hz so a 50 Hz poll does not alias.
+    // DLPF on (FCHOICE=1) so a 50 Hz poll does not alias: accel DLPFCFG=4 (23.9 Hz), gyro
+    // DLPFCFG=5 (11.6 Hz). check_contract.py holds both to config/hardware.yaml.
     // ponytail: fixed filter, only right for ODR <= 50 Hz; derive it from the ODR if that ever rises.
     CHK(i2c_write_reg(config->i2c_port, config->i2c_addr, ICM20948_REG_ACCEL_CONFIG, accel_fsr | 0x20 | 0x01));
     uint32_t adiv = imu_smplrt_div_for(ICM20948_ACCEL_BASE_ODR_HZ, (uint32_t)config->accel_odr_hz);

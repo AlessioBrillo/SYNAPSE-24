@@ -9,6 +9,7 @@
         "sequence": 1,
         "timestamp_us": 1000000,
         "ts_epoch_wrapped": false,
+        "power_is_model": false,
         "sample_format": "s16",
         "dropped": 0,
         "values": [
@@ -28,6 +29,7 @@
         "sequence": 65535,
         "timestamp_us": 2000000,
         "ts_epoch_wrapped": false,
+        "power_is_model": false,
         "sample_format": "s32",
         "dropped": 0,
         "values": [
@@ -46,6 +48,7 @@
         "sequence": 7,
         "timestamp_us": 3000000,
         "ts_epoch_wrapped": false,
+        "power_is_model": false,
         "sample_format": "s16",
         "dropped": 0,
         "values": [
@@ -66,6 +69,7 @@
         "sequence": 8,
         "timestamp_us": 256,
         "ts_epoch_wrapped": true,
+        "power_is_model": false,
         "sample_format": "s16",
         "dropped": 0,
         "values": [
@@ -83,6 +87,7 @@
         "sequence": 9,
         "timestamp_us": 4000000,
         "ts_epoch_wrapped": false,
+        "power_is_model": false,
         "sample_format": "s16",
         "dropped": 255,
         "values": [
@@ -100,6 +105,7 @@
         "sequence": 3,
         "timestamp_us": 5000000,
         "ts_epoch_wrapped": false,
+        "power_is_model": false,
         "sample_format": "s32",
         "dropped": 0,
         "values": [
@@ -107,6 +113,25 @@
           -42,
           155,
           87
+        ]
+      }
+    },
+    {
+      "name": "power_model_battery_not_available",
+      "hex": "01070400808d5b0002040300881300003c0000002c010000ffffffff",
+      "expected": {
+        "stream": "power",
+        "sequence": 4,
+        "timestamp_us": 6000000,
+        "ts_epoch_wrapped": false,
+        "power_is_model": true,
+        "sample_format": "s32",
+        "dropped": 0,
+        "values": [
+          5000,
+          60,
+          300,
+          -1
         ]
       }
     }

@@ -188,9 +188,9 @@ static esp_err_t device_get_locked(int port, uint8_t addr, i2c_master_dev_handle
 
 /* A transfer that timed out can leave the controller's state machine busy, and every later transfer then
  * fails until a reboot. Reset it, with the lock held (the caller still holds it). A NACK (device absent)
- * is another error code and does not come here. ponytail: this resets the controller only; a slave that
- * holds SDA low needs the 9-clock bus clear (deleting the bus and toggling SCL as a GPIO), add it if the
- * first hardware day shows a bus that stays dead after this reset. */
+ * is another error code and does not come here. On the ESP32-S3 i2c_master_bus_reset() also runs the
+ * hardware bus clear (SCL pulses, then STOP), which frees a slave that holds SDA low: IDF v5.5.5
+ * i2c_master.c, SOC_I2C_SUPPORT_HW_CLR_BUS=1. */
 static void recover_after_timeout(bus_t *b, esp_err_t err)
 {
     if (err != ESP_ERR_TIMEOUT || b->refs <= 0) {

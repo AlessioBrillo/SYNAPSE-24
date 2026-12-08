@@ -13,6 +13,8 @@ set(SYNAPSE_MAIN_REQUIRES
     # app_main.c reads the MAC from the eFuse and the OTA state from the
     # app_update component: both are required explicitly.
     app_update
+    # esp_app_get_description() for fw_build in the status frame
+    esp_app_format
     # esp_timer_get_time() for the v2 feature timestamp and the status uptime
     esp_timer)
 set(SYNAPSE_MAIN_PRIV_REQUIRES bt nvs_flash)
