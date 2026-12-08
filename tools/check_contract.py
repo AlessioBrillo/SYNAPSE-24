@@ -30,6 +30,7 @@ HARDWARE_YAML = ROOT / "config" / "hardware.yaml"
 BRINGUP_YAML = ROOT / "config" / "hardware_bringup.yaml"
 FIRMWARE_DIR = ROOT / "firmware" / "esp32_band"
 SENSORS_C = FIRMWARE_DIR / "sensors" / "synapse_sensors.c"
+IMU_CPP = ROOT / "firmware" / "common" / "sensors" / "imu_icm20948.cpp"
 CONFIG_KCONFIG = FIRMWARE_DIR / "config" / "Kconfig"
 GATT_H = FIRMWARE_DIR / "ble" / "ble_gatt_server.h"
 RESEARCH_C = FIRMWARE_DIR / "ble" / "ble_research_service.c"
@@ -514,6 +515,21 @@ def check_sensor_config(hw: dict, report: Report) -> None:  # noqa: PLR0915 - on
         eq(imu.get("gyro_range_dps"), "SYNAPSE_IMU_GYRO_FSR_DPS", "imu_config.gyro_range_dps")
         eq(imu.get("accel_poll_hz"), "SYNAPSE_IMU_ACCEL_ODR_HZ", "imu_config.accel_poll_hz")
         eq(imu.get("gyro_poll_hz"), "SYNAPSE_IMU_GYRO_ODR_HZ", "imu_config.gyro_poll_hz")
+        # The scheduler polls accel and gyro in one task, at the accel rate.
+        report.check(
+            imu.get("gyro_poll_hz") == imu.get("accel_poll_hz"),
+            f"{pid}: gyro_poll_hz must equal accel_poll_hz (one IMU task polls both)",
+        )
+        driver = IMU_CPP.read_text(encoding="utf-8")
+        for key, register in (
+            ("accel_dlpf_reg", "ICM20948_REG_ACCEL_CONFIG"),
+            ("gyro_dlpf_reg", "ICM20948_REG_GYRO_CONFIG_1"),
+        ):
+            written = re.search(rf"{register}, \w+ \| (0x[0-9A-Fa-f]+) \| 0x01", driver)
+            report.check(
+                written is not None and _as_int(imu.get(key)) == int(written.group(1), 16),
+                f"{pid}: imu_config.{key}={imu.get(key)!r} is not what the driver writes",
+            )
         oversample = imu.get("sensor_oversample")
         report.check(oversample == 2, f"{pid}: imu_config.sensor_oversample must be 2")
         if isinstance(oversample, int) and isinstance(imu.get("accel_poll_hz"), int):

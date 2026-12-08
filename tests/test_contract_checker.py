@@ -153,6 +153,26 @@ def test_imu_address_outside_the_declared_set_is_rejected(hw: dict) -> None:
     assert any("not declared in imu_config.allowed_i2c_addrs" in f for f in report.failures)
 
 
+@pytest.mark.parametrize(
+    ("key", "value", "message"),
+    [
+        ("gyro_poll_hz", 25, "gyro_poll_hz must equal accel_poll_hz"),
+        ("accel_dlpf_reg", 0x28, "accel_dlpf_reg"),
+        ("gyro_dlpf_reg", 0x20, "gyro_dlpf_reg"),
+    ],
+)
+def test_imu_filter_and_poll_drift_is_detected(
+    hw: dict, key: str, value: int, message: str
+) -> None:
+    def mutate(pod: dict) -> dict:
+        imu = {**pod["metadata"]["imu_config"], key: value}
+        return {**pod, "metadata": {**pod["metadata"], "imu_config": imu}}
+
+    report = cc.Report()
+    cc.check_sensor_config(_edit_forearm(hw, mutate), report)
+    assert any(message in f for f in report.failures)
+
+
 def test_research_and_consumer_services_must_differ(hw: dict) -> None:
     report = cc.Report()
     cc.check_research_service_uuids(hw, report)

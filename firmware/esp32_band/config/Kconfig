@@ -319,6 +319,7 @@ config SYNAPSE_IMU_GYRO_FSR_DPS
 config SYNAPSE_IMU_ACCEL_ODR_HZ
     int "IMU Accelerometer poll rate (Hz)"
     default 50
+    range 1 1125
     help
         How often the accelerometer is READ, and the rate of the ACC stream. The chip
         itself samples at about twice this (imu_odr.h, IMU_ODR_OVERSAMPLE) so that every
@@ -327,6 +328,7 @@ config SYNAPSE_IMU_ACCEL_ODR_HZ
 config SYNAPSE_IMU_GYRO_ODR_HZ
     int "IMU Gyroscope poll rate (Hz)"
     default 50
+    range 1 1100
     help
         How often the gyroscope is READ, and the rate of the GYRO stream (the chip samples
         at about twice this, see SYNAPSE_IMU_ACCEL_ODR_HZ).
