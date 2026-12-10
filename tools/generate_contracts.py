@@ -250,7 +250,13 @@ def _raw_frame_doc(manifest: dict[str, Any]) -> dict[str, Any]:
                 "queued, so a hole means a frame lost after the stack took it. Samples the band "
                 "had to discard travel in `dropped`. A repeat or an older value is not a gap, and its samples are "
                 "not appended: a step back of up to 64 frames is out of order, a longer one is a "
-                "restart of the band (its clock restarts too)."
+                "restart of the band (its clock restarts too). A `link_start` frame overrides this."
+            ),
+            (
+                "flags bit link_start: the first frame of this stream since the connection opened. "
+                "The sequence restarts here: neither a loss nor out of order, whatever the previous "
+                "value. The device clock does not restart with the link; a timestamp_us lower than "
+                "the previous frame's (modulo 2^32) means the band rebooted meanwhile."
             ),
             (
                 "dropped: samples lost for this stream since the previous transmitted frame, "

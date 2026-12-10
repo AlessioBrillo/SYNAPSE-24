@@ -156,6 +156,7 @@ class TestGateReportV2:
             "pod_reported_samples",
             "decode_rejected",
             "reconnect_restarts",
+            "link_reconnects",
         ):
             assert reason in gate["drops_by_reason"], f"drop reason missing: {reason}"
 

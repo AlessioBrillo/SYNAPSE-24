@@ -115,6 +115,7 @@ static uint8_t device_health_mask(void)
 // a broken update.
 #if defined(CONFIG_SYNAPSE_FEATURE_OTA)
 static bool s_ota_baseline_set;
+static int64_t s_ota_baseline_s;
 static uint32_t s_ota_ring_baseline;
 static uint32_t s_ota_dropped_baseline;
 
@@ -125,21 +126,28 @@ static bool ota_health_ok(void)
     if ((device_health_mask() & required) != required) {
         return false;
     }
-    if ((esp_timer_get_time() / 1000000) < 30) {
+    // Baseline at 20 s, verdict 10 s later: only loss NEW in that window disqualifies the image (a
+    // transient overflow at boot must not make an update unconfirmable). The baseline used to be
+    // taken at the first call after 30 s, which then confirmed at once: the check decided nothing.
+    // New loss restarts the window, so the image is confirmed only after 10 clean seconds.
+    const int64_t up_s = esp_timer_get_time() / 1000000;
+    if (up_s < 20) {
         return false;
     }
-    // Only NEW loss after the stability window disqualifies the image: a
-    // single transient overflow in the first seconds must not make an update
-    // unconfirmable for the whole boot.
     const uint32_t ring = synapse_research_service_ring_overflow();
     const uint32_t dropped = synapse_sensors_dropped_samples();
     if (!s_ota_baseline_set) {
         s_ota_ring_baseline = ring;
         s_ota_dropped_baseline = dropped;
+        s_ota_baseline_s = up_s;
         s_ota_baseline_set = true;
-        return true;
+        return false;
     }
-    return ring == s_ota_ring_baseline && dropped == s_ota_dropped_baseline;
+    if (ring != s_ota_ring_baseline || dropped != s_ota_dropped_baseline) {
+        s_ota_baseline_set = false;  // new loss: restart the window
+        return false;
+    }
+    return up_s - s_ota_baseline_s >= 10;
 }
 #endif
 
@@ -151,6 +159,9 @@ static uint8_t common_flags(void)
     uint8_t flags = s_transmitting ? SYNAPSE_V2_FLAG_TRANSMITTING : 0;
     if (synapse_sensors_ecg_lead_off()) {
         flags |= SYNAPSE_V2_FLAG_LEAD_OFF;
+    }
+    if (synapse_sensors_ecg_signal_absent()) {
+        flags |= SYNAPSE_V2_FLAG_ECG_SIGNAL_ABSENT;
     }
     if (((uint64_t)esp_timer_get_time() / 1000u) >> 32) {
         flags |= SYNAPSE_V2_FLAG_CLOCK_WRAPPED;
@@ -271,12 +282,7 @@ void app_main(void)
         return;
     }
 
-    // 4b. Start acquisition so the research service has samples to forward.
-    ret = synapse_sensors_start();
-    if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "Sensor start failed: %s", esp_err_to_name(ret));
-        return;
-    }
+    // 4b. (the sensor tasks start at 12a, just before their only consumers exist)
 
     // 5. (signal quality: initialised at 4a, before the sensor tasks exist)
 
@@ -358,6 +364,16 @@ void app_main(void)
     //      here (Architecture.md §23-31 decoupled pod/hub).
     synapse_power_set_telemetry_sink(synapse_research_service_submit_power);
     synapse_power_set_battery_sink(synapse_ble_gatt_battery_changed);
+
+    // 12a. Start the sensor tasks only now. Started at 4b, they filled the 256-deep sample queue in
+    //      ~0.4 s while NimBLE, the FIT mount (a first boot formats 1.4 MB of SPIFFS) and the power
+    //      init ran, and every boot reported a ring overflow nobody had caused. From here the factory
+    //      test (12b') or the main loop (14) drains the queue within milliseconds.
+    ret = synapse_sensors_start();
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Sensor start failed: %s", esp_err_to_name(ret));
+        return;
+    }
 
     // 12b'. Factory test (CONFIG_SYNAPSE_FACTORY_MODE, off in every shipped profile): bus scan,
     //       self-tests and 10 s of acquisition, one PASS/FAIL on the console. Runs before the
@@ -538,6 +554,16 @@ void app_main(void)
         }
         synapse_ota_process();
 #endif
+
+        // Once, 30 s in: how much of the main stack was never touched (bytes on ESP-IDF). The
+        // bench reads it to size CONFIG_ESP_MAIN_TASK_STACK_SIZE from a measurement.
+        static bool s_stack_logged;
+        if (!s_stack_logged && esp_timer_get_time() > 30 * 1000000LL) {
+            s_stack_logged = true;
+            ESP_LOGI(TAG, "main stack: %u bytes never used of %u",
+                     (unsigned)uxTaskGetStackHighWaterMark(NULL),
+                     (unsigned)CONFIG_ESP_MAIN_TASK_STACK_SIZE);
+        }
 
         // Process BLE events
         synapse_ble_gatt_process_events();

@@ -297,6 +297,13 @@ def test_imu_ranges_and_rates(limits: ctypes.CDLL) -> None:
     assert limits.host_imu_ok(8, 500, 0, 50) == 0, "a zero rate would divide by zero in the divider"
     assert limits.host_imu_ok(8, 500, 1126, 50) == 0
     assert limits.host_imu_ok(8, 500, 50, 1101) == 0
+    for hz in (1, 10, 20, 25, 40, 100):
+        assert limits.host_imu_ok(8, 500, hz, hz) == 1, hz
+    for hz in (30, 60, 120, 200, 300):
+        assert limits.host_imu_ok(8, 500, hz, hz) == 0, (
+            f"{hz} Hz is not a whole number of 1 ms ticks"
+        )
+    assert limits.host_imu_ok(8, 500, 50, 25) == 0, "one task polls both: the rates are one"
 
 
 def test_the_factory_configuration_passes_its_own_limits(limits: ctypes.CDLL) -> None:

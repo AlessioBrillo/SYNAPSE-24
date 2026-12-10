@@ -83,9 +83,17 @@ FEATURE_CASES: list[tuple[str, dict[str, int | None]]] = [
         {"flags": 5, "sequence": 8, "t_dev_ms": 2000, "sensor_health": 0x1F, "battery_pct": 100},
     ),
     (
+        "first_frame_of_a_link",
+        {"flags": 0x14, "sequence": 0, "t_dev_ms": 90_000, "sensor_health": 0x17},
+    ),
+    (
+        "ecg_signal_absent",
+        {"flags": 0x24, "sequence": 12, "t_dev_ms": 12_000, "sensor_health": 0x17},
+    ),
+    (
         "extremes",
         {
-            "flags": 15,
+            "flags": 63,
             "sequence": 65535,
             "t_dev_ms": 4_294_967_295,
             "stress_level": 2,
@@ -201,6 +209,17 @@ RAW_CASES: list[tuple[str, codec.RawStream, int, int, int, codec.RawFormat, list
         [5_000, 60, 300, -1],
         0,
     ),
+    (
+        # The first ECG frame after a reconnect: sequence 0 again, the device clock kept running.
+        "link_start_after_reconnect",
+        codec.RawStream.ECG,
+        0,
+        90_000_000,
+        codec.FLAG_LINK_START,
+        codec.RawFormat.S16,
+        [10, 20, 30],
+        0,
+    ),
 ]
 
 
@@ -220,6 +239,7 @@ def _raw_vectors() -> dict[str, Any]:
                     "timestamp_us": ts,
                     "ts_epoch_wrapped": bool(flags & codec.FLAG_TS_EPOCH_WRAPPED),
                     "power_is_model": bool(flags & codec.FLAG_POWER_IS_MODEL),
+                    "link_start": bool(flags & codec.FLAG_LINK_START),
                     "sample_format": fmt.name.lower(),
                     "dropped": min(dropped, codec.MAX_DROPPED),
                     "values": values,

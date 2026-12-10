@@ -273,3 +273,40 @@ def test_main_probe_prints_guidance_json_before_starting(monkeypatch, capsys) ->
     assert called == ["probe"]
     first_line = capsys.readouterr().out.splitlines()[0]
     assert json.loads(first_line)["peripheral_capable_dongle_required"] is True
+
+
+def test_a_reconnect_restarts_every_sequence_with_link_start_like_the_band() -> None:
+    from synapse_device import codec
+
+    session, _log = _connected("disconnect")
+    before = _play(session, vb.DISCONNECT_AT_MS)
+    session.disconnect(T0 + vb.DISCONNECT_AT_MS)
+    reconnect_ms = vb.DISCONNECT_AT_MS + vb.READVERTISE_AFTER_MS
+    session.connect(T0 + reconnect_ms)
+    for c in vb.build_table():
+        if vb.NOTIFY in c.props:
+            session.subscribe(T0 + reconnect_ms, c.uuid, True)
+    after: list[vb.Event] = []
+    for t in range(reconnect_ms, 61_000, 50):
+        after += session.poll(T0 + t)[0]
+
+    ecg = next(c.uuid for c in vb.build_table() if c.name == "ecg")
+
+    def ecg_headers(frames: list[vb.Event]) -> list[codec.RawHeader]:
+        return [
+            codec.decode_frame(e.data)[0]
+            for e in frames
+            if e.char == ecg and e.data[0] == codec.FRAME_VERSION
+        ]
+
+    for label, frames in (("before", before), ("after", after)):
+        raw = ecg_headers(frames)
+        assert raw, label
+        assert raw[0].sequence == 0, label
+        assert raw[0].link_start, label
+    # After the reconnect nothing else is a new link (before it, the session's reboot is one).
+    assert not any(h.link_start for h in ecg_headers(after)[1:])
+    feature_char = next(c.uuid for c in vb.build_table() if c.name == "feature")
+    feature = [e.data for e in after if e.char == feature_char]
+    assert feature[0][1] & vb.LINK_START
+    assert int.from_bytes(feature[0][2:4], "little") == 0

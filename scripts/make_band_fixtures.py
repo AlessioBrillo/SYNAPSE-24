@@ -130,12 +130,23 @@ class _Tracker:
         self.lost = 0
         self.out_of_order = 0
         self.restarts = 0
+        self.reconnects = 0
 
-    def on_frame(self, sequence: int) -> str:
-        """Returns 'ok', 'lost', 'out_of_order' or 'restart'; the counters are updated."""
+    def on_frame(self, sequence: int, link_start: bool = False, clock_fell: bool = False) -> str:
+        """Returns 'ok', 'lost', 'out_of_order', 'restart' or 'reconnect'; counters updated.
+
+        ``link_start`` (contract 2.4): the sequence restarts with the link. It is a reconnect
+        unless the device clock fell, which only a reboot explains.
+        """
         previous, self.last = self.last, sequence
         if previous is None:
             return "ok"
+        if link_start:
+            if clock_fell:
+                self.restarts += 1
+                return "restart"
+            self.reconnects += 1
+            return "reconnect"
         missed = (sequence - previous - 1) & 0xFFFF
         if missed >= 0x8000:
             if ((previous - sequence) & 0xFFFF) > OUT_OF_ORDER_WINDOW:
@@ -189,13 +200,17 @@ def oracle(frames: list[tuple[int, bytes]]) -> dict[str, Any]:
                 "events": [],
             },
         )
-        verdict = tracker.on_frame(header.sequence)
+        last = s["timeline_us"][-1] & 0xFFFFFFFF if s["timeline_us"] else None
+        clock_fell = last is not None and ((header.timestamp_us - last) & 0xFFFFFFFF) >= 0x80000000
+        verdict = tracker.on_frame(header.sequence, header.link_start, clock_fell)
         if verdict == "out_of_order":
             s["events"].append({"sequence": header.sequence, "event": "out_of_order"})
             continue  # a repeat or a late frame carries nothing new for the timeline
         if verdict == "restart":
             epoch[name] = 0  # a rebooted band restarts its clock too
             s["events"].append({"sequence": header.sequence, "event": "restart"})
+        elif verdict == "reconnect":  # the clock kept running: the timeline continues
+            s["events"].append({"sequence": header.sequence, "event": "reconnect"})
         elif verdict == "lost":
             s["events"].append({"sequence": header.sequence, "event": "gap"})
         if header.ts_epoch_wrapped:
@@ -209,6 +224,7 @@ def oracle(frames: list[tuple[int, bytes]]) -> dict[str, Any]:
         summary[name]["lost_frames"] = tracker.lost
         summary[name]["out_of_order"] = tracker.out_of_order
         summary[name]["restarts"] = tracker.restarts
+        summary[name]["reconnects"] = tracker.reconnects
     return {"streams": summary, "invalid_frames": invalid}
 
 
@@ -259,6 +275,36 @@ def raw_scenarios() -> list[dict[str, Any]]:
             [*ecg[:80], *[(ecg[79][0] + 200 + ms, raw) for ms, raw in reboot]],
         )
     )
+
+    # Contract 2.4: the band restarts every sequence at each connection and flags the first frame
+    # `link_start`; its clock keeps running. Below the out-of-order window (a link that dropped
+    # within ~8 s of ECG) the step back used to read as late frames, above it as a reboot.
+    for before, label in ((40, "early"), (120, "late")):
+        ecg = _frames(codec.RawStream.ECG, 30.0, t0_us=1_000_000)
+        first, *rest = _frames(codec.RawStream.ECG, 2.0, t0_us=1_000_000 + 20_000_000)
+        header, values = codec.decode_frame(first[1])
+        first = (
+            first[0],
+            codec.encode_frame(
+                header.stream,
+                0,
+                header.timestamp_us,
+                codec.FLAG_LINK_START,
+                header.sample_format,
+                values,
+            ),
+        )
+        outage_ms = 20_000
+        out.append(
+            _scenario(
+                f"reconnect_{label}",
+                f"The link drops after {before} ECG frames and comes back 20 s later: the sequence "
+                "restarts at 0 with link_start, the device clock kept running. A reconnect, "
+                "neither out-of-order frames nor a band restart; the 20 s outage is a hole in the "
+                "timeline, not a loss the band counted.",
+                [*ecg[:before], *[(ms + outage_ms, raw) for ms, raw in [first, *rest]]],
+            )
+        )
 
     wrap_t0 = (1 << 32) - 3_000_000  # the 32-bit microsecond counter wraps 3 s in
     out.append(
@@ -345,10 +391,14 @@ def l1_scenario() -> dict[str, Any]:
     for second in range(120):
         if second in (20, 21):
             sequence += 1  # two frames lost on the link
-        if second == 90:
-            sequence = 0  # the band rebooted (past the out-of-order window, so it is a restart)
+        # Every new link restarts the sequence and flags its first frame (contract 2.4):
+        # at 60 s the link dropped and came back (the clock kept running), at 90 s the band
+        # rebooted (its uptime restarts too, which is what tells the two apart).
+        link_start = second in (0, 60, 90)
+        if second in (60, 90):
+            sequence = 0
         values: dict[str, int | None] = {
-            "flags": 4,  # transmitting
+            "flags": 4 | (0x10 if link_start else 0),  # transmitting (+ link_start)
             "sequence": sequence & 0xFFFF,
             "t_dev_ms": second * 1000 if second < 90 else (second - 90) * 1000,
             "heart_rate_bpm": 60 + (second % 21),
@@ -375,21 +425,29 @@ def l1_scenario() -> dict[str, Any]:
 
     tracker = _Tracker()
     unknown = 0
+    last_t: int | None = None
     for f in frames:
         raw = bytes.fromhex(f["hex"])
         if raw[0] != consumer.FEATURE_VERSION:
             unknown += 1
             continue
-        tracker.on_frame(int.from_bytes(raw[2:4], "little"))
+        t_dev = int.from_bytes(raw[4:8], "little")
+        tracker.on_frame(
+            int.from_bytes(raw[2:4], "little"),
+            bool(raw[1] & 0x10),
+            last_t is not None and t_dev < last_t,
+        )
+        last_t = t_dev
     return {
         "name": "l1_session_120s",
-        "description": "120 s of feature frames: 2 lost at 20 s, a band restart at 90 s, "
+        "description": "120 s of feature frames: 2 lost at 20 s, a reconnect at 60 s, a band restart at 90 s, "
         "one frame of an unknown version, a warm-up with sentinels.",
         "synthetic": True,
         "frames": frames,
         "expected": {
             "lost_frames": tracker.lost,
             "restarts": tracker.restarts,
+            "reconnects": tracker.reconnects,
             "out_of_order": tracker.out_of_order,
             "unknown_version_frames": unknown,
             "accepted_frames": len(frames) - unknown,

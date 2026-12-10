@@ -263,6 +263,9 @@ class ResearchStreamDecoder:
     # expected and must never be read as a loss of ~65k frames — but it must
     # not be swallowed either, so it is typed here for the session report.
     restarts: dict[RawStream, int] = field(default_factory=dict)
+    # Per-stream count of reconnects (contract 2.4 `link_start`): the band restarts its sequence at
+    # every connection but its clock keeps running, so the timeline continues across the outage.
+    reconnects: dict[RawStream, int] = field(default_factory=dict)
     # Per-stream count of repeated or late frames (a step back of up to OUT_OF_ORDER_WINDOW):
     # neither a loss nor new data.
     out_of_order: dict[RawStream, int] = field(default_factory=dict)
@@ -327,7 +330,9 @@ class ResearchStreamDecoder:
         ignored as late until its counter passed the old one.
         """
         previous = self.sequences.get(header.stream)
-        if previous is None:
+        if previous is None or header.link_start:
+            if previous is not None:
+                self._count_new_link(header)
             self.sequences[header.stream] = header.sequence
             return True
         # 16-bit sequence: the forward distance, tolerating the wrap itself.
@@ -369,6 +374,18 @@ class ResearchStreamDecoder:
             )
         self.sequences[header.stream] = header.sequence
         return True
+
+    def _count_new_link(self, header: RawHeader) -> None:
+        """Contract 2.4 ``link_start``: the sequence restarts with the link, whatever its value.
+
+        Only the device clock still tells a reboot (it fell: the stream's clock restarts) from a
+        reconnect (it kept running: the timeline continues across the outage).
+        """
+        if self.clocks.get(header.stream) is None or self._clock_moved_forward(header):
+            self.reconnects[header.stream] = self.reconnects.get(header.stream, 0) + 1
+        else:
+            self.restarts[header.stream] = self.restarts.get(header.stream, 0) + 1
+            self.clocks.pop(header.stream, None)
 
     def _clock_moved_forward(self, header: RawHeader) -> bool:
         """True when the device clock is ahead of the last accepted frame of this stream."""
@@ -492,6 +509,10 @@ class ResearchStreamDecoder:
         """Per-stream count of firmware restarts (typed; not a loss)."""
         return {stream.name: count for stream, count in self.restarts.items()}
 
+    def reconnect_summary(self) -> dict[str, int]:
+        """Per-stream count of reconnects (contract 2.4 ``link_start``; not a loss)."""
+        return {stream.name: count for stream, count in self.reconnects.items()}
+
     def out_of_order_summary(self) -> dict[str, int]:
         """Per-stream count of repeated or late frames (neither a loss nor new data)."""
         return {stream.name: count for stream, count in self.out_of_order.items()}
@@ -527,6 +548,7 @@ class ResearchStreamDecoder:
         self.drops.clear()
         self.dropped_samples.clear()
         self.restarts.clear()
+        self.reconnects.clear()
         self.out_of_order.clear()
         self.frames_seen = 0
         self.frames_rejected = 0

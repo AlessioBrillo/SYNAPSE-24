@@ -16,21 +16,11 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "gps_max_m10s.h"
+#include "ubx_cfg.h"
 
 static const char *TAG = "GPS_MAX_M10S";
 
 static gps_max_m10s_t g_gps = {0};
-
-// UBX checksum calculation
-static void ubx_checksum(const uint8_t *data, size_t len, uint8_t *ck_a, uint8_t *ck_b) {
-    uint8_t a = 0, b = 0;
-    for (size_t i = 0; i < len; i++) {
-        a += data[i];
-        b += a;
-    }
-    *ck_a = a;
-    *ck_b = b;
-}
 
 // Parse UBX-NAV-PVT payload (92 bytes)
 static bool parse_nav_pvt(const uint8_t *payload, gps_data_t *data) {
@@ -265,8 +255,9 @@ esp_err_t gps_max_m10s_init(const gps_max_m10s_config_t *config) {
     memcpy(&g_gps.config, config, sizeof(gps_max_m10s_config_t));
     
     // Configure UART
+    // The MAX-M10S powers up at 9600 baud; gps_max_m10s_start() moves it to config->baudrate.
     uart_config_t uart_cfg = {
-        .baud_rate = config->baudrate,
+        .baud_rate = UBX_M10_DEFAULT_BAUD,
         .data_bits = UART_DATA_8_BITS,
         .parity = UART_PARITY_DISABLE,
         .stop_bits = UART_STOP_BITS_1,
@@ -303,8 +294,10 @@ esp_err_t gps_max_m10s_init(const gps_max_m10s_config_t *config) {
     memset(&g_gps.latest_data, 0, sizeof(gps_data_t));
     
     g_gps.initialized = true;
-    ESP_LOGI(TAG, "GPS MAX-M10S initialized on UART%d (TX=%d, RX=%d, %d baud)", 
-             config->uart_port, config->tx_gpio, config->rx_gpio, config->baudrate);
+    // "initialized" is the UART only: whether a module answers shows in gps_max_m10s_get_stats()
+    // (messages_parsed) and in get_latest(), which returns no data before a valid NAV-PVT.
+    ESP_LOGI(TAG, "GPS UART%d ready (TX=%d, RX=%d); module not heard yet",
+             config->uart_port, config->tx_gpio, config->rx_gpio);
     return ESP_OK;
 }
 
@@ -315,19 +308,20 @@ esp_err_t gps_max_m10s_start(void) {
     g_gps.running = true;
     g_gps.parse_state = UBX_STATE_SYNC1;
     
-    // Configure GPS for UBX protocol, 1Hz PVT
+    // Configure the M10 for UBX NAV-PVT at 1 Hz with CFG-VALSET (M10 ignores the legacy CFG-MSG /
+    // CFG-RATE). Sent at 9600 (a module just powered) and again at the target baud (a module that
+    // kept its RAM config across a reset of the ESP32 alone): whichever rate it is on, it hears one.
     if (g_gps.config.use_ubx) {
-        // Disable NMEA on all ports
-        uint8_t disable_nmea[] = {0xF0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01};
-        send_ubx_message(UBX_CLASS_CFG, UBX_CFG_MSG, disable_nmea, sizeof(disable_nmea));
-        
-        // Enable UBX-NAV-PVT at rate 1
-        uint8_t enable_pvt[] = {0x01, 0x07, 0x01}; // NAV class, PVT id, rate 1
-        send_ubx_message(UBX_CLASS_CFG, UBX_CFG_MSG, enable_pvt, sizeof(enable_pvt));
-        
-        // Set navigation rate to 1Hz
-        uint8_t nav_rate[] = {0xE8, 0x03, 0x01, 0x00, 0x01, 0x00}; // 1000ms, 1 cycle, UTC
-        send_ubx_message(UBX_CLASS_CFG, UBX_CFG_RATE, nav_rate, sizeof(nav_rate));
+        uint8_t frame[UBX_M10_VALSET_BYTES];
+        const size_t len = ubx_build_m10_valset((uint32_t)g_gps.config.baudrate, frame);
+        const uart_port_t port = (uart_port_t)g_gps.config.uart_port;
+        uart_write_bytes(port, (const char *)frame, len);
+        (void)uart_wait_tx_done(port, pdMS_TO_TICKS(100));
+        vTaskDelay(pdMS_TO_TICKS(100));  // the module applies the new baud after the frame
+        (void)uart_set_baudrate(port, (uint32_t)g_gps.config.baudrate);
+        uart_write_bytes(port, (const char *)frame, len);
+        (void)uart_wait_tx_done(port, pdMS_TO_TICKS(100));
+        (void)uart_flush_input(port);
     }
     
     BaseType_t ret = xTaskCreate(gps_parser_task, "gps_parser", 4096, NULL, 5, &g_gps.parser_task);

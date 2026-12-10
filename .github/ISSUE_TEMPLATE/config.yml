@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Where the project stands
+    url: https://github.com/AlessioBrillo/SYNAPSE-24/blob/master/docs/hardware/STATUS.md
+    about: What is proven and what is not, before opening an issue about it.
+  - name: Report a vulnerability
+    url: https://github.com/AlessioBrillo/SYNAPSE-24/blob/master/SECURITY.md
+    about: Please do not open a public issue for a security problem.

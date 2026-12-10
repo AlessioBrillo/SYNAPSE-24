@@ -90,6 +90,8 @@ steps:
       - rm -f sdkconfig
       - SDKCONFIG_DEFAULTS="sdkconfig.defaults.core;sdkconfig.defaults.bench;sdkconfig.defaults" idf.py build
       - grep -q "^CONFIG_SYNAPSE_FACTORY_MODE=y" sdkconfig
+      # T03/T04 compare the variant the band reports with the bringup config: hold it like ad0's
+      - grep -q "^CONFIG_SYNAPSE_BUILD_VARIANT=\"band-bench\"" sdkconfig
       - grep -q "^# CONFIG_SYNAPSE_FEATURE_PROVISIONING is not set" sdkconfig
       # a DevKit on USB has no battery divider on GPIO4: the bench image must not read that floating pin
       - grep -q "^# CONFIG_SYNAPSE_BATTERY_DIVIDER_FITTED is not set" sdkconfig

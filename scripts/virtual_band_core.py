@@ -45,6 +45,7 @@ DISCONNECT_AT_MS = 20_000  # `disconnect`: the link drops here...
 READVERTISE_AFTER_MS = 5_000  # ...and the band advertises again this long after
 RESTART_AT_MS = 30_000  # `restart`: the raw sequences and timestamps start over here
 TRANSMITTING = 1 << 2  # the `transmitting` bit of the feature and status flags
+LINK_START = 1 << 4  # the `link_start` bit of the feature flags (contract 2.4)
 RAW_STREAM_NAMES = {1: "ecg", 2: "ppg", 3: "acc", 4: "gyro", 5: "mag", 7: "power"}
 
 
@@ -191,8 +192,9 @@ def load_program(scenario: str = "clean") -> list[Event]:
 class BandSession:
     """What the band does towards one phone. Feed it the clock and the radio's events.
 
-    ``now_ms`` is any monotonic clock in milliseconds; band time 0 is the first connection and
-    the band's clock keeps running across a dropped link, so the phone sees the gap as lost frames.
+    ``now_ms`` is any monotonic clock in milliseconds; band time 0 is the first connection. Like
+    the firmware, every connection restarts the raw and feature sequences at 0 and flags the first
+    frame of each stream ``link_start`` (contract 2.4); the band's clock keeps running.
     """
 
     def __init__(
@@ -216,6 +218,8 @@ class BandSession:
         self.raw_on = True
         self.feature_rate_hz = 1
         self.time_ms: int | None = None
+        # Per characteristic: the program's sequence of the first frame sent on this link.
+        self._link_base: dict[str, int] = {}
 
     def _t(self, now_ms: int) -> int | None:
         return None if self._start_ms is None else now_ms - self._start_ms
@@ -231,6 +235,7 @@ class BandSession:
             self._start_ms = now_ms
         self.connected, self.raw_on = True, True
         self._subs.clear()
+        self._link_base.clear()
         self._record(now_ms, "connect")
 
     def disconnect(self, now_ms: int) -> None:
@@ -269,14 +274,34 @@ class BandSession:
         return error
 
     def _shaped(self, ev: Event) -> bytes:
-        """The frame as sent now: the ``transmitting`` flag follows the raw gate."""
+        """The frame as sent now.
+
+        The ``transmitting`` flag follows the raw gate, and the sequence counts from 0 on this
+        link with ``link_start`` on its first frame.
+        """
         name, data = self._names[ev.char], ev.data
+        from synapse_device import codec
+
+        if name in RAW_STREAM_NAMES.values() and data[0] == codec.FRAME_VERSION:
+            data = self._relinked(ev.char, data, flags_at=8, bit=codec.FLAG_LINK_START)
+        elif name == "feature" and data[0] == consumer.FEATURE_VERSION:
+            data = self._relinked(ev.char, data, flags_at=1, bit=LINK_START)
         where = {"feature": (consumer.FEATURE_VERSION, 1), "status": (consumer.STATUS_VERSION, 3)}
         if name in where and data[0] == where[name][0]:
             i = where[name][1]
             flags = (data[i] | TRANSMITTING) if self.raw_on else (data[i] & ~TRANSMITTING & 0xFF)
             return data[:i] + bytes((flags,)) + data[i + 1 :]
         return data
+
+    def _relinked(self, char: str, data: bytes, *, flags_at: int, bit: int) -> bytes:
+        seq = int.from_bytes(data[2:4], "little")
+        first = char not in self._link_base
+        base = self._link_base.setdefault(char, seq)
+        out = bytearray(data)
+        out[2:4] = ((seq - base) & 0xFFFF).to_bytes(2, "little")
+        if first:  # a later frame keeps its own bit: a rebooted band is on a new link too
+            out[flags_at] |= bit
+        return bytes(out)
 
     def _blackout(self, t_ms: int) -> bool:
         end = DISCONNECT_AT_MS + READVERTISE_AFTER_MS

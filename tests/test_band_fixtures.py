@@ -142,6 +142,16 @@ def test_six_broken_frames_are_six_refusals_and_none_is_interpreted() -> None:
     assert expected["streams"]["ecg"]["frames"] == good
 
 
+@pytest.mark.parametrize("name", ["reconnect_early", "reconnect_late"])
+def test_a_reconnect_is_one_reconnect_and_nothing_else(name: str) -> None:
+    ecg = RAW[name]["expected"]["streams"]["ecg"]
+    assert ecg["reconnects"] == 1
+    assert ecg["lost_frames"] == ecg["out_of_order"] == ecg["restarts"] == 0
+    assert ecg["events"] == [{"sequence": 0, "event": "reconnect"}]
+    timeline = ecg["timeline_us"]
+    assert timeline == sorted(timeline)  # the clock kept running across the outage
+
+
 def test_a_repeat_and_a_late_frame_are_not_new_samples() -> None:
     ecg = RAW["repeat_and_late_frame"]["expected"]["streams"]["ecg"]
     assert len(RAW["repeat_and_late_frame"]["frames"]) == 32
@@ -159,6 +169,7 @@ def test_the_l1_session_has_two_lost_frames_one_restart_and_one_foreign_version(
     assert l1["expected"] == {
         "lost_frames": 2,
         "restarts": 1,
+        "reconnects": 1,
         "out_of_order": 0,
         "unknown_version_frames": 1,
         "accepted_frames": 120,

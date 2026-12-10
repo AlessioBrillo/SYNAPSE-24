@@ -124,8 +124,8 @@ def test_the_hashes_quoted_for_the_repin_are_the_files_hashes() -> None:
 
     root = Path(__file__).resolve().parents[1]
     text = (root / "docs" / "contracts" / "AVERYN_INTERFACE.md").read_text(encoding="utf-8")
-    section = text[text.index("## Dalla 2.2 alla 2.3") :]
-    section = section[: section.index("## Regole del frame raw")]
+    section = text[text.index("## Dalla 2.3 alla 2.4") :]
+    section = section[: section.index("## Dalla 2.2 alla 2.3")]
     files = {
         "gatt_v2.json": "contracts/gatt_v2.json",
         "vectors/consumer_v2.json": "contracts/vectors/consumer_v2.json",

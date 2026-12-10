@@ -10,6 +10,7 @@
         "timestamp_us": 1000000,
         "ts_epoch_wrapped": false,
         "power_is_model": false,
+        "link_start": false,
         "sample_format": "s16",
         "dropped": 0,
         "values": [
@@ -30,6 +31,7 @@
         "timestamp_us": 2000000,
         "ts_epoch_wrapped": false,
         "power_is_model": false,
+        "link_start": false,
         "sample_format": "s32",
         "dropped": 0,
         "values": [
@@ -49,6 +51,7 @@
         "timestamp_us": 3000000,
         "ts_epoch_wrapped": false,
         "power_is_model": false,
+        "link_start": false,
         "sample_format": "s16",
         "dropped": 0,
         "values": [
@@ -70,6 +73,7 @@
         "timestamp_us": 256,
         "ts_epoch_wrapped": true,
         "power_is_model": false,
+        "link_start": false,
         "sample_format": "s16",
         "dropped": 0,
         "values": [
@@ -88,6 +92,7 @@
         "timestamp_us": 4000000,
         "ts_epoch_wrapped": false,
         "power_is_model": false,
+        "link_start": false,
         "sample_format": "s16",
         "dropped": 255,
         "values": [
@@ -106,6 +111,7 @@
         "timestamp_us": 5000000,
         "ts_epoch_wrapped": false,
         "power_is_model": false,
+        "link_start": false,
         "sample_format": "s32",
         "dropped": 0,
         "values": [
@@ -125,6 +131,7 @@
         "timestamp_us": 6000000,
         "ts_epoch_wrapped": false,
         "power_is_model": true,
+        "link_start": false,
         "sample_format": "s32",
         "dropped": 0,
         "values": [
@@ -132,6 +139,25 @@
           60,
           300,
           -1
+        ]
+      }
+    },
+    {
+      "name": "link_start_after_reconnect",
+      "hex": "01010000804a5d05040302000a0014001e00",
+      "expected": {
+        "stream": "ecg",
+        "sequence": 0,
+        "timestamp_us": 90000000,
+        "ts_epoch_wrapped": false,
+        "power_is_model": false,
+        "link_start": true,
+        "sample_format": "s16",
+        "dropped": 0,
+        "values": [
+          10,
+          20,
+          30
         ]
       }
     }

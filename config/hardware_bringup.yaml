@@ -16,7 +16,9 @@ bringup:
   # shell needed to configure a unit.
   firmware:
     project_dir: "firmware/esp32_band"
-    build_variant: "band-bench"   # factory mode is required to configure a unit
+    # factory mode is required to configure a unit. An IMU with AD0 tied high (0x69) runs
+    # band-bench-ad0: set SYNAPSE_BUILD_VARIANT=band-bench-ad0 (T03/T04 then expect it).
+    build_variant: "${SYNAPSE_BUILD_VARIANT:-band-bench}"
     port: "${SYNAPSE_FOREARM_SERIAL:-COM3}"
     baud: 921600
     verify_after_flash: true

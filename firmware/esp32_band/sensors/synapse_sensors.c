@@ -236,6 +236,10 @@ uint8_t synapse_sensors_health_mask(void) {
     return s_sensor_health;
 }
 
+bool synapse_sensors_ecg_signal_absent(void) {
+    return (s_sensor_health & (1u << SENSOR_TYPE_ECG)) && ecg_ad8232_is_signal_stuck(NULL);
+}
+
 bool synapse_sensors_ecg_lead_off(void) {
     // Only meaningful while the ECG initialised; otherwise nothing is measured and nothing is flagged.
     return (s_sensor_health & (1u << SENSOR_TYPE_ECG)) && ecg_ad8232_is_lead_off(NULL);

@@ -32,7 +32,6 @@
 #define SYNAPSE_OTA_SIGNATURE_LEN 64U
 #define SYNAPSE_OTA_POINT_LEN 32U
 #define SYNAPSE_OTA_BUNDLE_OVERHEAD (SYNAPSE_OTA_HEADER_LEN + SYNAPSE_OTA_SIGNATURE_LEN)
-#define OTA_BOOT_MAGIC 0x534E4F54U /* "SNOT" */
 
 static const char *TAG = "SYNAPSE_OTA";
 static const uint8_t s_magic[8] = {'S', 'Y', 'N', 'O', 'T', 'A', '0', '1'};
@@ -65,13 +64,6 @@ typedef struct {
     mbedtls_mpi t;
 } ed_point_t;
 
-typedef struct {
-    uint32_t magic;
-    uint8_t boots;
-} ota_boots_t;
-
-/* RTC memory survives watchdog/software resets, unlike a plain static. */
-static ota_boots_t s_boots RTC_NOINIT_ATTR;
 static bool s_pending;
 static bool s_warned;
 
@@ -496,39 +488,26 @@ esp_err_t synapse_ota_init(void) {
         ESP_LOGE(TAG, "No running partition");
         return ESP_ERR_NOT_FOUND;
     }
+    s_pending = false;
+    s_warned = false;
     err = esp_ota_get_state_partition(running, &state);
+    if (err == ESP_ERR_NOT_SUPPORTED) {
+        /* The factory partition (a band flashed over USB) has no OTA state: nothing to confirm. */
+        ESP_LOGI(TAG, "OTA init: running the factory app, nothing to confirm");
+        return ESP_OK;
+    }
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Could not read app state: %s", esp_err_to_name(err));
         return err;
     }
-    if (s_boots.magic != OTA_BOOT_MAGIC) {
-        s_boots.magic = OTA_BOOT_MAGIC;
-        s_boots.boots = 0;
-    }
     s_pending = (state == ESP_OTA_IMG_PENDING_VERIFY);
-    s_warned = false;
     if (!s_pending) {
-        s_boots.boots = 0;
         ESP_LOGI(TAG, "OTA init: running app is confirmed");
         return ESP_OK;
     }
-
-    if (s_boots.boots < SYNAPSE_OTA_MAX_FAILED_BOOTS) {
-        s_boots.boots++;
-    }
-    ESP_LOGW(TAG, "Pending verify: boot %u/%u; call synapse_ota_confirm() after the health check",
-             (unsigned)s_boots.boots, (unsigned)SYNAPSE_OTA_MAX_FAILED_BOOTS);
-    if (s_boots.boots >= SYNAPSE_OTA_MAX_FAILED_BOOTS) {
-        ESP_LOGE(TAG, "Three unconfirmed boots: rolling back to the previous app");
-        err = esp_ota_mark_app_invalid_rollback_and_reboot();
-        if (err != ESP_OK) {
-            /* Keep the counter at three so the next boot retries the rollback. */
-            ESP_LOGE(TAG, "Rollback failed: %s", esp_err_to_name(err));
-        } else {
-            s_boots.boots = 0;
-        }
-        return err;
-    }
+    /* No boot counter here: the IDF v5.5.5 bootloader marks a PENDING_VERIFY image ABORTED at the
+     * next reset (bootloader_utility.c), so ONE reset before synapse_ota_confirm() rolls back. */
+    ESP_LOGW(TAG, "Pending verify: confirmed after the health check, rolled back by any reset before");
     return ESP_OK;
 }
 
@@ -544,17 +523,12 @@ esp_err_t synapse_ota_confirm(void) {
         return err;
     }
     s_pending = false;
-    s_boots.boots = 0;
     ESP_LOGI(TAG, "Running app confirmed; rollback cancelled");
     return ESP_OK;
 }
 
 bool synapse_ota_is_pending_verify(void) {
     return s_pending;
-}
-
-uint8_t synapse_ota_boot_attempts(void) {
-    return s_boots.boots;
 }
 
 void synapse_ota_process(void) {

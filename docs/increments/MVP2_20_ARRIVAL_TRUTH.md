@@ -1,6 +1,6 @@
 # MVP-2.20 — Arrival truth: what Averyn shows, which image ran, what the docs claim
 
-**Status:** SYNAPSE branch `feat/mvp2-20-arrival-truth`, Averyn branch `fix/synapse-arrival-truth`.
+**Status:** merged 2026-12-08 (SYNAPSE #118, Averyn #227).
 No board, sensor, radio, phone or person was used. Hardware verification (G1) is still open.
 
 ## Why this increment
@@ -9,7 +9,7 @@ A re-audit after MVP-2.19 found no missing driver that blocks the first hardware
 system would say something false on it: a battery of "-1 %", a modelled power shown as measured, a status
 frame that could not name its firmware, and a declared debt that did not exist.
 
-The ICM-42688-P driver announced for 2.20 moves to MVP-2.21: the G1 rig is built on the ICM-20948, and a
+The ICM-42688-P driver announced for 2.20 moves on (MVP-2.22 since MVP-2.21): the G1 rig is built on the ICM-20948, and a
 driver for a part that is not on the bench cannot be proven.
 
 ## What changed

@@ -809,3 +809,18 @@ def test_a_loss_on_a_stream_nobody_subscribed_is_not_reported(service: ctypes.CD
     service.synapse_host_bench_submit_after_loss(2, 1_110_000, 3)
     imu = [h for h, _ in _decoded_frames(service) if h.stream in (RawStream.ACC, RawStream.GYRO)]
     assert imu == []
+
+
+def test_the_first_frame_of_each_link_carries_link_start(service: ctypes.CDLL) -> None:
+    """Contract 2.4: the sequence restarts at every connection and the band says so."""
+    _bind_bench(service)
+    service.synapse_host_bench_reset()
+    for _link in range(2):
+        service.synapse_host_bench_open()
+        for i in range(192):  # three ECG flushes
+            service.synapse_host_bench_submit_at(_SENSOR_ECG, 1_000_000 + _link * 10**7 + i * 2000)
+        frames = [h for h, _ in _decoded_frames(service) if h.stream is RawStream.ECG]
+        assert len(frames) >= 2
+        assert frames[0].link_start
+        assert frames[0].sequence == 0
+        assert not any(h.link_start for h in frames[1:])
