@@ -1,7 +1,8 @@
 # MVP-2.21 — Day-one truth: what would break on the first power-on
 
-**Status:** SYNAPSE branch `feat/mvp2-21-day-one-truth`; Averyn re-pin to contract 2.4 still to do (separate
-pull request). No board, sensor, radio, phone or person was used. Hardware verification (G1) is still open.
+**Status:** SYNAPSE branch `feat/mvp2-21-day-one-truth`, Averyn pull request #243 (`fix/synapse-contract-2-4`,
+re-pinned to 2.4; `check_averyn_pin.py` reports 12 files match). No board, sensor, radio, phone or person was
+used. Hardware verification (G1) is still open.
 
 ## Why this increment
 
@@ -61,8 +62,8 @@ included) found defects that no earlier increment had seen and that the first be
 
 ## Debt declared
 
-- **Averyn** must re-pin to 2.4 and restart its timeline on `link_start` (separate pull request); until then
-  `check_averyn_pin.py` reports drift.
+- **Averyn iOS** does not count refused control writes yet (Android does): the Swift change needs a Mac to
+  compile, and an uncompiled Swift change stays a draft there.
 - **Test instruments** are not purchase rows (multimeter, ~100 Ω 1 % load for T09, generator for T15, an HR
   reference: a 30 s count resolves 2 bpm, the T07 limit). Whether the measured gain is required for G1
   (`DESIGN_FREEZE.md` says yes, the matrix says optional) is still open.
@@ -88,4 +89,14 @@ check exists yet.
 - `firmware-band`: the six variants built with the local ESP-IDF v5.5.5 (`ninja -j2`, incremental build
   directories, fresh `sdkconfig`), with every grep of `ci.yml`, the new `band-bench` variant grep included.
   No new compiler warning in the files changed. Not the `espressif/idf` image.
-- Averyn: not done yet (see Debt).
+- Averyn (#243), same day: `gradlew check`, `assembleDebug`, `lintDebug`, web `check` (68 tests) and
+  `build`, markdownlint on the changelog: green. Not run: lychee, Spectral (OpenAPI unchanged), gitleaks.
+
+## Repository hygiene (same pull request)
+
+The notice-only GitHub Actions workflow is gone (it showed a green check that meant nothing and used runner
+minutes); the stale `.opencode` agent skills (they described scripts that do not exist and GitHub Actions as the
+gate) are gone, so `AGENTS.md` is the only agent entry point and now opens with a map and the rules that bite.
+The README opens with a plain-language section for people who find the project by chance. The PR template
+matches the real gate; issue templates link the status and the security policy; merged branches are deleted
+on GitHub and the repository now deletes them on merge.

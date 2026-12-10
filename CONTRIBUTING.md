@@ -236,7 +236,7 @@ from synapse24.signal_quality import QualityThresholds
 
 ## Release Process
 
-GitHub Actions is **notice-only** here (`.github/workflows/ci.yml`); the gate
+GitHub Actions is **not used** here; the gate
 is the Woodpecker pipeline `.woodpecker/ci.yml` (`ci/woodpecker/push/ci`,
 locally `ci-local` or `bash scripts/run_gate_locally.sh`). Tagging does **not**
 publish a release: a maintainer publishes it only after that gate is green.

@@ -108,7 +108,7 @@ MVP-2.6 (readiness governance) is recorded in
 ## What is not proven
 
 - No physical sensor, board, BLE link or phone has been exercised.
-- Averyn on contract 2.4 (`link_start`): its re-pin is a separate pull request.
+- Averyn iOS on contract 2.4: written for Android, the backend and the web; iOS needs a Mac (Averyn #243).
 - Real NimBLE long-read of the full JSON readback (the host uses stubs).
 - Human data: no session has been recorded with consent yet.
 - Six-hour soak, INA219 known-load check, IMU bias at rest, PPG LED sweep.

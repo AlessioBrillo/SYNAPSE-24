@@ -1,17 +1,57 @@
-# SYNAPSE-24: 24/7 Multimodal Bio-Sensing Wearable Platform
-
-> **Software ready for the first bench day — nothing verified on hardware**
->
-> The signal processing, edge AI, firmware (acquisition → BLE) and host pipeline are built and tested against public datasets, recorded signals and simulated pods. **No board, sensor, radio or phone has ever run this code**: read `docs/hardware/STATUS.md`, in particular its **"What is proven"** and **"What is not proven"** sections, for the authoritative state (latest increment: MVP-2.21, `docs/increments/MVP2_21_DAY_ONE_TRUTH.md`). Phase 0 baseline claims are still `partial`.
+# SYNAPSE-24: an open research wristband for biosignals
 
 [![License: AGPL-3.0-or-later / Commercial](https://img.shields.io/badge/license-AGPL--3.0--or--later%20%2F%20Commercial-blue.svg)](compliance/LICENSING.md)
 [![CI gate: Woodpecker](https://img.shields.io/badge/CI-Woodpecker-blue)](.woodpecker/ci.yml)
+[![Hardware: not yet verified](https://img.shields.io/badge/hardware-not%20yet%20verified-orange)](docs/hardware/STATUS.md)
 
 > **Research platform — not a medical device.** SYNAPSE-24 has no regulatory clearance and must not be used for diagnosis or clinical decisions. See [COMPLIANCE.md](compliance/COMPLIANCE.md) and [PRIVACY.md](compliance/PRIVACY.md).
 
-## Architecture Overview
+## In one minute
 
-This repository implements the **Phase 0** foundation per [Architecture.md](Architecture.md) and [Roadmap.md](Roadmap.md):
+SYNAPSE-24 is a do-it-yourself **research wristband** and the software around it. A small
+board (an ESP32-S3) reads the heart's electrical signal (**ECG**), the pulse through the skin
+(**PPG**) and movement (**IMU**), timestamps every sample and sends it over **Bluetooth Low
+Energy**. On the other side:
+
+- a **PC** records the raw signals in a standard research format (LSL/XDF) for analysis;
+- the companion app **[Averyn](https://github.com/AlessioBrillo/Averyn)** (phone and web) shows
+  heart rate, signal quality and, with explicit consent, the raw signals.
+
+```
+ wrist                       radio (BLE)                 phone / PC
+┌──────────────────────┐    ┌──────────────┐    ┌──────────────────────────────┐
+│ ESP32-S3 band        │    │ contract 2.4 │    │ Averyn app: HR, quality,     │
+│ ECG · PPG · IMU      │───▶│ (contracts/) │───▶│ raw signals with consent     │
+│ timestamps, loss     │    │ one format,  │    │ PC: LSL → XDF recordings,    │
+│ counters, power      │    │ two readers  │    │ validation and analysis      │
+└──────────────────────┘    └──────────────┘    └──────────────────────────────┘
+```
+
+The point of the project is **honest data**: every lost sample is counted, every modelled
+value is marked as such, and nothing is called "working" until it has been measured.
+
+## Where it stands
+
+| | Status |
+|---|---|
+| Signal processing, host pipeline, firmware | Built and tested on public datasets, recorded signals and a simulated band |
+| Real hardware | **Never run on a board yet.** The parts are being bought; the first bench day is fully scripted |
+| Authoritative status | [`docs/hardware/STATUS.md`](docs/hardware/STATUS.md) — "What is proven" / "What is not proven" (latest increment: MVP-2.21, `docs/increments/MVP2_21_DAY_ONE_TRUTH.md`) |
+| Phase 0 baseline claims | `partial` |
+
+## Start here
+
+| You are… | Read |
+|---|---|
+| Curious about the project | this page, then [Roadmap.md](Roadmap.md) |
+| Building the hardware | [PROCUREMENT.md](docs/hardware/PROCUREMENT.md) (what to buy) → [FIRST_HARDWARE_DAY.md](docs/hardware/FIRST_HARDWARE_DAY.md) → [BRINGUP_SOP.md](docs/hardware/BRINGUP_SOP.md) |
+| A maintainer or contributor | [CONTRIBUTING.md](CONTRIBUTING.md), [Architecture.md](Architecture.md), [STATUS.md](docs/hardware/STATUS.md), the increments in [docs/increments/](docs/increments/) |
+| An AI coding agent | [AGENTS.md](AGENTS.md): the gate, the rules and the traps of this repository |
+| Integrating an app | [AVERYN_INTERFACE.md](docs/contracts/AVERYN_INTERFACE.md) and the machine-readable [contracts/](contracts/) |
+
+## Host pipeline (Phase 0)
+
+The analysis side implements the **Phase 0** foundation per [Architecture.md](Architecture.md) and [Roadmap.md](Roadmap.md):
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
@@ -301,7 +341,7 @@ SYNAPSE_Power      1 Hz   INA219 voltage/current/power/battery % (or a model bit
 ```
 
 Public-dataset ingestion writes its own dataset-specific XDF stream names and
-rates (see `.opencode/skill/synapse-dataset-ingestion/SKILL.md`); do not assume
+rates (see the readers in `src/synapse24/ingestion/`); do not assume
 the band's stream layout applies to WESAD or MIT-BIH files.
 
 Validate an XDF:
@@ -404,7 +444,7 @@ system target) are `docs/hardware/POWER_BUDGET.md`.
 | Phase | Timeline | Focus | Status |
 |-------|----------|-------|--------|
 | **Phase 0** | Weeks 1-4 | Software stack, public data, baselines | code complete; baseline claims `partial` |
-| Phase 1 | Months 2-5 | ECG+PPG+IMU rig, LSL sync, measured power | 🔄 **Software ready for the first bench day; nothing verified on hardware** (smoke kit per `docs/hardware/PROCUREMENT.md`, budget ~€190; authoritative state: `docs/hardware/STATUS.md`) |
+| Phase 1 | Months 2-5 | ECG+PPG+IMU rig, LSL sync, measured power | 🔄 **Software ready for the first bench day; nothing verified on hardware** (smoke kit per `docs/hardware/PROCUREMENT.md`, budget ~€245; authoritative state: `docs/hardware/STATUS.md`) |
 | Phase 2 | Months 5-12 | Real EEG (Cerelog/PiEEG), multimodal sync | ⏳ Planned |
 | Phase 3 | Months 12-24+ | Edge AI fusion, fNIRS, 24/7 wearability | ⏳ Planned |
 
