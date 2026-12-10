@@ -12,4 +12,7 @@
 /* The boot log prints the compiled variant; host gates have no Kconfig. */
 #define CONFIG_SYNAPSE_BUILD_VARIANT "host"
 
+/* The console UART the factory shell reads (UART0 on the DevKitC-1). */
+#define CONFIG_ESP_CONSOLE_UART_NUM 0
+
 #endif /* STUB_SDKCONFIG_H */

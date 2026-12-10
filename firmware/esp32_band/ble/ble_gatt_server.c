@@ -92,6 +92,8 @@ static uint16_t s_status_handle = 0;
 static bool s_feat2_subscribed = false;
 static bool s_status_subscribed = false;
 static uint16_t s_feat2_seq = 0;
+// The next queued feature frame is the first of this link (contract 2.4 link_start).
+static bool s_feat2_link_start = true;
 static uint8_t s_feat2_rate_hz = SYNAPSE_CONTRACT_V2_FEATURE_RATE_HZ;
 static synapse_ble_status_provider_t s_status_provider = NULL;
 static synapse_ble_transmit_handler_t s_transmit_handler = NULL;
@@ -776,7 +778,8 @@ static int gap_event_cb(struct ble_gap_event *event, void *arg) {
         s_batt_subscribed = false;
         s_feat2_subscribed = false;
         s_status_subscribed = false;
-        s_feat2_seq = 0;  // a new session starts a new sequence
+        s_feat2_seq = 0;  // a new session starts a new sequence...
+        s_feat2_link_start = true;  // ...and its first frame says so
         g_mtu = 23;
         s_mtu_warned = false;
         // A Stop written by one client must not silence the raw streams for the next one.
@@ -925,10 +928,6 @@ static void start_advertising_impl(const char *name) {
 static void on_sync(void) {
     int rc = ble_svc_gap_device_name_set(SYNAPSE_BLE_DEVICE_NAME);
     assert(rc == 0);
-    ble_hs_cfg.sm_io_cap = BLE_SM_IO_CAP_NO_IO;
-    ble_hs_cfg.sm_sc = 1;       // LE Secure Connections
-    ble_hs_cfg.sm_mitm = 0;     // no I/O to confirm with: Just Works
-    ble_hs_cfg.sm_bonding = 0;  // no key store is initialised: pair per connection
     // Provisioning and normal mode advertise the same identity: the device
     // name and the consumer service UUID. The difference is in what the
     // provisioning characteristic accepts, not in the advertisement, so the
@@ -958,11 +957,23 @@ static void host_task_fn(void *arg) {
 // --- public API ------------------------------------------------------------------
 
 esp_err_t synapse_ble_gatt_init(void) {
-    esp_nimble_hci_init();
-    nimble_port_init();
+    // nimble_port_init() initialises the controller and then the HCI (IDF v5.5.5 nimble_port.c):
+    // the explicit esp_nimble_hci_init() that ran before it failed silently on a controller that
+    // did not exist yet. Its result was not checked either, so a controller failure went on to
+    // crash in ble_svc_gap_init(); now the band boots without BLE and says why.
+    esp_err_t port_rc = nimble_port_init();
+    if (port_rc != ESP_OK) {
+        ESP_LOGE(BLE_TAG, "nimble_port_init failed: %s", esp_err_to_name(port_rc));
+        return port_rc;
+    }
 
     ble_hs_cfg.sync_cb = on_sync;
     ble_hs_cfg.reset_cb = on_reset;
+    // Security manager before the host task starts (it used to be set in on_sync, after it).
+    ble_hs_cfg.sm_io_cap = BLE_SM_IO_CAP_NO_IO;
+    ble_hs_cfg.sm_sc = 1;       // LE Secure Connections
+    ble_hs_cfg.sm_mitm = 0;     // no I/O to confirm with: Just Works
+    ble_hs_cfg.sm_bonding = 0;  // no key store is initialised: pair per connection
 
     ble_svc_gap_init();
     ble_svc_gatt_init();
@@ -1132,6 +1143,9 @@ esp_err_t synapse_ble_gatt_push_feature_v2(synapse_feature_v2_t *rec) {
     }
 
     rec->sequence = s_feat2_seq;
+    if (s_feat2_link_start) {
+        rec->flags |= SYNAPSE_V2_FLAG_LINK_START;
+    }
     if (s_batt_known) {
         rec->battery_pct = s_batt_level;
         // CHARGING is meaningful only when the power monitor exists (contract: read it only
@@ -1146,6 +1160,7 @@ esp_err_t synapse_ble_gatt_push_feature_v2(synapse_feature_v2_t *rec) {
     esp_err_t rc = notify_flat(s_feat2_handle, buf, n);
     if (rc == ESP_OK) {
         s_feat2_seq++;  // consumed only by a frame that was actually queued: no phantom gap
+        s_feat2_link_start = false;
         s_feat2_last_ms = now_ms;
     }
     return rc;

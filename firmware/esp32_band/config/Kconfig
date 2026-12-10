@@ -200,8 +200,8 @@ config SYNAPSE_I2C_SDA_GPIO
     range 0 48
     help
         SDA of the one I2C bus all the sensors share. GPIO 8 on the DevKitC-1 N8R8:
-        GPIO 21-25 are unusable with octal PSRAM (and 26-37 are flash/PSRAM), and the
-        classic ESP32 pair 21/22 must not be used. tools/check_contract.py checks this
+        GPIO 22-25 do not exist on the ESP32-S3 (21 does), 26-37 are flash/PSRAM, so
+        the classic ESP32 pair 21/22 must not be used. tools/check_contract.py checks this
         default against config/hardware.yaml.
 
 config SYNAPSE_I2C_SCL_GPIO
@@ -319,19 +319,22 @@ config SYNAPSE_IMU_GYRO_FSR_DPS
 config SYNAPSE_IMU_ACCEL_ODR_HZ
     int "IMU Accelerometer poll rate (Hz)"
     default 50
-    range 1 1125
+    range 1 100
     help
         How often the accelerometer is READ, and the rate of the ACC stream. The chip
         itself samples at about twice this (imu_odr.h, IMU_ODR_OVERSAMPLE) so that every
         read finds a fresh sample; the name keeps "ODR" for the contract and the config key.
+        Must divide 1000 (1, 2, 4, 5, 8, 10, 20, 25, 40, 50, 100): the poll period is a whole
+        number of 1 ms ticks, and the band refuses any other value at boot
+        (synapse_cfg_imu_poll_hz_ok).
 
 config SYNAPSE_IMU_GYRO_ODR_HZ
     int "IMU Gyroscope poll rate (Hz)"
     default 50
-    range 1 1100
+    range 1 100
     help
         How often the gyroscope is READ, and the rate of the GYRO stream (the chip samples
-        at about twice this, see SYNAPSE_IMU_ACCEL_ODR_HZ).
+        at about twice this). Must equal SYNAPSE_IMU_ACCEL_ODR_HZ: one task polls both.
 
 config SYNAPSE_GPS_UART_PORT
     int "GPS UART Port"
@@ -356,7 +359,8 @@ config SYNAPSE_GPS_BAUDRATE
     int "GPS UART Baudrate"
     default 115200
     help
-        GPS UART baudrate for UBX protocol.
+        The rate the band moves the MAX-M10S to (CFG-VALSET, RAM layer). The band opens the
+        UART at the module's 9600 baud power-up default and switches after the VALSET.
 
 config SYNAPSE_GPS_USE_UBX
     bool "Use UBX binary protocol (vs NMEA)"

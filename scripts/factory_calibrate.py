@@ -305,7 +305,8 @@ def build_commands(args: argparse.Namespace) -> list[str]:  # noqa: PLR0915 - fl
             raise ValueError(f"gain must be 1..1000000 (x100), got {args.gain}")
         commands.append(f"cal gain {args.gain}")
     elif args.gain_json:
-        payload = json.loads(Path(args.gain_json).read_text(encoding="utf-8"))
+        # utf-8-sig: PowerShell 5.1's Out-File -Encoding utf8 writes a BOM.
+        payload = json.loads(Path(args.gain_json).read_text(encoding="utf-8-sig"))
         x100 = payload.get("sdkconfig_ecg_gain")
         if x100 is None:
             raise ValueError(f"{args.gain_json} has no sdkconfig_ecg_gain")

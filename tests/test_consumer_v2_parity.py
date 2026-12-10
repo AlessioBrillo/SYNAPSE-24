@@ -214,7 +214,14 @@ def test_the_rr_vector_is_in_1024ths_of_a_second() -> None:
 
 def test_the_flags_are_defined_once_for_the_feature_frame_and_the_status() -> None:
     doc = json.loads(GATT_V2.read_text(encoding="utf-8"))
-    assert doc["flags"] == {"charging": 0, "lead_off": 1, "transmitting": 2, "clock_wrapped": 3}
+    assert doc["flags"] == {
+        "charging": 0,
+        "lead_off": 1,
+        "transmitting": 2,
+        "clock_wrapped": 3,
+        "link_start": 4,
+        "ecg_signal_absent": 5,
+    }
     header = (BLE_DIR / "synapse_consumer_v2.h").read_text(encoding="utf-8")
     assert "SYNAPSE_V2_STATUS_" not in header, "the status record must reuse the feature flags"
     for name in doc["flags"]:

@@ -483,6 +483,11 @@ static void flush_stream(synapse_research_t *r, synapse_research_stream_t *strea
         if (stream->stream_id == SYNAPSE_RAW_STREAM_POWER && synapse_power_is_model()) {
             flags |= SYNAPSE_RAW_FLAG_POWER_IS_MODEL;
         }
+        // The sequence restarted with this link (apply_resets): say so, or the host reads the
+        // step back as late frames or a reboot. has_flushed is cleared exactly there.
+        if (!stream->has_flushed) {
+            flags |= SYNAPSE_RAW_FLAG_LINK_START;
+        }
 
         /* Loss since the previous transmitted frame travels in this frame's
          * `dropped` byte (the byte that used to be reserved): the host learns

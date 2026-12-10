@@ -92,7 +92,17 @@ class TestContractBudgets:
         import yaml
 
         bring = yaml.safe_load(CONFIG.read_text(encoding="utf-8"))["bringup"]
-        assert expected_build_variant(bring) == bring["firmware"]["build_variant"]
+        assert bring["firmware"]["build_variant"] == "${SYNAPSE_BUILD_VARIANT:-band-bench}"
+        assert expected_build_variant(bring) == "band-bench"
+
+    def test_an_ad0_high_band_is_selected_by_the_environment(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import yaml
+
+        bring = yaml.safe_load(CONFIG.read_text(encoding="utf-8"))["bringup"]
+        monkeypatch.setenv("SYNAPSE_BUILD_VARIANT", "band-bench-ad0")
+        assert expected_build_variant(bring) == "band-bench-ad0"
 
 
 class TestPowerGates:

@@ -11,8 +11,8 @@
  * is written. An accepted image stays ESP_OTA_IMG_PENDING_VERIFY until the
  * application explicitly calls synapse_ota_confirm() after its own health
  * criterion (sensors initialised, no ring overflow, N seconds stable). Nothing
- * is marked valid on boot. Three boots without confirmation roll back to the
- * previous image.
+ * is marked valid on boot. Any reset before the confirmation rolls back to the
+ * previous image: the bootloader marks a PENDING_VERIFY image ABORTED.
  */
 
 #ifndef SYNAPSE_OTA_H
@@ -35,15 +35,12 @@ extern "C" {
 #define SYNAPSE_OTA_ERR_KEY_MISMATCH (ESP_ERR_OTA_BASE + 0x21)
 /** Ed25519 signature over the bundle header and image is invalid. */
 #define SYNAPSE_OTA_ERR_SIGNATURE (ESP_ERR_OTA_BASE + 0x22)
-/** Maximum number of unconfirmed boots before rolling back. */
-#define SYNAPSE_OTA_MAX_FAILED_BOOTS 3U
 
 /**
  * @brief Initialise rollback bookkeeping; never confirms a pending image.
  *
- * Reads the running partition state with native esp_ota_ops. If an image is
- * pending verification, count this boot (the counter lives in RTC memory so a
- * watchdog/software reset cannot reset it) and roll back after three strikes.
+ * Reads the running partition state with native esp_ota_ops. The factory
+ * partition has no OTA state and counts as confirmed.
  */
 esp_err_t synapse_ota_init(void);
 
@@ -59,9 +56,6 @@ esp_err_t synapse_ota_confirm(void);
 
 /** @brief True while the running image still needs application confirmation. */
 bool synapse_ota_is_pending_verify(void);
-
-/** @brief Number of unconfirmed boots of the pending image (0..3). */
-uint8_t synapse_ota_boot_attempts(void);
 
 /**
  * @brief Verify a signed v1 bundle before its image may be written/accepted.

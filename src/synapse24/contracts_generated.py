@@ -18,7 +18,7 @@ __all__ = [
 ]
 
 #: Version of the consumer contract (config/hardware.yaml ble.consumer_v2.version).
-CONSUMER_CONTRACT_VERSION: str = "2.3"
+CONSUMER_CONTRACT_VERSION: str = "2.4"
 
 #: 128-bit UUIDs of the GATT contract (canonical string form).
 UUIDS: dict[str, str] = {

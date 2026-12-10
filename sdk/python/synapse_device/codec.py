@@ -39,6 +39,7 @@ from enum import IntEnum
 import numpy as np
 
 __all__ = [
+    "FLAG_LINK_START",
     "FLAG_POWER_IS_MODEL",
     "FLAG_TS_EPOCH_WRAPPED",
     "FRAME_VERSION",
@@ -63,6 +64,7 @@ MAX_DROPPED = 255  # saturation limit of the header loss counter
 
 FLAG_TS_EPOCH_WRAPPED = 0x01
 FLAG_POWER_IS_MODEL = 0x02
+FLAG_LINK_START = 0x04
 
 
 class RawCodecError(ValueError):
@@ -141,6 +143,11 @@ class RawHeader:
     def power_is_model(self) -> bool:
         """True when a POWER frame carries a tier-model current, not a measurement."""
         return bool(self.flags & FLAG_POWER_IS_MODEL)
+
+    @property
+    def link_start(self) -> bool:
+        """True on the first frame of a stream since the connection opened."""
+        return bool(self.flags & FLAG_LINK_START)
 
     @property
     def reserved(self) -> int:

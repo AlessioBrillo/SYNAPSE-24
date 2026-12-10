@@ -191,7 +191,11 @@ Every row below is "closed" in the sense of *merged and tested on the host*; **n
 | MVP-2.15 | Executable acceptance: T09 INA219 checker, T13 30-minute zero-drop window, T04b config readback evidence, 150–600 mW envelope gate, honest T08/characteristic/noise docs | `docs/increments/MVP2_15_ACCEPTANCE_EXECUTABLE.md` |
 | MVP-2.16 | Operative acceptance closure: T13/T04b documented, T03 variant-address truth, T04b band binding, ≥1800 s window, fail-closed T09/gain and honest runbooks | `docs/increments/MVP2_16_ACCEPTANCE_CLOSURE.md` |
 | MVP-2.17 | Acceptance truth: T04b variant binding, soak protection, report provenance, signed gain/noise evidence, executable power/mode gates, one `g1_acceptance.py` verdict | `docs/increments/MVP2_17_ACCEPTANCE_TRUTH.md` |
-| **Next** | The first bench day (`docs/hardware/FIRST_HARDWARE_DAY.md`); a BLE dongle (MVP-1.7 radio); a Mac (iOS); signed OTA transfer and independent crypto review | |
+| MVP-2.18 | Acceptance truth fixes: INA219 fallback, CLI forwarding, report freshness, T08 non-blocking | `docs/increments/MVP2_18_ACCEPTANCE_TRUTH_FIXES.md` |
+| MVP-2.19 | First power-on: faults visible and recoverable, watchdog, battery not invented, Averyn on contract 2.3 | `docs/increments/MVP2_19_FIRST_POWER_ON.md` |
+| MVP-2.20 | Arrival truth: `fw_build`, IMU contract checks, modelled power shown as such, Averyn drift check | `docs/increments/MVP2_20_ARRIVAL_TRUTH.md` |
+| MVP-2.21 | Day-one truth: contract 2.4 `link_start` (reconnects), calibration shell that reads, no boot loss, OTA without a fake counter, NimBLE order, M10 GPS, battery power path, T10 kit | `docs/increments/MVP2_21_DAY_ONE_TRUTH.md` |
+| **Next** | The first bench day (`docs/hardware/FIRST_HARDWARE_DAY.md`); ICM-42688-P driver (MVP-2.22 candidate); a BLE dongle (MVP-1.7 radio); a Mac (iOS); signed OTA transfer and independent crypto review | |
 
 **Honest reality check:** 24/7 dry-electrode EEG at good signal quality is an unsolved problem even for funded labs; fNIRS DIY is genuinely hard analog/optical work; and long-term wearability/power are their own multi-month efforts. A solo, part-time researcher should treat the ECG+PPG+IMU+consumer-EEG stack as the achievable near-term win and treat dense dry-EEG and DIY-fNIRS as ambitious research spikes, not deliverables on a fixed schedule.
 

@@ -26,7 +26,20 @@ Il **Data Plane HTTP** descritto sotto è uno strumento di ricerca **locale**: s
 - Il feature v2 richiede un MTU ≥ 30: i client Android devono chiederlo esplicitamente (la band lo chiede a sua volta alla connessione).
 - Il servizio *research* (raw: ECG, PPG, IMU, power) è sottoscritto da Averyn **solo con lo scope di consenso `raw_signals`** (livello L1R, ADR-0030 di Averyn, accettato): è così che si vedono le forme d'onda, e solo in Averyn. Contratto del frame: `contracts/raw_frame_v1.json`; vettori: `contracts/vectors/raw_frame_v1.json`; sessioni sintetiche con risposta attesa: `contracts/fixtures/band_scenarios_v1.json`.
 
+## Dalla 2.3 alla 2.4: cosa deve fare Averyn al re-pin (MVP-2.21)
+
+Nessun layout cambia; cambia **un significato** che Averyn oggi sbaglia: a ogni connessione la band riparte con le `sequence` da 0 (già prima della 2.4, ma il contratto non lo diceva). Senza il nuovo bit, una riconnessione entro ~64 frame scartava i frame come "in ritardo" (fino a un minuto di feature e POWER), oltre veniva letta come un riavvio.
+
+1. **Nuovi sha256** (LF): `gatt_v2.json` `36e86e0e…39d5`, `vectors/consumer_v2.json` `12124541…5f7a`, `raw_frame_v1.json` `0766dc8e…63a7`, `vectors/raw_frame_v1.json` `cd1f5362…ef7e`. Cambiano anche `fixtures/band_scenarios_v1.json` e i tre file `fixtures/session_60s.*` (rigenerati).
+2. **`link_start`**: bit 2 dei `flags` del frame raw, bit 4 dei `flags` del feature v2. È alto sul **primo frame di quello stream dalla connessione**: la `sequence` riparte da lì, e non è né una perdita né un frame in ritardo, qualunque fosse il valore precedente. L'orologio della band **non** riparte con il collegamento: se `timestamp_us` (raw) o `t_dev_ms` (feature) è più basso del frame precedente, la band si è riavviata nel frattempo (riavvio); altrimenti è una riconnessione e la linea del tempo continua, con un buco pari all'interruzione.
+3. **`ecg_signal_absent`**: bit 5 dei `flags` di feature e status. L'ingresso ECG non si muove da secondi (front-end morto o scollegato), cosa che il pin di lead-off non vede. 0 se l'ECG non si è inizializzato.
+4. **`dropped_frames` dello status** conta le notifiche che lo stack ha rifiutato e che la band **ritenta**: da solo non è una perdita di dati (la perdita vera è nei buchi di `sequence` e nel byte `dropped`).
+5. **Fixture nuove**: `reconnect_early` e `reconnect_late` (raw) e una riconnessione a 60 s nella sessione `l1` (`expected.reconnects`); vanno rigiocate.
+6. Dopo il re-pin: `python scripts/check_averyn_pin.py <checkout di Averyn>`.
+
 ## Dalla 2.2 alla 2.3: cosa deve fare Averyn al re-pin
+
+Storico: gli sha256 sotto sono quelli della 2.3.
 
 SYNAPSE-24 non tocca Averyn. Quando Averyn riallinea i suoi file, questo è l'elenco completo (nessun layout cambia, quindi un client 2.2 continua a decodificare; ma **un significato cambia**: vedi il punto 8):
 
@@ -50,7 +63,7 @@ Queste regole stavano solo nella SOP e nei commenti di `config/hardware.yaml`; c
 - **ECG**: interi a 16 bit in **µV all'elettrodo** (`(ADC − metà scala) / guadagno`), non conteggi dell'ADC. Il valore **satura a circa +1,3 / −1,5 mV** (range dell'ADC e guadagno 1100× sono nominali, da misurare sul banco): un picco R saturato è un picco trovato ma di ampiezza non affidabile.
 - **Il primo secondo dopo l'accensione non viene inviato** (la band lo usa per misurare il livello di riposo dell'AD8232), e dopo un lead-off lungo seguito da elettrodi appoggiati lo rimisura (un altro secondo senza campioni). Quel secondo è un buco della sequenza interna, riportato in `dropped`.
 - **`dropped` conta campioni, non frame** (saturato a 255): sono i campioni che la band ha perso *prima* di costruire il frame (anello pieno, coda piena, overflow della FIFO del PPG, campione fuori ordine). Un frame perso *dopo*, per il collegamento radio, è invece un buco nella `sequence` a 16 bit del singolo stream.
-- **`sequence`**: per stream, 16 bit, incrementata solo quando lo stack BLE **accetta** la notifica. Un frame rifiutato riparte con lo stesso numero e gli stessi campioni. Un numero uguale o più vecchio di quello visto è un frame in ritardo o ripetuto (non un buco); un salto indietro oltre 64 frame è un riavvio della band (il suo orologio riparte da zero).
+- **`sequence`**: per stream, 16 bit, incrementata solo quando lo stack BLE **accetta** la notifica. Un frame rifiutato riparte con lo stesso numero e gli stessi campioni. Un numero uguale o più vecchio di quello visto è un frame in ritardo o ripetuto (non un buco); un salto indietro oltre 64 frame è un riavvio della band (il suo orologio riparte da zero). **Dalla 2.4** il primo frame di ogni connessione porta `link_start` (bit 2): lì la sequenza riparte, e decide l'orologio se è un riavvio o una riconnessione.
 - **Tempo**: `timestamp_us` è il tempo del **primo** campione del frame (32 bit bassi dell'orologio della band, in µs); i campioni successivi distano un periodo dello stream (`rate_hz` in `gatt_v2.json`). Il bit 0 di `flags` dice che il contatore a 32 bit ha fatto il giro dal frame precedente dello stesso stream (ogni 71,58 minuti); il tempo a 64 bit si ricostruisce con lo scambio di sync.
 - **IMU**: il sensore campiona al doppio della frequenza di lettura, quindi ogni lettura trova un campione nuovo (niente duplicati).
 

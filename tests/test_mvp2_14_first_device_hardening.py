@@ -163,7 +163,8 @@ def test_the_hardware_manifest_does_not_duplicate_the_flashed_image() -> None:
     hw = yaml.safe_load((ROOT / "config" / "hardware.yaml").read_text(encoding="utf-8"))
     bring = yaml.safe_load((ROOT / "config" / "hardware_bringup.yaml").read_text(encoding="utf-8"))
     assert all("build_variant" not in pod for pod in hw["pods"])
-    assert bring["bringup"]["firmware"]["build_variant"] == "band-bench"
+    # One selector, defaulting to band-bench; SYNAPSE_BUILD_VARIANT picks band-bench-ad0 (MVP-2.21).
+    assert bring["bringup"]["firmware"]["build_variant"] == "${SYNAPSE_BUILD_VARIANT:-band-bench}"
 
 
 def test_ad0_variant_logic_is_still_wired_to_the_bringup_config() -> None:

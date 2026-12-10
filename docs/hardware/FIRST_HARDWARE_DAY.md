@@ -8,7 +8,7 @@ Regole complete in `BRINGUP_SOP.md`, sezione *Safety*. In breve: **elettrodi sul
 
 ## 1. Cosa manca rispetto a PROCUREMENT.md
 
-PROCUREMENT dà per posseduti "alimentatore da banco, multimetro, oscilloscopio". Senza strumenti:
+PROCUREMENT non ha righe d'acquisto per gli strumenti (multimetro, power meter, generatore): è debito dichiarato in MVP-2.21. Senza strumenti:
 
 | Serve per | Cosa | Costo indicativo | Bloccante? |
 |---|---|---|---|
@@ -21,9 +21,10 @@ PROCUREMENT dà per posseduti "alimentatore da banco, multimetro, oscilloscopio"
 | PC | Radio BLE in ruolo *central*. Il blocco incontrato in MVP-1.7 riguarda solo il ruolo *periferico*; il PC come *central* con `bleak` non è stato provato con questo client | già ce l'hai | Da verificare (§2) |
 
 Note sulla lista di PROCUREMENT:
-- **ICM-20948 è fuori produzione**: PROCUREMENT riporta l'ultima spedizione al 30 ottobre 2026, già passata. Ne servono 2 comunque (uno di scorta): ordinali subito e accetta cloni/stock di distributori. Se non si trovano, il resto del kit funziona (ECG e PPG non dipendono dall'IMU), ma il test pod↔pod (riga 8) usa l'ACC.
+- **ICM-20948 è fuori produzione**: PROCUREMENT riporta l'ultima spedizione al 30 ottobre 2026, già passata. Ne servono 3 (uno per pod, perché T10 usa l'accelerometro di entrambi, più uno di scorta): ordinali subito e accetta cloni/stock di distributori. Se non si trovano, il resto del kit funziona (ECG e PPG non dipendono dall'IMU), ma il test pod↔pod (riga 8) usa l'ACC.
 - Kit resistenze (riga 11): prendi anche resistenze **all'1 %** per il partitore.
 - ESP32-S3 **N8R8** (WROOM-1), **non** N16R8V: lo dice PROCUREMENT.
+- **Regolatore buck-boost 3,3 V** (riga 18), uno per pod: senza, la band non può stare a batteria in modo corretto (4,2 V sul pin 3V3 sono fuori specifica). Cablaggio in `BRINGUP_SOP.md` §0.
 - Un Mac non serve per G1: serve solo per compilare iOS.
 
 ## 2. Da fare adesso, senza hardware
@@ -37,7 +38,7 @@ Note sulla lista di PROCUREMENT:
 
 Segui `BRINGUP_SOP.md` nell'ordine; i punti dove serve qualcosa in più:
 
-1. **§0 Cablaggio.** Prima di dare corrente controlla col multimetro che nessun pin 3V3 sia in corto con GND e che i GPIO siano quelli della tabella (SDA 8, SCL 9, AD8232 su 1, INT PPG 5, INT IMU 6). Non usare GPIO 26-37 (flash SPI e PSRAM ottale della N8R8).
+1. **§0 Cablaggio.** Prima di dare corrente controlla col multimetro che nessun pin 3V3 sia in corto con GND e che i GPIO siano quelli della tabella (SDA 8, SCL 9, AD8232 su 1, LO+ 15, INT PPG 5, INT IMU 6, sync 10 solo nel banco a due pod e lasciato scollegato per T10). Non usare GPIO 26-37 (flash SPI e PSRAM ottale della N8R8). Con SDA a riposo il bus deve leggere ~3,3 V: ~1,8 V significa che il breakout MAX30102 tira le pull-up al suo 1,8 V (SOP §0). Cavo sulla porta **UART** della DevKit, non su quella **USB**.
 2. **§1 Flash e §2 nRF Connect.** Devono comparire il servizio di ricerca `A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C70` e le sette caratteristiche. Se manca, il firmware non è quello che credi (`CONFIG_SYNAPSE_FEATURE_RESEARCH_SERVICE`).
 3. **§1a Test di fabbrica.** Subito dopo il primo flash riuscito, con la band ferma sul tavolo e **senza elettrodi**: fai il flash con `--variant band-bench` (`uv run python scripts/build_and_flash_firmware.py --variant band-bench --port COM3 --clean --monitor`). In quella variante la modalità factory è già accesa: **non** devi abilitare `CONFIG_SYNAPSE_FACTORY_MODE` in menuconfig, e non c'è niente da rimettare a `n` a prova finita. Leggi `FACTORY RESULT: PASS|FAIL` (circa 13 s). Ogni riga `[FAIL]` dice quale controllo è fallito e con che numero. Se un sensore non parte, anche senza questa modalità il log di avvio elenca gli indirizzi I²C che rispondono. Mai provato su una scheda: i valori d'esempio nel SOP sono illustrativi.
 4. **Calibrazione per unità (USB seriale, con `CONFIG_SYNAPSE_FACTORY_MODE=y`).** Il seriale DIS è ora `SYN-` + 12 cifre del MAC completo: segnalo il valore stampato nel log `SYNAPSE_ID` e usalo come `SYNAPSE_FOREARM_SERIAL_ID`. Con la banda collegata via USB:
@@ -58,17 +59,26 @@ Segui `BRINGUP_SOP.md` nell'ordine; i punti dove serve qualcosa in più:
    `uv run python scripts/g1_measure.py noise data/processed/live_validation/synapse_live_<timestamp>.xdf --verified-by "<nome>"`
    Il validatore potrà segnare FAIL sui gate di HR e qualità perché non c'è un battito: è atteso, interessa solo l'XDF. Se il file non viene scritto, registra con LabRecorder (SOP §5).
 7. **§4a.2 Gain (opzionale per G1, obbligatorio per il prodotto).** Fuori dal corpo, imposta il generatore a **1 Vpp**, sinusoide a 10 Hz: il **partitore 1000:1** (resistenze all'1 %) porta **1 mVpp agli elettrodi** (RA e LA, con RL a massa del partitore). Non impostare il generatore a 1 mVpp: dopo il partitore sarebbero 1 µVpp. Registra 60 s e poi:
-   `uv run python scripts/g1_measure.py gain <xdf1> <xdf2> <xdf3> --freq 10 --applied-mvpp 1 --configured-gain <gain-attualmente-in-uso> --verified-by "<nome>" > data/calibration/gain.json`
+   `New-Item -ItemType Directory -Force data/calibration` e poi
+   `uv run python scripts/g1_measure.py gain <xdf1> <xdf2> <xdf3> --freq 10 --applied-mvpp 1 --configured-gain <gain-attualmente-in-uso> --verified-by "<nome>" | Out-File -Encoding utf8 data/calibration/gain.json`
+   (in PowerShell 5.1 `>` scriverebbe UTF-16; in bash basta `> data/calibration/gain.json`).
    `--applied-mvpp 1` è il segnale **agli elettrodi** (1 mVpp), non quello letto sul generatore (1 Vpp): passa `1`, non `1000`. `<gain-attualmente-in-uso>` è il gain che la banda sta usando adesso (quello del record NVS, o 1100 se non è ancora calibrata): senza questo valore il numero calcolato è sbagliato. Lo strumento stampa JSON su stdout: reindirizzalo esattamente come sopra in `data/calibration/gain.json`, l'unico percorso usato anche da `factory_calibrate.py --gain-json` (passo 4). Il risultato contiene `gain_measured` e `sdkconfig_ecg_gain`: passa quest'ultimo a `factory_calibrate.py --gain-json`. **Non** serve più ricompilare per ogni unità: il gain misurato vive nel record NVS. `CONFIG_SYNAPSE_ECG_GAIN` resta il default di fabbrica e `ecg_config.gain_measured` in `hardware.yaml` resta documentazione. Lo strumento rifiuta un flusso saturato o senza la sinusoide, invece di dare un numero.
 8. **Tabella G1 di PROCUREMENT.** Le righe 3, 4, 8, 9, 11 le scrive il validatore. Solo le righe **1 e 2** (corrente a riposo e in streaming misurate a mano) vanno in un file JSON passato con `--bench-values <file>` insieme a `--verified-by "<nome>"`: il validatore rifiuta qualsiasi altra chiave. Le righe 5 e 6 (HR e RMSSD) non si mettono lì: i riferimenti umani vanno in `validation.manual_hr_bpm` e `validation.ground_truth_ecg_path` di `--session-overrides`, e la firma indipendente **deve** venire da `--verified-by` in riga di comando (un `verified_by` dentro l'overlay non può firmare la propria misura). La riga 7 la calcola il gate di qualità; la 10 è N/A a G1. Usa `--gate-report <percorso>` per tenere un report per ogni tentativo: `gate_report.json` non si scrive mai a mano. HR contro il conteggio manuale (riga 5): 30 s di polso contati con un timer mentre il PPG registra.
 9. **Prima accensione: cosa leggere nel log (MVP-2.19, mai provato su scheda).** Nessuna di queste cose è stata osservata: sono i punti in cui il codice dice di aver cambiato comportamento, e la scheda può smentirlo.
    - **Un sensore che smette di rispondere** compare una volta sola come `<sensore>: 50 reads in a row failed (last: ...): its stream has stopped`, e come `<sensore> answers again` quando torna. Il contatore `read_errors` dello Status continua a salire; un buco nella `sequence` (campo `dropped` del frame raw) segna ogni lettura persa. Scollegare SDA di proposito per 2 secondi e ricollegare è il modo più rapido per vederlo.
-   - **Bus I2C dopo un timeout:** `transfer timed out: I2C bus reset ...`. Se dopo quel reset il bus resta morto, lo slave tiene SDA basso e serve il bus-clear a 9 impulsi, che non c'è (nota `ponytail:` in `synapse_i2c.c`): è il segnale per scriverlo.
+   - **Bus I2C dopo un timeout:** `transfer timed out: I2C bus reset ...`. Il reset fa già il bus-clear hardware dell'ESP32-S3 (verificato nel sorgente IDF in MVP-2.20, mai su un bus vero): se dopo il reset il bus resta morto, lo slave tiene SDA basso anche così, e serve togliere corrente al sensore.
    - **IMU dopo un warm reset:** premere EN (non staccare l'USB) più volte di fila; l'IMU deve ripartire sempre. Prima della correzione restava morta finché non si toglieva la corrente.
    - **Collisione ECG e batteria sull'ADC1:** `adc_oneshot_read` restituisce `ESP_ERR_TIMEOUT` se l'unità è occupata (letto nel sorgente IDF). Le immagini bench non leggono più l'ADC della batteria (nessun partitore, nessuna collisione); se si monta il partitore e si accende `CONFIG_SYNAPSE_BATTERY_DIVIDER_FITTED`, conta i buchi ECG a 1 Hz sul `dropped`: sono la misura.
    - **Batteria:** con la DevKit su USB il livello batteria deve essere "non disponibile" (BAS silenzioso, `battery = -1` sul POWER), non una percentuale.
    - **Watchdog:** il timeout è 30 s (`CONFIG_ESP_TASK_WDT_TIMEOUT_S`) e sul bench segnala soltanto (`Task watchdog got triggered` con il nome del task); l'immagine product riavvia. Se 30 s sono troppi per decidere che un sensore è appeso, si abbassa dopo aver misurato quanto dura il boot più lungo.
-   - **GPS (solo band-full/product):** sospetto, **non verificato sul foglio dati**: il modulo MAX-M10S potrebbe partire a 9600 baud mentre il firmware apre la UART a 115200 (`Kconfig`) senza configurare il baud del modulo, e i messaggi UBX-CFG-MSG/RATE (legacy) potrebbero non essere supportati dall'M10. Non è nel kit G1.
+   - **GPS (solo band-full):** da MVP-2.21 la band apre la UART a 9600 baud (default del MAX-M10S), invia un UBX-CFG-VALSET (NAV-PVT a 1 Hz, NMEA spento, UART1 a 115200, solo RAM) a 9600 e di nuovo a 115200, e passa a 115200. Il frame è verificato sull'host (`tests/test_ubx_cfg_host.py`), non su un modulo. Non è nel kit G1.
+9b. **Cose nuove di MVP-2.21 da vedere alla prima accensione (mai provate su scheda).**
+   - **Shell di calibrazione** (`band-bench`): dopo `SYNAPSE calibration shell ready` scrivi `help` e premi Invio: deve rispondere. Prima di MVP-2.21 la shell usciva subito (nessun driver UART) e `factory_calibrate.py` non poteva calibrare nessuna unità.
+   - **Nessuna perdita al boot:** il primo Status dopo la connessione deve avere `ring_overflow = 0`. Prima i sensori partivano prima di BLE e del montaggio FIT e la coda si riempiva in ~0,4 s a ogni accensione.
+   - **`link_start`:** stacca la connessione da nRF Connect e riconnettiti: il primo frame raw di ogni stream ha `sequence = 0` e il bit 2 di `flags` alto; il primo frame feature il bit 4. Il validatore lo conta in `drops_by_reason.link_reconnects`, non come perdita.
+   - **Stack del main:** dopo 30 s il log stampa `main stack: N bytes never used of 8192`. Se N è sotto ~1000, alza `CONFIG_ESP_MAIN_TASK_STACK_SIZE`; se è sopra ~5000, si può riportare a 4096.
+   - **OTA su una band flashata via USB:** il log dice `running the factory app, nothing to confirm` (prima: `OTA init failed`). Un'immagine OTA in attesa di conferma viene confermata dopo 10 s senza perdite a partire dal ventesimo secondo; un reset prima di allora la riporta all'immagine precedente (il bootloader, non un contatore).
+   - **ECG assente:** con l'AD8232 scollegato, dopo qualche secondo il bit 5 (`ecg_signal_absent`) di feature e Status va alto.
 10. **Soak (6 ore, a batteria):** usa il comando eseguibile di PROCUREMENT, `uv run python scripts/bench_suite.py soak --live --manifest data/sessions/<data>/manifest.json --duration 21600 --calibration-record <serial>.transport.json`: è il bench suite a scrivere `evidence/T12_*.json`, non il solo validatore.
 
 ## 4. Cosa aspettarsi, in base a ciò che è già misurato

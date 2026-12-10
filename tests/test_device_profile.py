@@ -87,7 +87,9 @@ def test_the_configured_image_is_the_one_that_allows_configuration() -> None:
     # The flashed image is a bringup choice; hardware.yaml must not carry a
     # second copy that can disagree with what is on the band.
     assert "build_variant" not in hw["pods"][0]
-    variant = bring["bringup"]["firmware"]["build_variant"]
+    from scripts.bench_suite import expected_build_variant  # noqa: PLC0415
+
+    variant = expected_build_variant(bring["bringup"])  # ${SYNAPSE_BUILD_VARIANT:-band-bench}
     assert variant == "band-bench"
     defaults_file = variant.removeprefix("band-")
     defaults = (ROOT / "firmware" / "esp32_band" / f"sdkconfig.defaults.{defaults_file}").read_text(

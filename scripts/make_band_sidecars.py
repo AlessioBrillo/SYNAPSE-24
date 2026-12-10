@@ -68,6 +68,23 @@ def unpack(blob: bytes) -> list[tuple[int, bytes]]:
 # --------------------------------------------------------------------------- the raw session
 
 
+def _set_link_start(frames: list[tuple[int, bytes]], index: int) -> None:
+    ms, raw = frames[index]
+    header, values = codec.decode_frame(raw)
+    frames[index] = (
+        ms,
+        codec.encode_frame(
+            header.stream,
+            header.sequence,
+            header.timestamp_us,
+            header.flags | codec.FLAG_LINK_START,
+            header.sample_format,
+            values,
+            dropped=header.dropped,
+        ),
+    )
+
+
 def raw_session() -> list[tuple[int, bytes]]:
     """60 s of ECG, PPG and the three IMU streams, with one fault of each kind."""
     streams = fx._session(SECONDS)
@@ -82,6 +99,12 @@ def raw_session() -> list[tuple[int, bytes]]:
     ecg[:] = [*ecg[:reboot_at], *[(shift + ms, raw) for ms, raw in restarted]]
     # (2) ECG: four consecutive frames never arrive (after the restart, so the gap is its own).
     del ecg[reboot_at + 30 : reboot_at + 34]
+
+    # Contract 2.4: the first frame of every stream on a link carries link_start, and a band that
+    # rebooted is on a new link too.
+    for frames_of in streams.values():
+        _set_link_start(frames_of, 0)
+    _set_link_start(ecg, reboot_at)
 
     # (3) PPG: the band reports 9 samples it dropped before one frame.
     ppg = streams[codec.RawStream.PPG]
@@ -129,7 +152,7 @@ def l1_session() -> list[tuple[int, bytes]]:
         if second in (20, 21):
             sequence += 1  # two frames lost on the link
         values: dict[str, int | None] = {
-            "flags": 4,  # transmitting
+            "flags": 4 | (0x10 if second == 0 else 0),  # transmitting (+ link_start, contract 2.4)
             "sequence": sequence & 0xFFFF,
             "t_dev_ms": second * 1000,
             "heart_rate_bpm": 60 + (second % 21),

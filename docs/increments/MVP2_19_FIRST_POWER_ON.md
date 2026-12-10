@@ -1,6 +1,6 @@
 # MVP-2.19 — First power-on: faults visible and recoverable, Averyn on contract 2.3
 
-**Status:** implementation on branch `feat/mvp2-19-first-power-on`; hardware verification (G1) still open.
+**Status:** merged 2026-12-07 (SYNAPSE #117, Averyn #220); hardware verification (G1) still open.
 No board, sensor, radio, phone or person was used. Everything below is **in source and on the host**; the
 ESP-IDF-only files are guarded by source checks and compiled only by the `firmware-band` pipeline step
 (this Windows host cannot run it: ~400 MB of free RAM).
@@ -18,7 +18,7 @@ contract versions behind and could not tell a modelled power from a measured one
 |---|---|---|
 | AD8232 on the ADC, polled at 500 Hz | Jitter of the sampling instant, one-shot reads, uncalibrated gain. | Fine for G1 (the gain is measured at §4a.2). A product needs an AFE with its own ADC (MAX30003 / ADS1292R class). Not now. |
 | MAX30102 | Built for the finger; on the wrist in reflection with red/IR only, HR is at risk (G1 row 5). | Measure first. A product needs a green LED (MAX86141 / MAX30101 class). |
-| ICM-20948 | EOL (last ship 30 Oct 2026). | Buy 2 now; the ICM-42688-P driver (FIFO + interrupt) is MVP-2.20, not mixed with these fixes. |
+| ICM-20948 | EOL (last ship 30 Oct 2026). | Buy now (3 since MVP-2.21); the ICM-42688-P driver (FIFO + interrupt) is not mixed with these fixes (candidate: MVP-2.22). |
 | INA219 | Right for the bench. | The product needs a fuel gauge (MAX17048 class). |
 | Architecture | One polled task per sensor, CPU fixed at 240 MHz, no `esp_pm`: incompatible with the 5 mW G3 target. | FIFO + interrupt + batching + light sleep is its own increment, after the G1 measurements. |
 | Security | Just Works, no bonding, unencrypted control point (PDR-02). | Accepted for the bench only. |
@@ -87,5 +87,5 @@ contract versions behind and could not tell a modelled power from a measured one
 - Averyn: the model flag stops at its shared module; its backend summary, API and web view do not show it.
 - Averyn: the new 2.3 sections of the consumer vectors are vendored and hashed but not replayed.
 - Left out on purpose: OTA confirmation window (the image is confirmed at the first check after 30 s), the
-  variant tag in the boot log, the NimBLE init order, TEMP/GPS on BLE, bonding, the OTA transport, RR.
+  the NimBLE init order (fixed in MVP-2.21), TEMP/GPS on BLE, bonding, the OTA transport, RR.
 - No cross-repository check exists: the two repositories can drift apart again.

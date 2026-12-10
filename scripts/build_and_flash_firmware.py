@@ -460,7 +460,11 @@ def main() -> int:
     bringup = yaml.safe_load(
         (ROOT / "config" / "hardware_bringup.yaml").read_text(encoding="utf-8")
     )["bringup"]["firmware"]
-    variant = args.variant or bringup.get("build_variant", "band-bench")
+    variant = args.variant or re.sub(
+        r"\$\{(\w+):-([^}]*)\}",
+        lambda m: os.environ.get(m.group(1)) or m.group(2),
+        str(bringup.get("build_variant", "band-bench")),
+    )
     port = args.port or os.environ.get("SYNAPSE_FOREARM_SERIAL") or bringup.get("port") or "COM3"
     port = re.sub(r"\$\{[^}]*:-?([^}]*)\}", r"\1", str(port)) or "COM3"
     baud = args.baud or int(bringup.get("baud", 921600))

@@ -51,11 +51,20 @@ static inline bool synapse_cfg_ppg_codes_ok(unsigned sample_rate, unsigned pulse
 }
 
 /** ICM-20948 full-scale ranges and output rates (base rates 1125 Hz accel, 1100 Hz gyro, divider >= 1). */
+/* A poll rate the 1 ms FreeRTOS tick can keep: the task period is 1000/rate ms in whole ticks, so
+ * 300 Hz ran at 333 Hz and anything above 500 Hz at 1000 Hz while the stream metadata still said
+ * the configured rate. Capped at 100 Hz: the chip samples at about twice the poll rate (imu_odr.h).
+ * One task polls accel and gyro, so the two rates are one. */
+static inline bool synapse_cfg_imu_poll_hz_ok(int hz)
+{
+    return hz >= 1 && hz <= 100 && 1000 % hz == 0;
+}
+
 static inline bool synapse_cfg_imu_ok(int accel_fsr_g, int gyro_fsr_dps, int accel_odr_hz, int gyro_odr_hz)
 {
     const bool a = accel_fsr_g == 2 || accel_fsr_g == 4 || accel_fsr_g == 8 || accel_fsr_g == 16;
     const bool g = gyro_fsr_dps == 250 || gyro_fsr_dps == 500 || gyro_fsr_dps == 1000 || gyro_fsr_dps == 2000;
-    return a && g && accel_odr_hz >= 1 && accel_odr_hz <= 1125 && gyro_odr_hz >= 1 && gyro_odr_hz <= 1100;
+    return a && g && synapse_cfg_imu_poll_hz_ok(accel_odr_hz) && gyro_odr_hz == accel_odr_hz;
 }
 
 #endif /* SYNAPSE_CONFIG_LIMITS_H */

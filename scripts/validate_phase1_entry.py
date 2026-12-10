@@ -32,7 +32,7 @@ from typing import Any
 import numpy as np
 import yaml
 
-from synapse24.config.loader import load_hardware_config_from_path
+from synapse24.config.loader import _expand_env_vars, load_hardware_config_from_path
 from synapse24.contracts_generated import UUIDS as CONTRACT_UUIDS
 
 # Add src and the repo root to path (the latter for scripts.calibration_record).
@@ -117,11 +117,14 @@ def expected_build_variant(bring: dict[str, object]) -> str:
 
     An absent variant is a configuration error, not an implicit `band-bench`:
     the bringup config is the source of truth for which image is on the band.
+    A ``${VAR:-default}`` value is expanded here, because not every caller expands the
+    config: an AD0-high band is selected with ``SYNAPSE_BUILD_VARIANT=band-bench-ad0``,
+    never by editing the tracked file on the bench.
     """
     firmware = bring.get("firmware")
     if not isinstance(firmware, dict):
         raise ValueError("bringup.firmware must be a mapping with build_variant")  # noqa: TRY004
-    variant = str(firmware.get("build_variant") or "").strip()
+    variant = str(_expand_env_vars(str(firmware.get("build_variant") or ""))).strip()
     if not variant:
         raise ValueError("bringup.firmware.build_variant is required for a live run")
     return variant
@@ -2208,6 +2211,7 @@ class Phase1Validator:
             self.raw_ingestor.decoder.dropped_sample_summary() if self.raw_ingestor else {}
         )
         restarts = self.raw_ingestor.decoder.restart_summary() if self.raw_ingestor else {}
+        reconnects = self.raw_ingestor.decoder.reconnect_summary() if self.raw_ingestor else {}
         throughput = int(self.raw_ingestor.decoder.estimated_bytes()) if self.raw_ingestor else 0
         mtu_value = getattr(self.client, "mtu", None) if self.client is not None else None
 
@@ -2282,6 +2286,8 @@ class Phase1Validator:
                 "pod_reported_samples": dropped_samples,
                 "decode_rejected": rejected,
                 "reconnect_restarts": restarts,
+                # Contract 2.4: the link dropped and came back, the band did not reboot.
+                "link_reconnects": reconnects,
             },
             "measurements": {
                 # 1: bench PSU / power meter, recorded by hand.

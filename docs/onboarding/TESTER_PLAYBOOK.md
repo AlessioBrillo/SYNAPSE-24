@@ -69,7 +69,7 @@ Prima di dare corrente, controlla fisicamente ogni pezzo. Segna ogni riga con OK
 | 7 | INA219 | Controlla l'indirizzo 0x40 e lo shunt 0,1 Ω | Deve rispondere sull'I²C |
 | 8 | Elettrodi | Confezione integra | Monouso, pelle integra |
 
-Prima di alimentare: con il multimetro verifica che **3V3 non sia in corto con GND** e che i pin usati siano quelli giusti: SDA **8**, SCL **9**, ECG **1**, INT PPG **5**, INT IMU **6**, lead-off **15**, sync **10**. Non usare mai i GPIO 26-37: su questa scheda sono flash e PSRAM. Il pin map lo verifica T03 dal log `answers`: non è una riga da firmare a mano in T01.
+Prima di alimentare: con il multimetro verifica che **3V3 non sia in corto con GND** e che i pin usati siano quelli giusti: SDA **8**, SCL **9**, ECG **1**, INT PPG **5**, INT IMU **6**, lead-off **15**, sync **10**. Non usare mai i GPIO 26-37: su questa scheda sono flash e PSRAM. T03 verifica dal log `answers` quali indirizzi I²C rispondono, non il pin map: il controllo dei pin col multimetro è tuo, ed è il motivo di questa riga.
 
 Dove scriverlo: la tabella con OK/KO in `data/live_validation/incoming_<data>.json`. I **valori misurati** che T01 deve poter controllare vanno invece in `data/live_validation/incoming_observations.json` (percorso alternabile con la variabile d'ambiente `SYNAPSE_INCOMING_OBSERVATIONS`):
 
@@ -105,7 +105,7 @@ Perché: un `sdkconfig` vecchio conserva valori vecchi (ad esempio il gain). È 
 uv run python scripts/build_and_flash_firmware.py --variant band-bench --port COM3 --clean --monitor
 ```
 
-   Il `--monitor` apre `idf.py monitor` e tiene occupata la porta: **chiudi il monitor (Ctrl+]) prima di qualunque comando successivo** che usa `--port COM3` (calibrazione, factory dump). Se l'IMU è cablata con AD0 alto (0x69), **è il responsabile a scegliere la variante**: ti consegna la banda già flashata con l'immagine `band-bench-ad0`, che lui compila con `uv run python scripts/build_and_flash_firmware.py --variant band-bench-ad0 --port COM3 --clean --monitor`. Tu non modifichi `build_variant`, `config/hardware_bringup.yaml`, Kconfig o l'indirizzo nel log: se la boot log dice `0x68` su una scheda AD0-alto, fermati e segnala che è stata flashata l'immagine sbagliata (vedi T03).
+   Il `--monitor` apre `idf.py monitor` e tiene occupata la porta: **chiudi il monitor (Ctrl+]) prima di qualunque comando successivo** che usa `--port COM3` (calibrazione, factory dump). Se l'IMU è cablata con AD0 alto (0x69), **è il responsabile a scegliere la variante**: ti consegna la banda già flashata con l'immagine `band-bench-ad0`, che lui compila con `uv run python scripts/build_and_flash_firmware.py --variant band-bench-ad0 --port COM3 --clean --monitor`, e ti dice di impostare nella shell `$env:SYNAPSE_BUILD_VARIANT = "band-bench-ad0"` prima dei comandi di T03 e T04 (altrimenti si aspettano `band-bench` e falliscono). Tu non modifichi `build_variant`, `config/hardware_bringup.yaml`, Kconfig o l'indirizzo nel log: se la boot log dice `0x68` su una scheda AD0-alto, fermati e segnala che è stata flashata l'immagine sbagliata (vedi T03).
 
 3. Nel log devi vedere, nell'ordine:
    - `port 0 up: SDA=8 SCL=9`

@@ -13,10 +13,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "driver/uart.h"
+#include "driver/uart_vfs.h"
 #include "esp_log.h"
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "sdkconfig.h"
 #include "synapse_calibration.h"
 #include "synapse_identity.h"
 
@@ -311,6 +314,16 @@ static void cli_task(void *arg) {
 }
 
 void synapse_factory_cli_start(void) {
+    // stdin on the console UART is non-blocking until a driver owns it: fgets() met an empty FIFO,
+    // returned NULL and the shell exited at once (uart_vfs.c). Install the driver and route the
+    // VFS through it, so a read blocks until the operator types a line.
+    const uart_port_t port = (uart_port_t)CONFIG_ESP_CONSOLE_UART_NUM;
+    esp_err_t err = uart_driver_install(port, 256, 0, 0, NULL, 0);
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {  // INVALID_STATE: already installed
+        ESP_LOGE(TAG, "console UART driver: %s; the calibration shell is off", esp_err_to_name(err));
+        return;
+    }
+    uart_vfs_dev_use_driver(CONFIG_ESP_CONSOLE_UART_NUM);
     synapse_calibration_defaults(&s_cal);
     if (synapse_calibration_load(&s_cal) != ESP_OK) {
         ESP_LOGW(TAG, "no calibration record (or it belongs to another band): editing a new one");

@@ -501,11 +501,13 @@ VARIANT_IMU_ADDR: dict[str, int] = {
 
 
 def expected_build_variant(bring: dict[str, object]) -> str:
-    """The build variant the bringup config says this unit runs."""
+    """The build variant the bringup config says this unit runs (``${VAR:-default}`` expanded)."""
+    from synapse24.config.loader import _expand_env_vars  # noqa: PLC0415
+
     firmware = bring.get("firmware")
     if not isinstance(firmware, dict):
         raise ValueError("bringup.firmware must be a mapping with build_variant")  # noqa: TRY004
-    variant = str(firmware.get("build_variant") or "").strip()
+    variant = str(_expand_env_vars(str(firmware.get("build_variant") or ""))).strip()
     if not variant:
         raise ValueError("bringup.firmware.build_variant is absent or empty")
     return variant

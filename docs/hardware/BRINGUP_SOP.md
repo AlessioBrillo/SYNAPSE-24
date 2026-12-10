@@ -51,8 +51,8 @@ the generator/bench alternative.
 
 ESP32-S3 DevKitC-1 ← sensor breakouts. **I²C on GPIO 8 (SDA) / 9 (SCL)** —
 these values are asserted by `tools/check_contract.py` against both the
-manifest and the firmware. Do not substitute 21/22: those pins are unusable on
-octal-PSRAM S3 modules.
+manifest and the firmware. Do not substitute the classic ESP32 pair 21/22: GPIO 22-25 do not
+exist on the S3 (21 does, and is free).
 
 | Signal | GPIO |
 |---|---|
@@ -71,10 +71,26 @@ octal-PSRAM S3 modules.
 > The pin map is `config/hardware.yaml` / `firmware/esp32_band/config/Kconfig`;
 > `tests/test_firmware_first_light.py` fails if two functions share a pin or one lands on 26-37.
 
+**Power path on battery (every on-body step and the soak):**
+
+```
+LiPo+ ─► INA219 VIN+ │ INA219 VIN− ─► buck-boost VIN │ buck-boost 3V3 OUT ─► DevKit 3V3 pin
+LiPo− ─────────────── GND (INA219, buck-boost, DevKit, every sensor) ────────────────────
+```
+
+- The regulator is a **3.3 V buck-boost** (PROCUREMENT row 18). A charged cell is 4.2 V, above
+  the ESP32-S3's 3.6 V limit, so it never goes on the 3V3 pin directly; on the 5V pin the
+  DevKit's LDO drops out as the cell falls below ~3.6 V and the rail sags.
+- **USB unplugged** while the regulator feeds 3V3: with both, the DevKit's LDO and the module
+  drive the same rail. Flash and configure on USB with the battery disconnected, then swap.
+- The INA219 sits on the **battery side**, so it measures what the cell delivers (regulator
+  losses included), which is what the soak runtime depends on.
+- The battery divider (GPIO 4) is not wired on the bench: the bench images report the battery
+  as not available.
+
 **INA219 goes in series with the rig's supply, not on a tap.** The monitor
 measures the current through its shunt: battery+ → INA219 `VIN+`, INA219
-`VIN−` → the rail that feeds the ESP32-S3 and every sensor (or the ESP32's
-`5V/VIN` input if you ring-fence the MCU only — document which you did). With
+`VIN−` → the regulator that feeds the ESP32-S3 and every sensor (diagram above). With
 only the I²C wires attached the POWER stream will happily report `0 mA`, and a
 zero reading is indistinguishable from a working measurement. Before the first
 session, verify the reading against a **known load** (a resistor drawing a
@@ -85,7 +101,15 @@ generates the C macros the driver uses, and `tools/check_contract.py` fails on
 drift. Do not edit Kconfig to change a shunt: change the contract.
 
 Add 4.7 kΩ pull-ups on SDA/SCL if your breakouts do not include them — a
-missing pull-up presents as `ESP_ERR_NOT_FOUND` on the PPG PART_ID.
+missing pull-up presents as `ESP_ERR_NOT_FOUND` on the PPG PART_ID. **The common purple
+MAX30102 breakout pulls SDA/SCL up to its own 1.8 V regulator**: on a 3.3 V bus the other
+parts may not read a 1.8 V high reliably. Check with the multimeter (SDA idle, nothing
+transmitting): if it reads ~1.8 V, cut or remove that breakout's pull-ups (or move them to
+3.3 V) and keep the 4.7 kΩ to 3V3.
+
+**USB port.** The DevKitC-1 has two: use the one marked **UART** (USB-to-UART bridge) for
+flashing, the monitor and the factory shell, which all live on UART0. The native **USB**
+port only mirrors the log (`CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG`).
 
 Electrodes: RA (red) proximal near the elbow, LA (yellow) distal near the
 wrist, RL (green) on a bony prominence as reference. Clean the skin with
@@ -248,7 +272,9 @@ uv run python scripts/build_and_flash_firmware.py --variant band-bench-ad0 \
 and `tools/check_contract.py` verifies that a firmware build profile exists for
 each one. The boot log must print `SYNAPSE_ID` **and** the I²C line showing
 `0x69 answers (ICM-20948)`; a `0x68` boot log on an AD0-high breakout means the
-wrong image was flashed. The address is wiring, not calibration: it is not part
+wrong image was flashed. Every later check (T03, T04) compares the image with
+`bringup.firmware.build_variant`, which reads `SYNAPSE_BUILD_VARIANT`: set
+`SYNAPSE_BUILD_VARIANT=band-bench-ad0` in the shell for this unit (no tracked file is edited). The address is wiring, not calibration: it is not part
 of the per-unit NVS record.
 
 The **factory test** is the whole check of an assembled band in one run. It is
@@ -294,7 +320,7 @@ Point `nRF Connect` (or the host client) at the research service
 ECG, PPG, ACC, GYRO, MAG, POWER, SYNC. Only **six notify** characteristics are
 subscribable (ECG, PPG, ACC, GYRO, MAG, POWER). SYNC is READ/WRITE — clock sync
 is an explicit read/write, not a subscription: do **not** subscribe to it for
-notify, the validator refuses it (`scripts/validate_phase1_entry.py:404-417`).
+notify, the validator refuses it (`_subscribe_characteristics` in `scripts/validate_phase1_entry.py`).
 
 If the service is absent, the firmware is not the one you think it is: the
 research service is registered only when `CONFIG_SYNAPSE_FEATURE_RESEARCH_SERVICE=y`,
@@ -407,8 +433,27 @@ for €0:
    attainable — pods on different body sites (head vs forearm) see different
    motion and will never correlate, whatever the clocks do.
 2. Flash both with `band-bench`; they advertise as two `SYNAPSE-BAND` devices.
-3. Subscribe to ECG+PPG+ACC on both; record both pods simultaneously (two
-   recorders, or one PC with two BLE adapters). **T10 needs at least 30 minutes
+3. Record both pods **at the same time on the same PC**: both XDFs must carry the
+   same host LSL clock, so two PCs cannot produce T10. One BLE adapter holds both
+   links (a central can keep several connections). Run two validator processes,
+   each bound to one pod by its address, the second started after the first is
+   streaming (a connected pod stops advertising, so the second scan sees only the
+   other one):
+
+   ```powershell
+   # shell 1
+   $env:SYNAPSE_FOREARM_BLE = "<address of pod A>"
+   uv run python scripts/validate_phase1_entry.py --live-hardware --manifest <bench manifest A> --config config/hardware_bringup.yaml --duration 2100
+   # shell 2, once pod A streams
+   $env:SYNAPSE_FOREARM_BLE = "<address of pod B>"
+   uv run python scripts/validate_phase1_entry.py --live-hardware --manifest <bench manifest B> --config config/hardware_bringup.yaml --duration 2100
+   ```
+
+   Each XDF's streams carry their pod's serial in `source_id`, and the tool below
+   refuses two files with the same one. **Never run on a board:** whether two
+   LabRecorder instances on one PC each record only their own pod's streams is
+   unverified; if one XDF holds both pods, stop and record with one LabRecorder
+   selecting both pods' ACC streams instead. **T10 needs at least 30 minutes
    of overlap** — a shorter capture returns no residual, not a pass. Then
    compute the residual:
 
@@ -425,10 +470,10 @@ for €0:
    `sync.tier_budgets.T0.max_residual_drift_ms` in `config/hardware.yaml`
    (10 ms today). **≤10 ms over ≥30 min PASSES** the sync precondition for the
    Cerelog order.
-4. The wired-sync line (GPIO 10 between the pods, not GPIO 27: a flash pin on the N8R8) is driven by the hub-side
-   driver already compiled into band-core, but *emitting* the pulse is a G2
-   feature (real head pod, second body site): for the bench measurement above
-   leave GPIO 10 unconnected.
+4. **No wire between the pods for T10.** The wired-sync line (GPIO 10; not GPIO 27, a flash pin
+   on the N8R8) has a hub-side driver compiled into band-core, but
+   *emitting* the pulse is a G2 feature (real head pod, second body site): leave
+   GPIO 10 unconnected. (`PROCUREMENT.md` used to say to wire it: corrected in MVP-2.21.)
 
 Attach the tool's `pod_pair_sync.json` (or `evidence/T10_*.json`) to the gate
 report — `PROCUREMENT.md` treats the pod↔pod number, not pod↔host, as the
@@ -460,7 +505,7 @@ exit 0 on PASS / 1 on FAIL):
    The tool reports `true_noise_uv == std_uv`: the firmware already divides by
    the configured (calibrated) gain, so the wire number is the electrode-referred
    figure; a second gain correction would double-correct it
-   (`scripts/g1_measure.py:104-117`). The provisional 30 µV bound applies to this
+   (`noise_floor_uv` in `scripts/g1_measure.py`). The provisional 30 µV bound applies to this
    wire value. The bound comes from the AD8232 datasheet input
    noise (of the order of 100 µVpp ≈ 15 µV rms) plus margin for the ESP32 ADC; it is an
    estimate, not a measurement. If the first real run misses it, record the value,
@@ -478,11 +523,16 @@ exit 0 on PASS / 1 on FAIL):
    (mV applied)` for each:
 
    ```bash
+   mkdir -p data/calibration   # PowerShell: New-Item -ItemType Directory -Force data/calibration
    uv run python scripts/g1_measure.py gain <capture1.xdf> <capture2.xdf> <capture3.xdf> \
        --verified-by "<verifier>" \
        --applied-mvpp 1 --configured-gain <gain-currently-in-use> \
        > data/calibration/gain.json
    ```
+
+   In Windows PowerShell 5.1, `>` writes UTF-16: end the command with
+   `| Out-File -Encoding utf8 data/calibration/gain.json` instead (`factory_calibrate.py`
+   reads UTF-8 with or without a BOM).
 
    The three capture hashes and values are signed into `evidence/T15_*.json`;
    a single capture reports FAIL because repeatability cannot be proven.

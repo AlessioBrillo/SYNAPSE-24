@@ -296,9 +296,9 @@ void sensor_scheduler_get_stats(const sensor_scheduler_t* scheduler, uint32_t* s
 static void coordinator_timer_callback(void* arg) {
     sensor_scheduler_t* scheduler = (sensor_scheduler_t*)arg;
     if (!scheduler || !scheduler->coordinator_task) return;
-    BaseType_t higher_priority_task_woken = pdFALSE;
-    vTaskNotifyGiveFromISR(scheduler->coordinator_task, &higher_priority_task_woken);
-    portYIELD_FROM_ISR(higher_priority_task_woken);
+    // ESP_TIMER_TASK dispatch: this runs in the esp_timer task, not an ISR, so the task-context
+    // call is the right one (the FromISR + portYIELD_FROM_ISR pair is for interrupt context).
+    xTaskNotifyGive(scheduler->coordinator_task);
 }
 
 static void coordinator_task_fn(void* arg) {

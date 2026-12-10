@@ -48,12 +48,12 @@ the second pod) and **one 1000+ mAh cell for the G1 soak**. The 500 mAh cells
 are deliberately *not* the soak battery: at the kit envelope the centre of
 the range would kill a 6-hour run.
 
-| Draw | 500 mAh (bench cell) | 1000 mAh (soak cell) | 6 h SOP soak? |
-|---|---|---|---|
-| 150 mW (envelope floor) | ~12.3 h | ~24.6 h | yes |
-| 250 mW | ~7.4 h | ~14.8 h | yes |
-| 425 mW (kit model) | ~4.3 h | ~8.7 h | **only on the 1000 mAh cell** |
-| 600 mW (envelope ceiling) | ~3.1 h | ~6.2 h | marginal — measure first |
+| Draw | 500 mAh (bench cell) | 1000 mAh | 2000 mAh (soak cell, MVP-2.21) | 6 h SOP soak? |
+|---|---|---|---|---|
+| 150 mW (envelope floor) | ~12.3 h | ~24.6 h | ~49 h | yes |
+| 250 mW | ~7.4 h | ~14.8 h | ~29.6 h | yes |
+| 425 mW (kit model) | ~4.3 h | ~8.7 h | ~17.4 h | yes, on 1000 or 2000 mAh |
+| 600 mW (envelope ceiling) | ~3.1 h | ~6.2 h | ~12.3 h | **only on the 2000 mAh cell** (1000 mAh: ~5 h usable) |
 
 (1 Ah × 3.7 V = 3.7 Wh; runtime = Wh / draw.) These are **upper bounds**: they
 ignore the regulator's efficiency and the cell's cutoff voltage, so only about
