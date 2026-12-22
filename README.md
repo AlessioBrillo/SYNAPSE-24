@@ -36,7 +36,7 @@ value is marked as such, and nothing is called "working" until it has been measu
 |---|---|
 | Signal processing, host pipeline, firmware | Built and tested on public datasets, recorded signals and a simulated band |
 | Real hardware | **Never run on a board yet.** The parts are being bought; the first bench day is fully scripted |
-| Authoritative status | [`docs/hardware/STATUS.md`](docs/hardware/STATUS.md) — "What is proven" / "What is not proven" (latest increment: MVP-2.21, `docs/increments/MVP2_21_DAY_ONE_TRUTH.md`) |
+| Authoritative status | [`docs/hardware/STATUS.md`](docs/hardware/STATUS.md) — "What is proven" / "What is not proven" (latest increment: MVP-3.0, `docs/increments/MVP3_0_KIT2.md`; previous MVP-2.21, `docs/increments/MVP2_21_DAY_ONE_TRUTH.md`) |
 | Phase 0 baseline claims | `partial` |
 
 ## Start here

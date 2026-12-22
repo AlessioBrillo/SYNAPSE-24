@@ -4,8 +4,8 @@ This file is the authoritative status of the project. README, Roadmap,
 AGENTS.md, CONTRIBUTING.md and the compliance documents point here instead of
 keeping their own copy. If a number below changes, change it here first.
 
-**Latest increment:** MVP-2.21 (day-one truth: contract 2.4 `link_start` makes a reconnect a reconnect, the calibration shell reads its input, a boot no longer reports a loss, OTA confirms only after a real window, the battery power path and the T10 kit are documented). MVP-2.20 (arrival truth: the status frame names its firmware, Averyn shows an unavailable battery and a modelled power as such). MVP-2.19 (first power-on: every sensor fault becomes visible and recoverable, the battery is no longer invented on a USB DevKit, a hung task is on the watchdog, and the Averyn pin follows contract 2.3).
-**Last gate:** see `docs/increments/MVP2_21_DAY_ONE_TRUTH.md` for the exact
+**Latest increment:** MVP-3.0 (in progress; P1 only: audit decisions and the Kit 2.0 shopping list, documents only, `docs/increments/MVP3_0_KIT2.md`; nothing ran on a board). Previous: MVP-2.21 (day-one truth: contract 2.4 `link_start` makes a reconnect a reconnect, the calibration shell reads its input, a boot no longer reports a loss, OTA confirms only after a real window, the battery power path and the T10 kit are documented). MVP-2.20 (arrival truth: the status frame names its firmware, Averyn shows an unavailable battery and a modelled power as such). MVP-2.19 (first power-on: every sensor fault becomes visible and recoverable, the battery is no longer invented on a USB DevKit, a hung task is on the watchdog, and the Averyn pin follows contract 2.3).
+**Last gate:** see `docs/increments/MVP2_21_DAY_ONE_TRUTH.md` (MVP-3.0 P1 changes documents only) for the exact
 command sequence and result. MVP-2.18 (acceptance truth fixes: INA219 fallback, CLI arg
 forwarding, G1 report freshness, T08 non-blocking, serial normalisation) is recorded in
 `docs/increments/MVP2_18_ACCEPTANCE_TRUTH_FIXES.md`. MVP-2.17 (acceptance truth: T04b variant binding, soak
