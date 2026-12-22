@@ -28,21 +28,31 @@ host gate but in assumptions only a bench can test, and that several of them are
 | D5 | **G3 (5 mW) is a requirement of a future SoC**, not of this kit. The kit has only the measured 150–600 mW envelope. |
 | D6 | **Analysis lives in the SYNAPSE worker**, reading the Averyn raw sidecar; band features are for live display only. |
 | D7 | Code for `planned` hardware (head pod, in-ear, EEG/fNIRS, Cerelog, triage, GPS, tier FSM) is archived on the tag `archive/pre-3.0`, then removed from `master`. |
-| D8 | PPG peak interpolation now (no contract change); the 100 Hz question is decided after the bench. |
+| D8 | ~~PPG peak interpolation~~ **withdrawn**: the audit claimed it was missing, but `synapse_rr.c:139-151` already fits a parabola through the three samples around the peak. The 50 vs 100 Hz question is decided after the bench. |
 
 ## Plan
 
 | Step | What | State |
 |---|---|---|
 | P1 | Decisions written, Kit 2.0 shopping list (`PROCUREMENT.md`, `DECISIONS.md`, `DESIGN_FREEZE.md`) | **this commit** |
-| P2 | Scope cleanup behind the `archive/pre-3.0` tag | not started |
+| P2 | Scope cleanup behind the `archive/pre-3.0` tag (tag created) | **re-scoped, nothing deleted**: see below |
 | P3 | Contract 2.5: ECG 512 Hz, PPG 3 channels, no mag, `bioz` stream, `timestamp_us` = first sample; one Averyn re-pin | not started |
 | P4 | Drivers MAX30001, MAX30101, ICM-42688-P with host tests | not started |
-| P5 | PPG parabolic peak interpolation (`synapse_rr.c`) | not started |
+| P5 | ~~PPG parabolic peak interpolation~~ | **dropped**: already implemented |
 | P6 | Worker reads the Averyn sidecar; one HRV source of truth | not started |
 | P7 | Bench-day vertical slice (needs the kit) | blocked on P1–P6 and the order |
 
 **Ready for hardware means P1–P6 merged with the gate green.** P7 is the first measurement.
+
+## P2 finding: the cleanup is not a leaf deletion
+
+Mapping the importers showed the planned-hardware code is woven into the gate: `scripts/validate_phase1_entry.py`
+imports the tier state machine, `cerelog_eeg`, the clock models and the power budget; the Phase-0 baseline uses
+`sleep_edf`; `hardware/registry.py` imports every pod; `check_contract`, `export`, `worker` and the test fixtures
+mention the in-ear and fNIRS pods. Removing it is a multi-day refactor that cannot be verified on this host
+(the firmware step and parts of the C host gate do not run here), and it does not move the bench day closer.
+Decision: keep the `archive/pre-3.0` tag as the restore point, delete nothing now, and remove the code only when
+a change forces it (P3 for the contract, P4 for the drivers). PDR-07 / PDR-08 therefore stay open.
 
 ## Proven / not proven
 
@@ -55,4 +65,4 @@ host gate but in assumptions only a bench can test, and that several of them are
 
 - The in-tree firmware, SOP, tests and the G1 table still describe the AD8232 / MAX30102 / ICM-20948 smoke kit
   until P3–P4 replace them. Do not order from the old table.
-- PDR-07 and PDR-08 (Cerelog impedance, in-ear source) stop being open risks once P2 removes that code.
+- PDR-07 and PDR-08 (Cerelog impedance, in-ear source) stay open: the code is still there (see P2 finding).
