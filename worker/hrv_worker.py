@@ -26,6 +26,7 @@ import argparse
 import hashlib
 import json
 import logging
+import struct
 import sys
 from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime
@@ -247,6 +248,11 @@ def read_xdf_hrv(path: Path, window_s: float = 30.0) -> list[dict]:
         return []
 
     _name, _type, ts, series = selected
+    return _hrv_windows(kind, ts, series, window_s)
+
+
+def _hrv_windows(kind: str, ts: np.ndarray, series: np.ndarray, window_s: float) -> list[dict]:
+    """RMSSD/SDNN per window from one ECG or PPG series and its own timestamps (seconds)."""
     sig = series
     if sig.ndim > 1:
         # The band's PPG is [red, IR]: the infrared channel carries the pulse best, the first
@@ -299,6 +305,53 @@ def read_xdf_hrv(path: Path, window_s: float = 30.0) -> list[dict]:
             }
         )
     return out
+
+
+#: Averyn's raw sidecar: ``u16 length | i64 t_rx_ns | frame``, repeated (``scripts/make_band_sidecars.py``).
+SIDECAR_SUFFIX = ".synapse-raw.bin"
+_SIDECAR_RECORD = struct.Struct("<Hq")
+
+
+def read_sidecar_hrv(path: Path, window_s: float = 30.0) -> list[dict]:
+    """RMSSD/SDNN per window from the ECG of a raw band sidecar (ADR-0030, level L1R).
+
+    The beat instants come from the band's own clock, extended past its 32-bit wrap by the stream
+    decoder: a lost frame is a hole in the timeline, a reconnect (``link_start``) continues it.
+    The sidecar carries no wall clock, so ``window_start`` is **seconds since the recording started**
+    (``time_base: recording_s``), anchored like Averyn's own reader: arrival of the first ECG frame
+    minus the frame's duration, so the BLE latency (tens of ms) is inside the anchor. A band restart
+    mid-recording makes the band's clock ambiguous, so it is refused, not analysed across the break.
+    """
+    from synapse_device.codec import RawCodecError, RawStream
+
+    from synapse24.hardware.research_client import ResearchStreamDecoder, normative_stream_rates
+
+    blob = Path(path).read_bytes()
+    decoder = ResearchStreamDecoder()
+    first_sample_s: float | None = None
+    pos = 0
+    while pos + _SIDECAR_RECORD.size <= len(blob):
+        length, t_rx_ns = _SIDECAR_RECORD.unpack_from(blob, pos)
+        pos += _SIDECAR_RECORD.size
+        frame = blob[pos : pos + length]
+        if len(frame) < length:
+            break  # a truncated last record (the phone stopped mid-write) is not a frame
+        pos += length
+        try:
+            header = decoder.feed(frame)
+        except RawCodecError:
+            continue  # counted in decoder.frames_rejected; the hole shows in the timeline
+        if first_sample_s is None and header.stream is RawStream.ECG and header.sample_count:
+            duration_s = header.sample_count / normative_stream_rates()[RawStream.ECG]
+            first_sample_s = t_rx_ns * 1e-9 - duration_s
+
+    if decoder.restarts.get(RawStream.ECG, 0):
+        raise ValueError("the band restarted during the recording: its clock is not continuous")
+    values, times_us = decoder.arrays(RawStream.ECG)
+    if values.size < 2 or first_sample_s is None:
+        raise ValueError("no ECG frames in the sidecar")
+    times_s = (times_us - times_us[0]) * 1e-6 + first_sample_s
+    return _hrv_windows("ECG", times_s, values, window_s)
 
 
 # These three are the OFFLINE analysis of a recorded window, deliberately looser than the device's
@@ -479,8 +532,9 @@ def run_hrv_trends(job: Job, file_path: Path) -> JobResult:
             "source": "fit-file",
         }
     else:
+        is_sidecar = file_path.name.endswith(SIDECAR_SUFFIX)
         try:
-            windows = read_xdf_hrv(file_path)
+            windows = read_sidecar_hrv(file_path) if is_sidecar else read_xdf_hrv(file_path)
         except ValueError as exc:
             return JobResult(
                 job_id=job.job_id,
@@ -488,7 +542,12 @@ def run_hrv_trends(job: Job, file_path: Path) -> JobResult:
                 error=f"hrv_trends: {exc}",
                 algorithm_version="hrv-trends-py-v1",
             )
-        payload = {"windows": windows, "source": "xdf-file"}
+        payload = {
+            "windows": windows,
+            "source": "synapse-raw-sidecar" if is_sidecar else "xdf-file",
+        }
+        if is_sidecar:
+            payload["time_base"] = "recording_s"
 
     return JobResult(
         job_id=job.job_id,

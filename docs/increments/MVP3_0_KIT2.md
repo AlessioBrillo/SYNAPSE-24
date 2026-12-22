@@ -27,19 +27,19 @@ host gate but in assumptions only a bench can test, and that several of them are
 | D4 | **One pod.** The second pod (head-pod sync, G2) leaves the kit and the critical path. |
 | D5 | **G3 (5 mW) is a requirement of a future SoC**, not of this kit. The kit has only the measured 150–600 mW envelope. |
 | D6 | **Analysis lives in the SYNAPSE worker**, reading the Averyn raw sidecar; band features are for live display only. |
-| D7 | Code for `planned` hardware (head pod, in-ear, EEG/fNIRS, Cerelog, triage, GPS, tier FSM) is archived on the tag `archive/pre-3.0`, then removed from `master`. |
+| D7 | Code for `planned` hardware (head pod, in-ear, EEG/fNIRS, Cerelog, triage, GPS, tier FSM) is kept restorable by the local tag `archive/pre-3.0`; removal is deferred (see P2 finding). |
 | D8 | ~~PPG peak interpolation~~ **withdrawn**: the audit claimed it was missing, but `synapse_rr.c:139-151` already fits a parabola through the three samples around the peak. The 50 vs 100 Hz question is decided after the bench. |
 
 ## Plan
 
 | Step | What | State |
 |---|---|---|
-| P1 | Decisions written, Kit 2.0 shopping list (`PROCUREMENT.md`, `DECISIONS.md`, `DESIGN_FREEZE.md`) | **this commit** |
+| P1 | Decisions written, Kit 2.0 shopping list (`PROCUREMENT.md`, `DECISIONS.md`, `DESIGN_FREEZE.md`) | done |
 | P2 | Scope cleanup behind the `archive/pre-3.0` tag (tag created) | **re-scoped, nothing deleted**: see below |
 | P3 | Contract 2.5: ECG 512 Hz, PPG 3 channels, no mag, `bioz` stream, `timestamp_us` = first sample; one Averyn re-pin | not started |
 | P4 | Drivers MAX30001, MAX30101, ICM-42688-P with host tests | not started |
 | P5 | ~~PPG parabolic peak interpolation~~ | **dropped**: already implemented |
-| P6 | Worker reads the Averyn sidecar; one HRV source of truth | not started |
+| P6 | Worker reads the Averyn sidecar; one HRV source of truth | **worker side done, host-tested** (`read_sidecar_hrv`, `tests/test_worker_sidecar.py`); Averyn does not call it yet (ADR-0011), `raw_ingest.py` arrival-time fallback unchanged |
 | P7 | Bench-day vertical slice (needs the kit) | blocked on P1–P6 and the order |
 
 **Ready for hardware means P1–P6 merged with the gate green.** P7 is the first measurement.
@@ -56,10 +56,21 @@ a change forces it (P3 for the contract, P4 for the drivers). PDR-07 / PDR-08 th
 
 ## Proven / not proven
 
-- Proven: nothing new. This step changes documents only.
+- Proven on the host only, with synthetic ECG: `hrv_trends` on a raw sidecar returns the known HR and RMSSD, keeps
+  lost frames as holes, continues across a reconnect and refuses a band restart. No real recording was analysed.
+- The frame timestamp is the first sample's: the audit called this undefined, but the SDK and the decoder already say it.
 - Not proven: that MAX30001 / MAX30101 / ICM-42688-P do what the plan assumes; no driver, no pin map
   (the SPI pins for the MAX30001 are chosen in P3, outside flash/PSRAM), no contract change yet.
 - Open before ordering: **stock and lifecycle of the exact breakout boards** (see `PROCUREMENT.md`, Kit 2.0).
+
+## Gate (Windows host, 2026-12-22, P1 + P6)
+
+- Green: ruff, mypy, contract and interface checks, baseline claim, phase-1 dry run, SDK suite (70 passed, 89 %),
+  onboarding scripts (184 passed, 85 %), host C gate (205 passed, 0 skipped) and the parser group (2 passed).
+- Full suite, 3 parallel workers: 1873 passed, 27 skipped (TensorFlow, datasets, Windows paths), coverage 84.5 %, **1 failed**:
+  `test_windows_tile_the_recording_without_gaps_or_overlap` exceeded Hypothesis' 200 ms deadline under load.
+  Its whole file passed when rerun; the full suite was not repeated.
+- **Not run:** the server pipeline and `firmware-band` (no firmware file changed). Not merge-ready until they are green.
 
 ## Debt carried
 

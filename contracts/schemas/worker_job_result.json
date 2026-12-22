@@ -28,7 +28,8 @@
             }
           }
         },
-        "source": {"type": "string", "enum": ["fit-file", "xdf-file"]}
+        "source": {"type": "string", "enum": ["fit-file", "xdf-file", "synapse-raw-sidecar"]},
+        "time_base": {"type": "string", "enum": ["recording_s"], "description": "Present only for synapse-raw-sidecar: window_start/window_end are seconds since the recording started, not Unix seconds."}
       }
     },
     "stress_daily": {

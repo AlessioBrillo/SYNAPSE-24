@@ -142,7 +142,9 @@ Strumenti di guardia: `tools/check_interfaces.py` (id dei field FIT tra firmware
 
 ## Payload dei job (worker stateless)
 
-Tutti gli istanti `window_start` sono **secondi Unix**, qualunque sia il file di origine (prima erano secondi FIT per un input FIT).
+Gli istanti `window_start` sono **secondi Unix** per i file FIT e XDF (prima erano secondi FIT per un input FIT). **Eccezione (MVP-3.0): per il sidecar raw** il payload porta `time_base: "recording_s"` e gli istanti sono secondi dall'inizio della registrazione (l'orologio del telefono in `t_rx_ns`), perché il sidecar non contiene un'ora assoluta.
+
+**Sidecar raw (`<id>.synapse-raw.bin`, solo `hrv_trends`, `source: "synapse-raw-sidecar"`).** L'HRV viene dall'ECG raw. Un frame perso è un buco, una riconnessione (`link_start`) continua la linea del tempo, un riavvio della band durante la registrazione fa fallire il job (`ok: false`). Chi invoca il job deve verificare **prima** i consensi `raw_signals` e `hrv_analysis`: il worker non li conosce. L'invocazione da Averyn (credenziale per job, ADR-0011) non esiste ancora.
 
 | Job | Input | Output chiave |
 |---|---|---|
