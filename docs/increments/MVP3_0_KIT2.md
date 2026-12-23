@@ -1,6 +1,6 @@
 # MVP-3.0 — Kit 2.0: audit, decisions and the road to the first bench day
 
-**Status: in progress. Step P1 (decisions and shopping list) is written; P2–P7 are not started.**
+**Status: in progress. P1 and the worker side of P6 are done; P2 is deferred, P5 withdrawn; P3, P4 and P7 are not started.**
 Nothing here ran on a board and no driver for the new parts exists yet.
 
 ## Why
@@ -11,8 +11,8 @@ host gate but in assumptions only a bench can test, and that several of them are
 
 - the ECG is sampled in software (`vTaskDelayUntil` + `adc_oneshot_read`, `firmware/common/scheduler/sensor_scheduler.cpp`):
   jitter from the BLE stack goes straight into R-R intervals, and the frame carries one timestamp;
-- the PPG part (MAX30102, red + IR) is a finger sensor, used on a forearm, at 50 Hz with no peak
-  interpolation (20 ms IBI quantisation inflates RMSSD);
+- the PPG part (MAX30102, red + IR) is a finger sensor, used on a forearm, at 50 Hz (the audit also
+  claimed there was no peak interpolation: wrong, see D8);
 - the 5 mW system target (G3) cannot be met by an ESP32-S3 that streams raw (kit envelope 150–600 mW);
 - about 5–6 k lines of host code and the on-device triage serve hardware whose status is `planned`;
 - nothing computes HRV from the raw ECG that Averyn stores (`SynapseRecording.kt`): the worker reads only FIT/XDF.
@@ -36,7 +36,7 @@ host gate but in assumptions only a bench can test, and that several of them are
 |---|---|---|
 | P1 | Decisions written, Kit 2.0 shopping list (`PROCUREMENT.md`, `DECISIONS.md`, `DESIGN_FREEZE.md`) | done |
 | P2 | Scope cleanup behind the `archive/pre-3.0` tag (tag created) | **re-scoped, nothing deleted**: see below |
-| P3 | Contract 2.5: ECG 512 Hz, PPG 3 channels, no mag, `bioz` stream, `timestamp_us` = first sample; one Averyn re-pin | not started |
+| P3 | Contract 2.5: ECG 512 Hz, PPG 3 channels, no mag, `bioz` stream only if the MAX30001 is the board bought; one Averyn re-pin | not started: waits for the ECG board and the Analog Devices datasheets (see below) |
 | P4 | Drivers MAX30001, MAX30101, ICM-42688-P with host tests | not started |
 | P5 | ~~PPG parabolic peak interpolation~~ | **dropped**: already implemented |
 | P6 | Worker reads the Averyn sidecar; one HRV source of truth | **worker side done, host-tested** (`read_sidecar_hrv`, `tests/test_worker_sidecar.py`); Averyn does not call it yet (ADR-0011), `raw_ingest.py` arrival-time fallback unchanged |
@@ -61,7 +61,12 @@ a change forces it (P3 for the contract, P4 for the drivers). PDR-07 / PDR-08 th
 - The frame timestamp is the first sample's: the audit called this undefined, but the SDK and the decoder already say it.
 - Not proven: that MAX30001 / MAX30101 / ICM-42688-P do what the plan assumes; no driver, no pin map
   (the SPI pins for the MAX30001 are chosen in P3, outside flash/PSRAM), no contract change yet.
-- Open before ordering: **stock and lifecycle of the exact breakout boards** (see `PROCUREMENT.md`, Kit 2.0).
+- Part facts, checked 2026-12-23. ICM-42688-P: 2 kB FIFO, I²C/SPI and VDDIO 1.71–3.6 V read in the TDK datasheet.
+  MAX30001 / MAX30003: 18-bit ADC, R-R detector and 85 µW come from the ProtoCentral pages, **not from the datasheet**.
+  The Analog Devices site did not answer from this host, so ECG sample rates (512 sps), FIFO depth and every
+  MAX30101 register fact are **unverified**. P3 must not freeze a rate before those datasheets are read:
+  a wrong one costs a second Averyn re-pin.
+- The MAX30001 breakout is out of stock: the MAX30003 is the fallback for the first bench day (`PROCUREMENT.md`, Kit 2.0).
 
 ## Gate (Windows host, 2026-12-22, P1 + P6)
 
