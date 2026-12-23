@@ -46,7 +46,7 @@ def test_an_imu_bus_error_is_counted_and_the_scheduler_is_told() -> None:
     take = _body(code, "uint32_t imu_icm20948_take_lost(")
     assert "s_ctx.lost_unreported = 0;" in take
     assert "uint32_t imu_icm20948_take_lost(" in _text(COMMON / "sensors" / "imu_icm20948.h")
-    assert ".take_lost = imu_icm20948_take_lost" in _text(BAND / "sensors" / "synapse_sensors.c")
+    assert ".take_lost = IMU_DRV(take_lost)" in _text(BAND / "sensors" / "synapse_sensors.c")
 
 
 def test_the_scheduler_does_not_also_count_what_the_drivers_count() -> None:

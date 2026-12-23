@@ -68,6 +68,21 @@
           "max_current_ma": 2000,
           "shunt_mohm": 100
         },
+        "kit2": {
+          "build_variant": "band-kit2",
+          "ecg_spi": {
+            "cs_gpio": 14,
+            "miso_gpio": 13,
+            "mosi_gpio": 11,
+            "sclk_gpio": 12
+          },
+          "led_current_green": 31,
+          "sensors": {
+            "ecg": "MAX30001",
+            "imu": "ICM-42688-P",
+            "ppg": "MAX30101"
+          }
+        },
         "ppg_config": {
           "adc_range_reg": 3,
           "effective_rate_hz": 50,
@@ -88,6 +103,7 @@
           "mag": "A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C75",
           "power": "A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C79",
           "ppg": "A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C72",
+          "ppg_green": "A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C7A",
           "sync": "A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C78"
         },
         "research_service_uuid": "A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C70",

@@ -655,7 +655,10 @@ def test_the_contract_version_has_one_source() -> None:
 def test_gatt_v2_carries_the_research_service_uuids() -> None:
     doc = json.loads(GATT_V2.read_text(encoding="utf-8"))["research_service"]
     assert doc["service"] == "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c70"
-    assert set(doc["characteristics"]) == {"ecg", "ppg", "acc", "gyro", "mag", "power", "sync"}
+    assert set(doc["characteristics"]) == {
+        *("ecg", "ppg", "acc", "gyro", "mag", "power", "sync"),
+        "ppg_green",  # contract 2.5, Kit 2.0
+    }
     assert doc["characteristics"]["ecg"].endswith("4c71")
     assert doc["frame_contract"] == "contracts/raw_frame_v1.json"
 

@@ -18,9 +18,6 @@
 #include "synapse_config.h"
 #include "synapse_calibration.h"
 #include "sensor_scheduler.h"
-#include "ecg_ad8232.h"
-#include "ppg_max30102.h"
-#include "imu_icm20948.h"
 #include "gps_max_m10s.h"
 #include "temp_tmp117.h"
 #include "synapse_adc1.h"
@@ -48,6 +45,13 @@ static volatile uint8_t s_sensor_health;
 // Convert synapse_hw_config_t to sensor driver configs
 static void populate_sensor_configs(const synapse_hw_config_t *hw_cfg) {
     // ECG
+#if defined(CONFIG_SYNAPSE_KIT2)
+    // Digital front end: no ADC, no lead-off pin, and the AD8232 gain of the calibration record does not apply.
+    g_sensors.ecg_config.sclk_gpio = CONFIG_SYNAPSE_ECG_SPI_SCLK_GPIO;
+    g_sensors.ecg_config.mosi_gpio = CONFIG_SYNAPSE_ECG_SPI_MOSI_GPIO;
+    g_sensors.ecg_config.miso_gpio = CONFIG_SYNAPSE_ECG_SPI_MISO_GPIO;
+    g_sensors.ecg_config.cs_gpio = CONFIG_SYNAPSE_ECG_SPI_CS_GPIO;
+#else
     g_sensors.ecg_config.adc_channel = hw_cfg->ecg_adc_channel;
     g_sensors.ecg_config.gpio_lead_off = hw_cfg->ecg_gpio_lead_off;
     g_sensors.ecg_config.gain = hw_cfg->ecg_gain;
@@ -57,6 +61,7 @@ static void populate_sensor_configs(const synapse_hw_config_t *hw_cfg) {
     } else {
         ESP_LOGE(TAG, "ADC1 unavailable: ECG will fail init (fail-soft)");
     }
+#endif
 
     // PPG
     // The bus wiring is one set of values for every sensor on it (CONFIG_SYNAPSE_I2C_*, default
@@ -69,6 +74,9 @@ static void populate_sensor_configs(const synapse_hw_config_t *hw_cfg) {
     g_sensors.ppg_config.i2c_freq_hz = hw_cfg->i2c_freq_hz;
     g_sensors.ppg_config.led_current_red = hw_cfg->ppg_led_current_red;
     g_sensors.ppg_config.led_current_ir = hw_cfg->ppg_led_current_ir;
+#if defined(CONFIG_SYNAPSE_KIT2)
+    g_sensors.ppg_config.led_current_green = CONFIG_SYNAPSE_PPG_LED_CURRENT_GREEN;
+#endif
     g_sensors.ppg_config.sample_rate = hw_cfg->ppg_sample_rate;
     g_sensors.ppg_config.pulse_width = hw_cfg->ppg_pulse_width;
     g_sensors.ppg_config.adc_range = hw_cfg->ppg_adc_range;
@@ -165,13 +173,13 @@ static void note_temp_init(esp_err_t err) {
 }
 #endif
 static void ecg_init_wrap(void *ctx) {
-    note_init(SENSOR_TYPE_ECG, "ECG", ecg_ad8232_init((const ecg_ad8232_config_t *)ctx));
+    note_init(SENSOR_TYPE_ECG, "ECG", ECG_DRV(init)((const ECG_DRV(config_t) *)ctx));
 }
 static esp_err_t ecg_read_wrap(sensor_sample_t *sample, void *ctx) {
-    return ecg_ad8232_read(sample, ctx);
+    return ECG_DRV(read)(sample, ctx);
 }
 static void ecg_deinit_wrap(void *ctx) {
-    (void)ecg_ad8232_deinit(ctx);
+    (void)ECG_DRV(deinit)(ctx);
 }
 static void ppg_init_wrap(void *ctx) {
     note_init(SENSOR_TYPE_PPG, "PPG", ppg_max30102_init((const ppg_max30102_config_t *)ctx));
@@ -183,13 +191,13 @@ static void ppg_deinit_wrap(void *ctx) {
     (void)ppg_max30102_deinit(ctx);
 }
 static void imu_init_wrap(void *ctx) {
-    note_init(SENSOR_TYPE_IMU, "IMU", imu_icm20948_init((const imu_icm20948_config_t *)ctx));
+    note_init(SENSOR_TYPE_IMU, "IMU", IMU_DRV(init)((const IMU_DRV(config_t) *)ctx));
 }
 static esp_err_t imu_read_wrap(sensor_sample_t *sample, void *ctx) {
-    return imu_icm20948_read(sample, ctx);
+    return IMU_DRV(read)(sample, ctx);
 }
 static void imu_deinit_wrap(void *ctx) {
-    (void)imu_icm20948_deinit(ctx);
+    (void)IMU_DRV(deinit)(ctx);
 }
 
 // Register a sensor, then spawn its polling task. Registration comes first so
@@ -237,16 +245,16 @@ uint8_t synapse_sensors_health_mask(void) {
 }
 
 bool synapse_sensors_ecg_signal_absent(void) {
-    return (s_sensor_health & (1u << SENSOR_TYPE_ECG)) && ecg_ad8232_is_signal_stuck(NULL);
+    return (s_sensor_health & (1u << SENSOR_TYPE_ECG)) && ECG_DRV(is_signal_stuck)(NULL);
 }
 
 bool synapse_sensors_ecg_lead_off(void) {
     // Only meaningful while the ECG initialised; otherwise nothing is measured and nothing is flagged.
-    return (s_sensor_health & (1u << SENSOR_TYPE_ECG)) && ecg_ad8232_is_lead_off(NULL);
+    return (s_sensor_health & (1u << SENSOR_TYPE_ECG)) && ECG_DRV(is_lead_off)(NULL);
 }
 
 bool synapse_sensors_ecg_signal_stuck(void) {
-    return (s_sensor_health & (1u << SENSOR_TYPE_ECG)) && ecg_ad8232_is_signal_stuck(NULL);
+    return (s_sensor_health & (1u << SENSOR_TYPE_ECG)) && ECG_DRV(is_signal_stuck)(NULL);
 }
 
 uint32_t synapse_sensors_ppg_skipped(void) {
@@ -356,11 +364,17 @@ esp_err_t synapse_sensors_init(void) {
     // Register ECG sensor
     sensor_config_t ecg_sensor = {
         .type = SENSOR_TYPE_ECG,
-        .name = "ECG_AD8232",
+        .name = SYNAPSE_ECG_NAME,
+#if defined(CONFIG_SYNAPSE_KIT2)
+        // The rate of the POLL: the chip samples at 500 Hz by itself and a poll empties its FIFO.
+        .sampling_rate_hz = ECG_MAX3000X_POLL_HZ,
+        .has_more = ecg_max3000x_has_more,
+#else
         .sampling_rate_hz = 500,
+#endif
         .init = ecg_init_wrap,
         .read = ecg_read_wrap,
-        .take_lost = ecg_ad8232_take_lost,
+        .take_lost = ECG_DRV(take_lost),
         .deinit = ecg_deinit_wrap,
         .user_ctx = &g_sensors.ecg_config,
         .task_handle = NULL
@@ -370,7 +384,7 @@ esp_err_t synapse_sensors_init(void) {
     // Register PPG sensor
     sensor_config_t ppg_sensor = {
         .type = SENSOR_TYPE_PPG,
-        .name = "PPG_MAX30102",
+        .name = SYNAPSE_PPG_NAME,
         .sampling_rate_hz = synapse_ppg_rate_hz(hw_cfg.ppg_sample_rate),
         .init = ppg_init_wrap,
         .read = ppg_read_wrap,
@@ -385,11 +399,11 @@ esp_err_t synapse_sensors_init(void) {
     // Register IMU sensor
     sensor_config_t imu_sensor = {
         .type = SENSOR_TYPE_IMU,
-        .name = "IMU_ICM20948",
+        .name = SYNAPSE_IMU_NAME,
         .sampling_rate_hz = hw_cfg.imu_accel_odr_hz,
         .init = imu_init_wrap,
         .read = imu_read_wrap,
-        .take_lost = imu_icm20948_take_lost,
+        .take_lost = IMU_DRV(take_lost),
         .deinit = imu_deinit_wrap,
         .user_ctx = &g_sensors.imu_config,
         .task_handle = NULL

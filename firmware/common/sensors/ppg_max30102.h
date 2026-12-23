@@ -23,6 +23,7 @@ typedef struct {
     uint32_t i2c_freq_hz;   // bus clock (0: SYNAPSE_I2C_DEFAULT_FREQ_HZ)
     uint8_t led_current_red;   // MAX30102 LEDx_PA: 8 bits, 0.2 mA per step (0xFF = ~51 mA)
     uint8_t led_current_ir;
+    uint8_t led_current_green; // MAX30101 only: > 0 adds the green LED as a third slot; 0 = red + IR (MAX30102)
     uint8_t sample_rate;
     uint8_t pulse_width;
     uint8_t adc_range;

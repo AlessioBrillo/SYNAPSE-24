@@ -24,6 +24,7 @@
 #include "services/gap/ble_svc_gap.h"
 #include "services/gatt/ble_svc_gatt.h"
 
+#include "sdkconfig.h"
 #include "ble_research_service.h"
 #include "synapse_contract_generated.h"
 #include "synapse_raw_frame.h"
@@ -54,6 +55,9 @@ static const ble_uuid128_t RESEARCH_CHAR_SYNC_UUID =
 // Declared in config/hardware.yaml `research_characteristics.power`.
 static const ble_uuid128_t RESEARCH_CHAR_POWER_UUID =
     SYNAPSE_CONTRACT_UUID_RESEARCH_CHAR_POWER_INIT;
+// The green LED of the MAX30101 (Kit 2.0). Registered in every build; silent without the sensor.
+static const ble_uuid128_t RESEARCH_CHAR_PPG_GREEN_UUID =
+    SYNAPSE_CONTRACT_UUID_RESEARCH_CHAR_PPG_GREEN_INIT;
 
 // Value handles, filled in by ble_gatts_count_cfg/add_svcs at registration.
 static uint16_t s_hdl_ecg;
@@ -62,6 +66,7 @@ static uint16_t s_hdl_acc;
 static uint16_t s_hdl_gyro;
 static uint16_t s_hdl_mag;
 static uint16_t s_hdl_power;
+static uint16_t s_hdl_ppg_green;
 static uint16_t s_hdl_sync;
 
 // Clock-sync response staged by the write path and read back by the host.
@@ -81,7 +86,8 @@ enum {
     STREAM_GYRO = 3,
     STREAM_MAG = 4,
     STREAM_POWER = 5,
-    STREAM_COUNT = 6,
+    STREAM_PPG_GREEN = 6,
+    STREAM_COUNT = 7,
 };
 
 // ---------------------------------------------------------------------------
@@ -207,6 +213,13 @@ static const struct ble_gatt_svc_def research_svcs[] = {
                 .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_WRITE,
                 .val_handle = &s_hdl_sync,
             },
+            {
+                .uuid = &RESEARCH_CHAR_PPG_GREEN_UUID.u,
+                .access_cb = stream_access,
+                .arg = &s_research.streams[STREAM_PPG_GREEN],
+                .flags = BLE_GATT_CHR_F_NOTIFY,
+                .val_handle = &s_hdl_ppg_green,
+            },
             {0},
         },
     },
@@ -270,6 +283,14 @@ static void init_stream_table(synapse_research_t *r)
         .unit_scale = SYNAPSE_RESEARCH_UNIT_MILLI,
         .flush_at = 1,
     };
+    // Green PPG 50 Hz, 1 ch -> a frame every 640 ms (219 B/s, budget 230).
+    r->streams[STREAM_PPG_GREEN] = (synapse_research_stream_t){
+        .stream_id = SYNAPSE_RAW_STREAM_PPG_GREEN,
+        .format = SYNAPSE_RAW_FORMAT_S32,
+        .channels = 1,
+        .unit_scale = SYNAPSE_RESEARCH_UNIT_COUNT,
+        .flush_at = 32,
+    };
     r->stream_count = STREAM_COUNT;
 }
 
@@ -282,6 +303,7 @@ static uint16_t stream_handle(const synapse_research_stream_t *stream)
     if (stream == &s_research.streams[STREAM_GYRO]) return s_hdl_gyro;
     if (stream == &s_research.streams[STREAM_MAG]) return s_hdl_mag;
     if (stream == &s_research.streams[STREAM_POWER]) return s_hdl_power;
+    if (stream == &s_research.streams[STREAM_PPG_GREEN]) return s_hdl_ppg_green;
     return 0;
 }
 
@@ -691,6 +713,23 @@ void synapse_research_service_submit(const sensor_sample_t *sample)
         break;
     }
     case SENSOR_TYPE_PPG: {
+#if defined(CONFIG_SYNAPSE_KIT2)
+        // Its own stream with its own subscription: handled first, the red/IR path below may break out.
+        synapse_research_stream_t *g = &s_research.streams[STREAM_PPG_GREEN];
+        if (stream_accepts(g)) {
+            note_upstream_loss(&s_research, g, lost);
+            if (g->pending < SYNAPSE_RESEARCH_RING_DEPTH) {
+                if (g->pending == 0) {
+                    g->first_ts_us = now_us;
+                }
+                g->ts_ring[g->pending] = (uint32_t)now_us;
+                g->ring[g->pending++] = (int32_t)lroundf(sample->data.ppg.green);
+            } else {
+                s_research.ring_overflow++;
+                research_note_drop(g, 1u);
+            }
+        }
+#endif
         synapse_research_stream_t *s = &s_research.streams[STREAM_PPG];
         if (!stream_accepts(s)) {
             break;
@@ -719,16 +758,20 @@ void synapse_research_service_submit(const sensor_sample_t *sample)
         // loss for the shared counter however many of its streams overflowed.
         note_upstream_loss(&s_research, &s_research.streams[STREAM_ACC], lost);
         note_upstream_loss(&s_research, &s_research.streams[STREAM_GYRO], lost);
+#if !defined(CONFIG_SYNAPSE_KIT2)  // the ICM-42688-P has no magnetometer: silence, never zeros
         note_upstream_loss(&s_research, &s_research.streams[STREAM_MAG], lost);
+#endif
         bool overflowed = imu_push(&s_research.streams[STREAM_ACC], now_us, sample->data.imu.ax,
                              sample->data.imu.ay, sample->data.imu.az,
                              (float)SYNAPSE_RESEARCH_UNIT_MG);
         overflowed |= imu_push(&s_research.streams[STREAM_GYRO], now_us, sample->data.imu.gx,
                          sample->data.imu.gy, sample->data.imu.gz,
                          (float)SYNAPSE_RESEARCH_UNIT_MRAD_S);
+#if !defined(CONFIG_SYNAPSE_KIT2)
         overflowed |= imu_push(&s_research.streams[STREAM_MAG], now_us, sample->data.imu.mx,
                          sample->data.imu.my, sample->data.imu.mz,
                          (float)SYNAPSE_RESEARCH_UNIT_CUT);
+#endif
         if (overflowed) {
             s_research.ring_overflow++;
         }

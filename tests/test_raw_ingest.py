@@ -33,7 +33,13 @@ def test_outlets_match_the_bringup_manifest() -> None:
     root = Path(__file__).resolve().parents[1]
     with (root / "config" / "hardware_bringup.yaml").open(encoding="utf-8") as handle:
         bringup = yaml.safe_load(handle)
-    declared = {s["name"] for s in bringup["bringup"]["lsl"]["streams"]}
+    from scripts.validate_phase1_entry import streams_for_variant
+
+    streams = bringup["bringup"]["lsl"]["streams"]
+    # Kit 2.0 has the green LED and no magnetometer: between them the two kits cover every outlet.
+    declared = {
+        s["name"] for v in ("band-bench", "band-kit2") for s in streams_for_variant(v, streams)
+    }
 
     for outlet in OUTLET_BY_STREAM.values():
         assert outlet in declared, f"{outlet} is not an outlet the validator creates"

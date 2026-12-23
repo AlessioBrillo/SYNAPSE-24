@@ -1,0 +1,11 @@
+# Kit 2.0 bench image: MAX30001/MAX30003 ECG (SPI), MAX30101 PPG with the green LED, ICM-42688-P IMU.
+# Apply AFTER the core and bench profiles, like sdkconfig.defaults.ad0:
+#   SDKCONFIG_DEFAULTS="sdkconfig.defaults.core;sdkconfig.defaults.bench;sdkconfig.defaults.kit2;sdkconfig.defaults"
+# Flash it ONLY on a Kit 2.0 band: on the smoke kit the ECG and the IMU would not initialise.
+CONFIG_SYNAPSE_BUILD_VARIANT="band-kit2"
+CONFIG_SYNAPSE_KIT2=y
+CONFIG_SYNAPSE_FACTORY_MODE=y
+
+# Keep the bring-up diagnostics from the core/bench profiles.
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+CONFIG_LOG_MAXIMUM_LEVEL_INFO=y

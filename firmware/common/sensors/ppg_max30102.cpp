@@ -29,7 +29,9 @@ static const char* TAG = "ppg_max30102";
 #define MAX30102_REG_LED1_PA        0x0C
 #define MAX30102_REG_LED2_PA        0x0D
 #define MAX30102_REG_LED3_PA        0x0E
-#define MAX30102_REG_PILOT_PA       0x0F
+#define MAX30102_REG_LED4_PA        0x0F   // MAX30101: the second driver of the green LED
+#define MAX30102_REG_SLOT_1_2       0x11
+#define MAX30102_REG_SLOT_3_4       0x12
 #define MAX30102_REG_TEMP_INT       0x1F
 #define MAX30102_REG_TEMP_FRAC      0x20
 #define MAX30102_REG_TEMP_CONFIG    0x21   // bit 0 = TEMP_EN: one conversion, ~29 ms
@@ -61,7 +63,7 @@ static esp_err_t max30102_read_reg(uint8_t reg, uint8_t* value) {
 }
 
 // One burst from the FIFO data register: the register does not auto-increment, so `len`
-// bytes (a multiple of 6 here) are consecutive samples.
+// bytes (3 per active LED) are one sample.
 static esp_err_t max30102_read_fifo(uint8_t* data, size_t len) {
     const uint8_t reg = MAX30102_REG_FIFO_DATA;
     return synapse_i2c_write_read(s_ctx.config.i2c_port, (uint8_t)s_ctx.config.i2c_addr, &reg, 1, data, len);
@@ -95,9 +97,18 @@ static esp_err_t ppg_configure(const ppg_max30102_config_t* config) {
     // FIFO always holds the freshest samples, almost-full threshold 15.
     CHK(max30102_write_reg(MAX30102_REG_FIFO_CONFIG, 0x1F));
 
-    // SpO2 mode = RED + IR, 3 bytes each. (Multi-LED mode would also need the
-    // SLOT registers, and the MAX30102 has no green LED.)
-    CHK(max30102_write_reg(MAX30102_REG_MODE_CONFIG, MAX30102_MODE_SPO2));
+    // SpO2 mode = RED + IR, 3 bytes each. With the green LED (MAX30101): multi-LED mode, slot 1 = red (1),
+    // slot 2 = IR (2), slot 3 = green (3). The two parts share PART_ID 0x15, so the green LED cannot be
+    // detected: on a MAX30102 the third channel would read ambient light. The build variant decides.
+    const bool green = config->led_current_green > 0;
+    if (green) {
+        CHK(max30102_write_reg(MAX30102_REG_SLOT_1_2, 0x21));
+        CHK(max30102_write_reg(MAX30102_REG_SLOT_3_4, 0x03));
+        // Both drivers are wired to the green LED (MAX30101 datasheet, table 9).
+        CHK(max30102_write_reg(MAX30102_REG_LED3_PA, config->led_current_green));
+        CHK(max30102_write_reg(MAX30102_REG_LED4_PA, config->led_current_green));
+    }
+    CHK(max30102_write_reg(MAX30102_REG_MODE_CONFIG, green ? MAX30102_MODE_MULTI_LED : MAX30102_MODE_SPO2));
     uint8_t spo2_cfg = (uint8_t)(((config->adc_range & 0x03) << 5) |
                                  ((config->sample_rate & 0x07) << 2) |
                                  (config->pulse_width & 0x03));
@@ -164,6 +175,7 @@ esp_err_t ppg_max30102_init(const ppg_max30102_config_t* config) {
 // (ppg_fifo_batch.h) instead of every sample carrying the poll time.
 static float s_batch_red[PPG_BATCH_MAX];
 static float s_batch_ir[PPG_BATCH_MAX];
+static float s_batch_green[PPG_BATCH_MAX];
 static int64_t s_batch_ts[PPG_BATCH_MAX];
 static uint8_t s_batch_n = 0;
 static uint8_t s_batch_next = 0;
@@ -171,7 +183,7 @@ static uint8_t s_batch_next = 0;
 static void ppg_deliver(sensor_sample_t* sample, uint8_t i) {
     sample->data.ppg.red = s_batch_red[i];
     sample->data.ppg.ir = s_batch_ir[i];
-    sample->data.ppg.green = 0.0f;
+    sample->data.ppg.green = s_batch_green[i];
     sample->timestamp_us = s_batch_ts[i];
     sample->lsl_timestamp_us = s_batch_ts[i];
 
@@ -216,9 +228,10 @@ esp_err_t ppg_max30102_read(sensor_sample_t* sample, void* user_ctx) {
 
     const int64_t poll_us = sample->timestamp_us;
     const uint32_t period_us = ppg_period_us_from_code(s_ctx.config.sample_rate);
-    uint8_t fifo_data[6];
+    const size_t sample_bytes = s_ctx.config.led_current_green > 0 ? 9 : 6;
+    uint8_t fifo_data[9] = {0};  // without the green LED its three bytes stay 0
     for (uint8_t i = 0; i < avail; i++) {
-        esp_err_t rc = max30102_read_fifo(fifo_data, 6);
+        esp_err_t rc = max30102_read_fifo(fifo_data, sample_bytes);
         if (rc != ESP_OK) {
             // The whole burst is gone: the i samples already taken out of the FIFO sit in the batch
             // arrays, which are never delivered (s_batch_n stays 0), so all `avail` are lost.
@@ -230,6 +243,7 @@ esp_err_t ppg_max30102_read(sensor_sample_t* sample, void* user_ctx) {
         uint32_t ir = (((uint32_t)fifo_data[3] << 16) | ((uint32_t)fifo_data[4] << 8) | fifo_data[5]) & 0x3FFFF;
         s_batch_red[i] = (float)red;
         s_batch_ir[i] = (float)ir;
+        s_batch_green[i] = (float)((((uint32_t)fifo_data[6] << 16) | ((uint32_t)fifo_data[7] << 8) | fifo_data[8]) & 0x3FFFF);
         s_last_ts_us = ppg_batch_monotonic_us(ppg_batch_timestamp_us(poll_us, avail, i, period_us),
                                               s_last_ts_us);
         s_batch_ts[i] = s_last_ts_us;

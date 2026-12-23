@@ -97,6 +97,7 @@ VARIANT_IMU_ADDR: dict[str, int] = {
     "band-core": 0x68,
     "band-bench": 0x68,
     "band-bench-ad0": 0x69,
+    "band-kit2": 0x68,
     "band-full": 0x68,
     "band-full+RR": 0x68,
     "band-product": 0x68,
@@ -145,6 +146,28 @@ def expected_imu_address(bring: dict[str, object], imu_cfg: dict[str, object]) -
             f"not declared in hardware.yaml allowed_i2c_addrs={sorted(allowed)}"
         )
     return address
+
+
+KIT2_VARIANT = "band-kit2"
+
+
+def streams_for_variant(variant: str, streams: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The LSL outlets the image on the band can fill.
+
+    The bringup config lists those of the smoke kit. On Kit 2.0 the ICM-42688-P has no magnetometer
+    and the MAX30101 adds the green LED: a MAG outlet would stay empty and fail the gates on a
+    healthy band, and the green samples would have nowhere to go.
+    """
+    if variant != KIT2_VARIANT:
+        return streams
+    ppg = next(s for s in streams if s["name"] == "SYNAPSE_PPG_T0")
+    green = ppg | {
+        "name": "SYNAPSE_PPG_GREEN_T0",
+        "type": "PPG_GREEN",
+        "channel_count": 1,
+        "source_id": "synapse_ppg_green_t0_{serial}",
+    }
+    return [s for s in streams if s["name"] != "SYNAPSE_MAG_T0"] + [green]
 
 
 # Sync-exchange failures that are EXPECTED noise (malformed reply, radio
@@ -418,7 +441,7 @@ class LSLStreamManager:
 # firmware/esp32_band/ble/ble_research_service.c). Asking a real bleak client
 # to start_notify on either aborts the capture before the first sample; the
 # synthetic transports used to no-op and hide this.
-NOTIFY_CHARACTERISTICS = ("ecg", "ppg", "acc", "gyro", "mag", "power")
+NOTIFY_CHARACTERISTICS = ("ecg", "ppg", "acc", "gyro", "mag", "power", "ppg_green")
 
 
 def subscribable_characteristics(bringup_cfg: dict) -> dict[str, str]:
@@ -443,6 +466,7 @@ XDF_CHANNEL_META: dict[str, tuple[list[str], list[str]]] = {
     "PPG": (["PPG_Red", "PPG_IR"], ["a.u.", "a.u."]),
     "ACC": (["ACC_X", "ACC_Y", "ACC_Z"], ["g", "g", "g"]),
     "GYRO": (["GYRO_X", "GYRO_Y", "GYRO_Z"], ["dps", "dps", "dps"]),
+    "PPG_GREEN": (["PPG_Green"], ["a.u."]),
     "MAG": (["MAG_X", "MAG_Y", "MAG_Z"], ["uT", "uT", "uT"]),
     "Power": (
         ["Voltage_mV", "Current_mA", "Power_mW", "Battery_pct"],
@@ -604,6 +628,11 @@ class Phase1Validator:
             config["bringup"]["validation"].update(overrides)
             config["_session_overrides"] = str(self.session_overrides)
         config["_config_path"] = str(config_path)
+        firmware = config["bringup"].get("firmware") or {}
+        variant = str(_expand_env_vars(str(firmware.get("build_variant") or ""))).strip()
+        lsl = config["bringup"].get("lsl") or {}
+        if "streams" in lsl:
+            lsl["streams"] = streams_for_variant(variant, lsl["streams"])
         return config
 
     def _expand_env_vars(self, obj: Any) -> Any:
@@ -1463,7 +1492,14 @@ class Phase1Validator:
             "imu_addr": expected_imu_address(bring, imu_cfg),
             "accel_g": int(imu_cfg["accel_range_g"]),
             "gyro_dps": int(imu_cfg["gyro_range_dps"]),
-            "accel_hz": int(imu_cfg["accel_sensor_odr_hz"]),
+            # The ICM-42688-P has exact rates (100 Hz); the ICM-20948 divides 1125 Hz (102 Hz).
+            "accel_hz": int(
+                imu_cfg[
+                    "gyro_sensor_odr_hz"
+                    if expected_build_variant(bring) == KIT2_VARIANT
+                    else "accel_sensor_odr_hz"
+                ]
+            ),
             "gyro_hz": int(imu_cfg["gyro_sensor_odr_hz"]),
             "i2c_port": int(i2c["port"]),
             "i2c_sda": int(i2c["sda_gpio"]),

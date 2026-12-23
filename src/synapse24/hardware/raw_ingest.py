@@ -44,6 +44,7 @@ OUTLET_BY_STREAM = {
     RawStream.GYRO: "SYNAPSE_GYRO_T0",
     RawStream.MAG: "SYNAPSE_MAG_T0",
     RawStream.POWER: "SYNAPSE_Power",
+    RawStream.PPG_GREEN: "SYNAPSE_PPG_GREEN_T0",
 }
 
 # (outlet name, channel values, timestamp in seconds)

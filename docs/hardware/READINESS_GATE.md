@@ -6,7 +6,7 @@ before I spend money on sensors?*
 **Verdict as of this writing:** the software is ready to absorb hardware, and
 the firmware now compiles: G0 closed on the dev host on 2026-10-12 (ESP-IDF
 v5.5.5; `band-core` and `band-full` compiled locally at the time, and the
-`firmware-band` CI step now builds all six configurations). The next physical
+`firmware-band` CI step now builds all seven configurations). The next physical
 step is the smoke kit (G1).
 
 ## Where the project was
@@ -40,7 +40,7 @@ and replayed data. The gap was everything on the other side of the wire:
   `SYNAPSE_FEATURE_GPS/TEMPERATURE`. Those Kconfig flags were previously
   declared and consulted nowhere, so GPS and TMP117 compiled unconditionally
   and the smoke-kit rig could not boot without a MAX-M10S on the desk.
-- CI step `firmware-band` builds six configs (band-full, band-core, band-bench, band-bench-ad0, band-full+RR, band-product) on every
+- CI step `firmware-band` builds seven configs (band-full, band-core, band-bench, band-bench-ad0, band-kit2, band-full+RR, band-product) on every
   push, so the build can never silently regress again.
 - `scripts/build_and_flash_firmware.py` targets `esp32_band` and resolves the configured
   variants.

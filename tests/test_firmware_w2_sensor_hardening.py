@@ -476,9 +476,7 @@ def test_a_sensor_that_fails_does_not_reboot_the_band() -> None:
 
 
 def test_the_settings_nobody_used_are_gone() -> None:
-    gone = re.compile(
-        r"ecg_vref_mv|SYNAPSE_ECG_VREF_MV|vref_mv|led_current_green|LED_CURRENT_GREEN", re.I
-    )
+    gone = re.compile(r"ecg_vref_mv|SYNAPSE_ECG_VREF_MV|vref_mv", re.I)
     for path in (
         ROOT / "config" / "hardware.yaml",
         BAND / "config" / "Kconfig",
@@ -490,6 +488,16 @@ def test_the_settings_nobody_used_are_gone() -> None:
     ):
         text = re.sub(r"(//[^\n]*|#[^\n]*)", "", _text(path))  # comments may say why they went
         assert not gone.search(text), f"{path.name} still carries a setting that does nothing"
+
+
+def test_the_green_led_setting_came_back_only_with_a_led_to_drive() -> None:
+    """It was removed because the MAX30102 has none; Kit 2.0's MAX30101 has one."""
+    kconfig = _text(BAND / "config" / "Kconfig")
+    block = kconfig.split("config SYNAPSE_PPG_LED_CURRENT_GREEN\n")[1].split("\nconfig ")[0]
+    assert "depends on SYNAPSE_KIT2" in block
+    assert "MAX30102_REG_LED3_PA, config->led_current_green" in _text(
+        COMMON / "sensors" / "ppg_max30102.cpp"
+    )
 
 
 def test_the_sensors_cannot_be_split_over_two_i2c_ports() -> None:

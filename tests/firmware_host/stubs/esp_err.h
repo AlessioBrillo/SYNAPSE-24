@@ -28,6 +28,9 @@ typedef int esp_err_t;
 #define ESP_ERR_INVALID_MAC 0x10B
 #define ESP_ERR_NOT_FINISHED 0x10C
 
+#ifdef __cplusplus
+extern "C"
+#endif
 const char *esp_err_to_name(esp_err_t e);
 
 #endif /* STUB_ESP_ERR_H */

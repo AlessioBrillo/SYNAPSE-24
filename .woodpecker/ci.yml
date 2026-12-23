@@ -67,7 +67,7 @@ steps:
       # skip reason before failing.
       - uv run --no-sync python scripts/host_c_gate.py
       # Host-side test of the compiled per-unit configuration JSON parser.
-      # Same fail-on-skip rule as the 13-module host-C step above.
+      # Same fail-on-skip rule as the 14-module host-C step above.
       - uv run --no-sync python scripts/host_c_gate.py --group parser
 
   - name: firmware-band
@@ -103,6 +103,12 @@ steps:
       - grep -q "^CONFIG_SYNAPSE_IMU_I2C_ADDR=0x69" sdkconfig
       - grep -q "^CONFIG_SYNAPSE_BUILD_VARIANT=\"band-bench-ad0\"" sdkconfig
       - grep -q "^CONFIG_SYNAPSE_FACTORY_MODE=y" sdkconfig
+      # Kit 2.0 (MAX30001/MAX30003, MAX30101, ICM-42688-P)
+      - idf.py fullclean
+      - rm -f sdkconfig
+      - SDKCONFIG_DEFAULTS="sdkconfig.defaults.core;sdkconfig.defaults.bench;sdkconfig.defaults.kit2;sdkconfig.defaults" idf.py build
+      - grep -q "^CONFIG_SYNAPSE_KIT2=y" sdkconfig
+      - grep -q "^CONFIG_SYNAPSE_BUILD_VARIANT=\"band-kit2\"" sdkconfig
       # band-full with the RR feature on: the code behind the flag must keep compiling while it is off
       - idf.py fullclean
       - rm -f sdkconfig

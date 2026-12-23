@@ -302,10 +302,16 @@ static void build_config_readback(uint8_t *buf, size_t cap) {
      * at (at least) twice that rate so no poll re-reads a stale sample. Report
      * the physical ODR here; `imu_hz` below stays the poll rate the host LSL
      * outlets declare. hardware.yaml states both quantities separately. */
+#if defined(CONFIG_SYNAPSE_KIT2)
+    /* ICM-42688-P: 100 Hz, or 200 Hz for a poll above 50 (imu_icm42688.c). */
+    const unsigned accel_effective_hz = cfg.imu_accel_odr_hz > 50 ? 200u : 100u;
+    const unsigned gyro_effective_hz = accel_effective_hz;
+#else
     const unsigned accel_effective_hz = (unsigned)imu_effective_odr_hz(
         (uint32_t)cfg.imu_accel_odr_hz, ICM20948_ACCEL_BASE_ODR_HZ, UINT32_MAX);
     const unsigned gyro_effective_hz = (unsigned)imu_effective_odr_hz(
         (uint32_t)cfg.imu_gyro_odr_hz, ICM20948_GYRO_BASE_ODR_HZ, IMU_GYRO_DIV_MAX);
+#endif
 
     /* Every active hardware.yaml field the host gate checks is reported
      * here, with short keys so a long BLE read stays compact. A stale

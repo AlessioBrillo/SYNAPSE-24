@@ -25,13 +25,14 @@ def _commands() -> list[str]:
 def test_the_core_build_uses_the_variable_esp_idf_reads() -> None:
     commands = _commands()
     core = [c for c in commands if "sdkconfig.defaults.core" in c and "idf.py build" in c]
-    assert len(core) == 3, "core, bench (core + factory shell) and bench-ad0 (IMU at 0x69)"
+    assert len(core) == 4, "core, bench (core + factory shell), bench-ad0 (IMU at 0x69) and kit2"
     assert any(
         c.strip().startswith('SDKCONFIG_DEFAULTS="sdkconfig.defaults.core;sdkconfig.defaults"')
         for c in core
     )
     assert any("sdkconfig.defaults.bench" in c for c in core)
     assert any("sdkconfig.defaults.ad0" in c for c in core)
+    assert any("sdkconfig.defaults.kit2" in c for c in core)
     assert not any("SDKCONFIG_DEFAULT=" in c for c in commands), "the misspelt variable is back"
 
 

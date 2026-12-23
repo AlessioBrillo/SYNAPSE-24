@@ -356,7 +356,7 @@ def check_gatt_uuids_consistent(report: Report, gatt_contract: Path) -> None:
 
 
 #: Streams every copy of the UUIDs must carry (sync is optional: one copy keeps it apart).
-_CORE_STREAMS = frozenset({"ecg", "ppg", "acc", "gyro", "mag", "power"})
+_CORE_STREAMS = frozenset({"ecg", "ppg", "acc", "gyro", "mag", "power", "ppg_green"})
 _PAIR_RE = re.compile(
     r"([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})"
 )

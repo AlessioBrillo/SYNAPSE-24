@@ -494,6 +494,7 @@ VARIANT_IMU_ADDR: dict[str, int] = {
     "band-core": 0x68,
     "band-bench": 0x68,
     "band-bench-ad0": 0x69,
+    "band-kit2": 0x68,
     "band-full": 0x68,
     "band-full+RR": 0x68,
     "band-product": 0x68,

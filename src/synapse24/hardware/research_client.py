@@ -69,6 +69,7 @@ def normative_stream_rates() -> dict[RawStream, float]:
         RawStream.GYRO: float(rates["imu_hz"]),
         RawStream.MAG: float(rates["imu_hz"]),
         RawStream.POWER: 1.0,  # one telemetry frame per second
+        RawStream.PPG_GREEN: float(rates["ppg_hz"]),
     }
 
 
@@ -85,6 +86,7 @@ UNIT_DIVISOR: dict[RawStream, float] = {
     RawStream.MAG: 100.0,  # 0.01 uT
     RawStream.TEMP: 1.0,  # 0.01 degC
     RawStream.POWER: 1.0,  # mV, mA, mW, % — already engineering units
+    RawStream.PPG_GREEN: 1.0,  # raw ADC counts
     RawStream.SYNC: 1.0,
 }
 
@@ -97,6 +99,7 @@ LSL_STREAM_NAMES: dict[RawStream, str] = {
     RawStream.MAG: "SYNAPSE_MAG_T0",
     RawStream.TEMP: "SYNAPSE_TEMP_T0",
     RawStream.POWER: "SYNAPSE_Power",
+    RawStream.PPG_GREEN: "SYNAPSE_PPG_GREEN_T0",
     RawStream.SYNC: "SYNAPSE_SYNC_T0",
 }
 

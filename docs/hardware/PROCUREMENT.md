@@ -10,6 +10,41 @@ reference are deliberately excluded: each one has its own gate, and buying it
 before the previous gate closes is how a project ends up with hardware nobody
 can use.
 
+## Kit 2.0 (MVP-3.0) — the target kit, replaces the G1 table below once P3–P4 land
+
+> **Read this before ordering.** Order Kit 2.0, not the old table. Its firmware image is **`band-kit2`**
+> (`--variant band-kit2`; wiring in `BRINGUP_SOP.md` §0). The other images still drive the old AD8232 / MAX30102 /
+> ICM-20948 kit. Nothing below has been on a bench: the drivers were only tested against simulated chips.
+
+| # | Part | Qty | Why this one |
+|---|---|---|---|
+| 1 | ESP32-S3 DevKitC-1 **N8R8** | 1 | Unchanged: PSRAM, I²C on GPIO 8/9, 26–37 are flash/PSRAM. One pod only (decision D4). |
+| 2 | **MAX30001** ECG + bio-impedance breakout (SPI), e.g. ProtoCentral | 1 | Replaces AD8232. 18-bit ECG with hardware sampling clock and FIFO (no software ADC jitter, no ADC1 clash with the battery), hardware R-R detector, bio-impedance (respiration) channel, lead-off, 85 µW for ECG at 1.1 V (seller's figure). **The ProtoCentral breakout was out of stock on 2026-12-23**: see "ECG board availability" below before ordering. |
+| 3 | **MAX30101** PPG breakout (I²C) | 1 | Replaces MAX30102. Adds the green LED, the wavelength that works best on a wrist; red/IR kept for SpO₂ research. |
+| 4 | **ICM-42688-P** breakout (I²C) | 1 | Replaces the end-of-life ICM-20948. Hardware FIFO and ODR, lower power. No magnetometer by decision D3. |
+| 5 | INA219 breakout | 1 | Unchanged (T09). |
+| 6 | Ag/AgCl snap electrodes, 50-pack | 1 | Unchanged. Bio-impedance needs a 4-electrode placement: buy the pack, not a single pair. |
+| 7 | **Chest-strap HR reference (BLE, e.g. Polar H10)** | 1 | New: the ±2 bpm HR criterion of the bench day needs a reference that is not a stopwatch. |
+| 8 | Breadboard + jumpers, USB data cable (UART port), pull-ups, 1 % resistors, IPA swabs | as rows 6, 7, 11, 15, 16 below, **1 of each** | Unchanged items; one pod. |
+| 9 | LiPo 500 mAh and 2000 mAh with protection, 2 charger boards, 1 buck-boost 3.3 V | as rows 8, 12, 13, 18 below, **one pod** | Unchanged items. |
+| 10 | USB BLE adapter (dongle) | 1 | Unchanged: GATT notifications were never proven with the PC radio. |
+
+**Dropped from the old kit:** the second DevKit and its sensors (rows 10, 17), the third IMU, the AD8232 and MAX30102.
+**ECG board availability (seller pages read on 2026-12-23, re-check before paying).** ProtoCentral MAX30001 (PC-MED-0307):
+out of stock. ProtoCentral MAX30003 (PC-MED-0306): on backorder, 7–10 days. Both carry a 1.8 V regulator and level
+translators and take a 3.3 V supply. **Rule:** buy the MAX30001 if it is back in stock when you order; otherwise buy the
+MAX30003 for the first bench day. It is the ECG-only sibling (18-bit ADC, R-R detector): the ECG chain is still exercised
+and only bio-impedance waits. Do not hold the bench day for bio-impedance. Everything else on the list can be ordered
+independently, but the `band-kit2` image drives all of it (compiled and host-tested,
+never run on a chip).
+
+**Beware of ICM-42688-P clones.** At least one distributor serves, under this name, the datasheet of a part with another
+register map. The driver accepts only WHO_AM_I `0x47`. Buy a breakout that names TDK InvenSense as the maker.
+
+Estimate **~€120–160**, one shipment (prices indicative, as in Caveats). A multimeter with an mA range is still required.
+
+---
+
 ## Gate summary
 
 | Gate | What it unlocks | Evidence required | State |

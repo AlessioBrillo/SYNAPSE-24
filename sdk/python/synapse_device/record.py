@@ -58,6 +58,7 @@ DISPLAY_PER_WIRE: dict[RawStream, float] = {
     RawStream.ACC: 1.0,
     RawStream.GYRO: 180.0 / 3.141592653589793 / 1000.0,
     RawStream.MAG: 0.01,
+    RawStream.PPG_GREEN: 1.0,
 }
 
 # Stream metadata: name, LSL type, channel names and units.
@@ -67,6 +68,7 @@ STREAM_META: dict[RawStream, tuple[str, str, list[str], list[str]]] = {
     RawStream.ACC: ("ACC", "IMU", ["acc_x_mg", "acc_y_mg", "acc_z_mg"], ["mg", "mg", "mg"]),
     RawStream.GYRO: ("GYRO", "IMU", ["gyro_x_dps", "gyro_y_dps", "gyro_z_dps"], ["dps"] * 3),
     RawStream.MAG: ("MAG", "IMU", ["mag_x_ut", "mag_y_ut", "mag_z_ut"], ["uT"] * 3),
+    RawStream.PPG_GREEN: ("PPG_GREEN", "PPG_GREEN", ["ppg_green"], ["au"]),
 }
 
 # The streams a recording subscribes: the physical-data characteristics of

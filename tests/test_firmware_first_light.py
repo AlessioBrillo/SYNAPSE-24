@@ -147,8 +147,9 @@ def test_the_sensor_drivers_never_abort_on_an_i2c_error() -> None:
 
 def test_the_ppg_uses_spo2_mode_with_a_derived_spo2_config() -> None:
     code = _strip_comments(_src(PPG))
-    assert "MAX30102_REG_MODE_CONFIG, MAX30102_MODE_SPO2" in code
-    assert "MAX30102_MODE_MULTI_LED)" not in code
+    # multi-LED mode only with a green LED configured (MAX30101); behaviour: test_firmware_kit2_host.py
+    assert "green ? MAX30102_MODE_MULTI_LED : MAX30102_MODE_SPO2" in code
+    assert "MAX30102_REG_MODE_CONFIG, MAX30102_MODE_MULTI_LED" not in code
     assert "MAX30102_REG_SPO2_CONFIG, 0x27" not in code
     assert "spo2_cfg" in code
     # the FIFO must be on once init is done, or every read returns INVALID_STATE

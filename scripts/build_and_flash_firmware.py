@@ -71,6 +71,13 @@ class FirmwareBuilder:
             "sdkconfig.defaults.ad0",
             "sdkconfig.defaults",
         ],
+        # Kit 2.0: MAX30001/MAX30003 ECG, MAX30101 PPG, ICM-42688-P IMU.
+        "band-kit2": [
+            "sdkconfig.defaults.core",
+            "sdkconfig.defaults.bench",
+            "sdkconfig.defaults.kit2",
+            "sdkconfig.defaults",
+        ],
         "band-full": [],
         # CI builds band-full with this overlay too (CONFIG_SYNAPSE_RR_ENABLE=y):
         # the experiment must be flashable, not just compile in the pipeline.

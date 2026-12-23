@@ -59,6 +59,7 @@ pods:
         gyro: "A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C74"
         mag:  "A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C75"
         power: "A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C79"
+        ppg_green: "A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C7A"
         sync: "A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C78"
       # NOTE: skin temperature is carried by the consumer feature-stream
       # characteristic (synapse_feature_stream_t.temperature), not by the
@@ -68,6 +69,16 @@ pods:
         ecg: "AD8232"
         ppg: "MAX30102"
         imu: "ICM-20948"
+      # Kit 2.0 (build variant band-kit2). Everything not listed here is the same as above: bus,
+      # addresses (0x57, 0x68), rates, ranges. check_contract.py holds the Kconfig defaults to it.
+      kit2:
+        build_variant: "band-kit2"
+        sensors:
+          ecg: "MAX30001"             # or MAX30003: same ECG channel, no bio-impedance
+          ppg: "MAX30101"
+          imu: "ICM-42688-P"          # no magnetometer: the mag stream stays silent
+        ecg_spi: {sclk_gpio: 12, mosi_gpio: 11, miso_gpio: 13, cs_gpio: 14}
+        led_current_green: 0x1F
       ecg_config:
         # ADC1_CH0 is the driver field. adc_gpio is documentation only: on the
         # S3 channel 0 is GPIO1, and GPIO36 is octal PSRAM. Naming this `adc_pin`
@@ -250,7 +261,9 @@ ble:
     # battery channel is -1 when the rail is not a cell, new golden vectors.
     # 2.4 = `link_start` (feature bit 4, raw-frame bit 2): the sequences restart at every
     # connection and the band now says so; `ecg_signal_absent` (bit 5).
-    version: "2.4"
+    # 2.5 = one more raw stream, `ppg_green` (id 0x08, Kit 2.0). Nothing else moved: a 2.4 consumer
+    # keeps working and just does not see the green channel.
+    version: "2.5"
     feature_uuid: "23443aaf-382c-4475-baf8-ea3c59ba1a82"
     status_uuid: "fea798da-b114-47c9-8ec4-265bb358e741"
     stream_metadata_uuid: "07458f36-0a8a-4ad0-8513-41279bb5d981"
@@ -322,6 +335,9 @@ ble:
         - {name: rate_hz, type: u16}
         - {name: unit_scale, type: u16}                 # driver value (mV, g, rad/s, uT) * unit_scale = wire integer
       units: {count: 0, uV: 1, mg: 2, mrad_s: 3, cut: 4, milli: 5}   # cut = 0.01 uT; milli = mV/mA/mW/%
+      # The table is the same for every build: a row says how a stream is laid out, not that the band has
+      # the sensor. A stream whose sensor is not fitted never sends a frame: ppg_green on the smoke kit,
+      # mag on Kit 2.0.
       streams:
         # rate: a key of pods[].sampling_rate, or a literal Hz value (POWER is 1 Hz telemetry)
         # display_unit / display_per_wire: what a UI shows and the factor from the wire integer
@@ -332,6 +348,8 @@ ble:
         gyro:  {format: 2, channels: 3, unit: mrad_s,  unit_scale: 1000, rate: imu, channel_names: [x, y, z],  channel_units: [dps, dps, dps],  display_unit: dps,   display_per_wire: 0.057295779513082325}
         mag:   {format: 2, channels: 3, unit: cut,     unit_scale: 100,  rate: imu, channel_names: [x, y, z],  channel_units: [uT, uT, uT],     display_unit: uT,    display_per_wire: 0.01}
         power: {format: 3, channels: 4, unit: milli,   unit_scale: 1,    rate: 1,   channel_names: [voltage, current, power, battery], channel_units: [mV, mA, mW, percent], display_unit: mixed, display_per_wire: 1}
+        # The MAX30101 green LED: same FIFO sample, same stamp as the red/IR pair of `ppg`.
+        ppg_green: {format: 3, channels: 1, unit: count, unit_scale: 1, rate: ppg, channel_names: [green], channel_units: [count], display_unit: count, display_per_wire: 1}
     control_point:                   # write with response: [opcode u8][args...]
       # start/stop gate the RAW research streams only; the feature and status frames keep flowing
       # and report the state in their `transmitting` flag, so a UI can show "paused". A new
@@ -406,6 +424,7 @@ raw_frame:
     mag: 0x05
     temp: 0x06
     power: 0x07
+    ppg_green: 0x08
     sync: 0x10
   sample_formats:
     s8: 0x01
@@ -431,6 +450,7 @@ raw_frame:
     gyro: 320
     mag: 320
     power: 64
+    ppg_green: 230                    # Kit 2.0 only, and there the mag budget is unused
   aggregate_bytes_per_second_budget: 3000
 
 # Sync configuration (Architecture.md §92)

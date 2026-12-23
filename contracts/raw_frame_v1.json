@@ -70,6 +70,7 @@
     "mag": 5,
     "temp": 6,
     "power": 7,
+    "ppg_green": 8,
     "sync": 16
   },
   "sample_formats": {

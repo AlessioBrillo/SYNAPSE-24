@@ -25,6 +25,7 @@ CHAR_ACC = "A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C73"
 CHAR_GYRO = "A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C74"
 CHAR_MAG = "A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C75"
 CHAR_POWER = "A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C79"
+CHAR_PPG_GREEN = "A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C7A"  # Kit 2.0 (contract 2.5)
 CHAR_SYNC = "A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C78"
 
 # Stream id → characteristic UUID (raw research service).
@@ -35,6 +36,7 @@ CHAR_UUID_TO_STREAM: dict[str, int] = {
     CHAR_GYRO: 0x04,
     CHAR_MAG: 0x05,
     CHAR_POWER: 0x07,
+    CHAR_PPG_GREEN: 0x08,
 }
 
 SYNC_REQUEST_SIZE = struct.calcsize("<Iq")  # seq + pod_send_us
@@ -175,7 +177,7 @@ class SyntheticTransport(Transport):
                 # PPG and POWER carry 32-bit samples on the wire (contracts/gatt_v2.json); the rest
                 # 16-bit. A ramp that differs per channel, so a swapped channel or a lost frame
                 # shows in the data (all zeros hid both).
-                fmt = RawFormat.S32 if stream_id in (0x02, 0x07) else RawFormat.S16
+                fmt = RawFormat.S32 if stream_id in (0x02, 0x07, 0x08) else RawFormat.S16
                 samples = (seq % 1000) + 1000.0 * np.arange(channels, dtype=np.float64)
                 frame = encode_frame(stream, seq, ts, 0, fmt, samples.reshape(1, channels))
                 handler = self._subscribed.get(uuid)

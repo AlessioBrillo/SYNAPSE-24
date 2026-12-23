@@ -116,20 +116,21 @@ onto it. Let IDF use its own bundled interpreter for the build, and use the
 
 ## 4. Build variants
 
-The Band firmware has six build profiles, selected with `SDKCONFIG_DEFAULTS`:
+The Band firmware has seven build profiles, selected with `SDKCONFIG_DEFAULTS`:
 
 | Variant | Sensors / features | Use |
 |---|---|---|
 | `band-bench` | `band-core` + the USB factory shell, IMU at 0x68 (AD0 low) | **G1 configuration and bringup**. This is the image the tester flashes. |
 | `band-bench-ad0` | `band-bench` + `CONFIG_SYNAPSE_IMU_I2C_ADDR=0x69` (AD0 high) | Same rig with the IMU breakout wired for 0x69; flash this instead of editing Kconfig. |
+| `band-kit2` | `band-bench` with the Kit 2.0 drivers: ECG MAX30001/MAX30003 (SPI), PPG MAX30101 with the green LED, IMU ICM-42688-P | **Kit 2.0 only** (`PROCUREMENT.md`). On the smoke kit its ECG and IMU do not initialise. |
 | `band-core` | ECG (AD8232) + PPG (MAX30102) + IMU (ICM-20948), no GPS/TMP117/FIT/provisioning/OTA | Offline smoke-kit profile; no factory writes. |
 | `band-full` (default) | Everything: + GPS MAX-M10S, + TMP117, + FIT writer, + provisioning | Integration profile. OTA has a signed verification/rollback chain (`synapse_ota.c`); remote transfer is still a stub. |
 | `band-full+RR` | `band-full` with `CONFIG_SYNAPSE_RR_ENABLE=y` | PPG RMSSD experiment; kept off by default (5x ECG). Built by the `firmware-band` CI step and flashable with `--variant band-full+RR` (M15). |
 | `band-product` | Factory mode off and the raw research service unregistered | Commercial image; not used for G1 evidence. |
 
 > **Flash-selectable variants:** `scripts/build_and_flash_firmware.py` accepts
-> all six CI-built profiles: `band-full`, `band-core`, `band-bench`,
-> `band-bench-ad0`, `band-full+RR` and `band-product`
+> all seven CI-built profiles: `band-full`, `band-core`, `band-bench`,
+> `band-bench-ad0`, `band-kit2`, `band-full+RR` and `band-product`
 > (`FirmwareBuilder.VARIANT_DEFAULTS`). `check_contract.py` fails if the CI
 > builds a profile the tester cannot flash, or if a flashable profile is not
 > built in CI. `--flash-only` additionally refuses an image whose metadata does

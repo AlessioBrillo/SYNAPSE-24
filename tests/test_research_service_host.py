@@ -103,10 +103,19 @@ def _compiler() -> list[str]:
 
 @pytest.fixture(scope="module")
 def service(tmp_path_factory: pytest.TempPathFactory):
+    return _build_service(tmp_path_factory.mktemp("research_svc"))
+
+
+@pytest.fixture(scope="module")
+def kit2_service(tmp_path_factory: pytest.TempPathFactory):
+    """The same service as the band-kit2 image compiles it."""
+    return _build_service(tmp_path_factory.mktemp("research_svc_kit2"), "-DCONFIG_SYNAPSE_KIT2=1")
+
+
+def _build_service(out, *defines: str):
     cc = _compiler()
     assert cc, "no C compiler available"
 
-    out = tmp_path_factory.mktemp("research_svc")
     objs = []
     for idx, src in enumerate(SOURCES):
         obj = out / f"{idx}_{src.stem}.o"
@@ -119,6 +128,7 @@ def service(tmp_path_factory: pytest.TempPathFactory):
                 "-Wextra",
                 "-Werror",
                 "-fPIC",
+                *defines,
                 *INCLUDES,
                 "-c",
                 str(src),
@@ -296,6 +306,39 @@ def _decoded_frames(service: ctypes.CDLL) -> list[tuple[RawHeader, np.ndarray]]:
         assert copied == length
         frames.append(decode_frame(bytes(buf.raw[:length])))
     return frames
+
+
+def _sent_with_green(lib: ctypes.CDLL) -> dict[int, list[tuple[RawHeader, np.ndarray]]]:
+    _bind_bench(lib)
+    lib.synapse_host_bench_reset()
+    lib.synapse_research_service_set_stream_enabled(int(RawStream.PPG_GREEN), True)
+    lib.synapse_host_bench_run(_MODE_TRANSMITTING | _MODE_CONNECTED | _MODE_BIO_ENABLED, 70)
+    by_stream: dict[int, list[tuple[RawHeader, np.ndarray]]] = {}
+    for header, samples in _decoded_frames(lib):
+        by_stream.setdefault(header.stream, []).append((header, samples))
+    return by_stream
+
+
+def test_kit2_sends_the_green_led_and_no_magnetometer(kit2_service: ctypes.CDLL) -> None:
+    sent = _sent_with_green(kit2_service)
+    assert set(sent) == {
+        RawStream.ECG,
+        RawStream.PPG,
+        RawStream.ACC,
+        RawStream.GYRO,
+        RawStream.PPG_GREEN,
+    }
+    ((header, samples),) = sent[RawStream.PPG_GREEN]  # 40 samples: one frame of 32
+    assert header.sample_format == RawFormat.S32
+    assert np.asarray(samples).ravel().tolist() == [7000 + i for i in range(32)]
+    # red and IR keep their two-channel frames
+    assert np.asarray(sent[RawStream.PPG][0][1]).ravel()[:2].tolist() == [90000, 105000]
+
+
+def test_the_smoke_kit_never_sends_a_green_frame(service: ctypes.CDLL) -> None:
+    sent = _sent_with_green(service)
+    assert RawStream.PPG_GREEN not in sent
+    assert RawStream.MAG in sent
 
 
 def test_service_transmits_when_fully_open(service: ctypes.CDLL) -> None:

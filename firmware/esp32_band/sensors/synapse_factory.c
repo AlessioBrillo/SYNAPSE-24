@@ -10,8 +10,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "imu_icm20948.h"
-#include "ppg_max30102.h"
+#include "synapse_kit.h"
 #include "synapse_config.h"
 #include "synapse_diag.h"
 #include "synapse_selftest.h"
@@ -72,11 +71,14 @@ static void step_bus(st_report_t *r, const synapse_hw_config_t *cfg)
     expected_t expected[5] = {
         {(uint8_t)cfg->ppg_i2c_addr, "i2c_ppg"},
         {(uint8_t)cfg->imu_i2c_addr, "i2c_imu"},
-        {AK09916_ADDR, "i2c_magnetometer"},
+        {0, NULL},
         {0, NULL},
         {0, NULL},
     };
-    int ne = 3;
+    int ne = 2;
+#if !defined(CONFIG_SYNAPSE_KIT2)
+    expected[ne++] = (expected_t){AK09916_ADDR, "i2c_magnetometer"};
+#endif
 #if defined(CONFIG_SYNAPSE_FEATURE_TEMPERATURE)
     expected[ne++] = (expected_t){(uint8_t)cfg->temp_i2c_addr, "i2c_temperature"};
 #endif
@@ -116,7 +118,10 @@ static void run_self_test(st_report_t *r, const char *name, uint8_t health_bit, 
 static void step_self_tests(st_report_t *r)
 {
     run_self_test(r, "selftest_ppg", SENSOR_TYPE_PPG, true, ppg_max30102_self_test);
-    run_self_test(r, "selftest_imu", SENSOR_TYPE_IMU, true, imu_icm20948_self_test);
+    run_self_test(r, "selftest_imu", SENSOR_TYPE_IMU, true, IMU_DRV(self_test));
+#if defined(CONFIG_SYNAPSE_KIT2)
+    run_self_test(r, "selftest_ecg", SENSOR_TYPE_ECG, true, ecg_max3000x_self_test);
+#endif
 #if defined(CONFIG_SYNAPSE_FEATURE_TEMPERATURE)
     if (synapse_sensors_temperature_ok()) {
         char detail[ST_DETAIL_LEN] = "";

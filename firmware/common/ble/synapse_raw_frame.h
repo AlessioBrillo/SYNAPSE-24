@@ -86,6 +86,7 @@ typedef enum {
                                           voltage_mv, current_ma, power_mw,
                                           battery_pct (Architecture.md §55-62:
                                           actual consumption logged per session) */
+    SYNAPSE_RAW_STREAM_PPG_GREEN = 0x08, /**< MAX30101 green LED, 50 Hz (Kit 2.0 only) */
     SYNAPSE_RAW_STREAM_SYNC = 0x10,  /**< clock-sync marker, irregular      */
 } synapse_raw_stream_t;
 

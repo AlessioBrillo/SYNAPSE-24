@@ -81,6 +81,7 @@ class RawStream(IntEnum):
     MAG = 0x05
     TEMP = 0x06
     POWER = 0x07
+    PPG_GREEN = 0x08
     SYNC = 0x10
 
 
@@ -104,6 +105,7 @@ STREAM_CHANNELS: dict[RawStream, int] = {
     RawStream.MAG: 3,
     RawStream.TEMP: 1,
     RawStream.POWER: 4,  # voltage_mv, current_ma, power_mw, battery_pct
+    RawStream.PPG_GREEN: 1,  # MAX30101 green LED (Kit 2.0)
     RawStream.SYNC: 1,
 }
 

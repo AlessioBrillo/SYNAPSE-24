@@ -113,7 +113,7 @@ def test_the_ecg_driver_reports_its_calibration_gap_and_remeasures_on_contact() 
     )
     assert "uint32_t ecg_ad8232_take_lost(" in code
     sensors = _text(BAND / "sensors" / "synapse_sensors.c")
-    assert ".take_lost = ecg_ad8232_take_lost" in sensors
+    assert ".take_lost = ECG_DRV(take_lost)" in sensors
 
 
 # --- v2 flags ----------------------------------------------------------------------------------------------

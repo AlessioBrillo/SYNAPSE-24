@@ -15,8 +15,7 @@
 #include "ppg_sqi.h"
 #include "ppg_processor.h"
 #include "imu_processor.h"
-#include "ppg_max30102.h"
-#include "ecg_ad8232.h"
+#include "synapse_kit.h"
 #include "triage_features.h"
 
 static const char *TAG = "SYNAPSE_SQ";
@@ -135,7 +134,7 @@ esp_err_t synapse_signal_quality_process(const sensor_sample_t *sample) {
     ecg_qual.r_peak_confidence = 0.85f;
     ecg_qual.baseline_wander = 0.1f;
     ecg_qual.noise_level = 0.15f;
-    ecg_qual.lead_off = ecg_ad8232_is_lead_off(NULL);  // Would need user_ctx
+    ecg_qual.lead_off = ECG_DRV(is_lead_off)(NULL);  // Would need user_ctx
     ecg_qual.timestamp_us = esp_timer_get_time();
     
     if (xSemaphoreTake(g_quality_mutex, pdMS_TO_TICKS(10)) == pdTRUE) {

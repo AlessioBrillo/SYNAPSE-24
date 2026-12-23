@@ -46,7 +46,7 @@ READVERTISE_AFTER_MS = 5_000  # ...and the band advertises again this long after
 RESTART_AT_MS = 30_000  # `restart`: the raw sequences and timestamps start over here
 TRANSMITTING = 1 << 2  # the `transmitting` bit of the feature and status flags
 LINK_START = 1 << 4  # the `link_start` bit of the feature flags (contract 2.4)
-RAW_STREAM_NAMES = {1: "ecg", 2: "ppg", 3: "acc", 4: "gyro", 5: "mag", 7: "power"}
+RAW_STREAM_NAMES = {1: "ecg", 2: "ppg", 3: "acc", 4: "gyro", 5: "mag", 7: "power", 8: "ppg_green"}
 
 
 @dataclass(frozen=True)
@@ -103,7 +103,7 @@ def build_table() -> list[Char]:
         ),
         Char(consumer_svc, chars["control_point"], (WRITE,), b"", "control_point"),
     ]
-    for name in ("ecg", "ppg", "acc", "gyro", "mag", "power"):
+    for name in ("ecg", "ppg", "acc", "gyro", "mag", "power", "ppg_green"):
         table.append(Char(research_svc, str(research[name]).lower(), (NOTIFY,), b"", name))
     hr, battery, devinfo = (
         std_uuid(std["heart_rate"]),
