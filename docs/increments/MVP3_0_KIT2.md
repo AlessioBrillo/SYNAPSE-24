@@ -89,17 +89,16 @@ and an additive layout avoids the third:
   distributor's PDF as the TDK datasheet: it describes another chip sold under the same name. Corrected.
 - The MAX30001 breakout is out of stock: the MAX30003 is the fallback for the first bench day (`PROCUREMENT.md`, Kit 2.0).
 
-## Gate (Windows host, 2026-12-22, P1 + P6)
+## Gate (Windows host, 2026-12-23, final code)
 
-- Green: ruff, mypy, contract and interface checks, baseline claim, phase-1 dry run, SDK suite (70 passed, 89 %),
-  onboarding scripts (184 passed, 85 %), host C gate (205 passed, 0 skipped) and the parser group (2 passed).
-- Full suite, final code, 2026-12-23, in six blocks with 2 workers (one uninterrupted run was stopped by the host for lack of
-  memory): all 1901 tests accounted for, 1874 passed and 27 skipped (TensorFlow, datasets, Windows paths). Four of the passes needed
-  a rerun: `tests/test_lsl_live_sync.py` hit its 2 s LSL time-correction timeout while the host had about 0.5 GB of free RAM, and
-  passed 10/10 with 2.3 GB free. That file and the code under it are identical to `master`.
-- Phase-1 dry run, format conformance and signed OTA as separate steps: 25 passed.
-- **Not run:** the server pipeline (no Woodpecker check started for PR #120) and `firmware-band`. No file under `firmware/` or
-  `config/` changed. Not merge-ready until the server gate is green or the maintainer accepts the gap.
+- Full suite in eight blocks: **1906 passed, 27 skipped** (TensorFlow, datasets, Windows paths), coverage 84.5 %. Three of the passes are
+  tests that pinned the 2.4 contract (hashes, outlets, number of variants) and were updated after the run, then rerun alone.
+- Host C gate: 225 passed, 0 skipped (14 modules, `test_firmware_kit2_host.py` is new); parser group: 2 passed. SDK: 70 passed, 89 %.
+  Onboarding scripts: 184 passed, 85 %. ruff, mypy, contract, interface and baseline checks: green.
+- **All seven firmware profiles compile** with the local ESP-IDF v5.5.5, and the `sdkconfig` assertions of the CI step hold. `band-kit2`
+  (675 kB) was a full build; the other six were incremental builds on their MVP-2.21 directories, not clean ones as in CI.
+- **Not run:** the Woodpecker server. No check starts for this repository, and `woodpecker-cli` is not configured on this host.
+  This is the local equivalent of the gate, not a server run.
 
 ## Debt carried
 

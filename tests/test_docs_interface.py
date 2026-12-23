@@ -115,7 +115,7 @@ def test_the_security_statements_hold_in_the_application() -> None:
 
 
 def test_the_hashes_quoted_for_the_repin_are_the_files_hashes() -> None:
-    """The 2.2 -> 2.3 note quotes the first 8 and last 4 hex digits of each sha256 (LF endings).
+    """The newest re-pin note (2.4 -> 2.5) quotes the first 8 and last 4 hex digits of each sha256 (LF endings).
 
     Averyn pins these: a doc that disagrees with the files would send it to pin the wrong bytes.
     """
@@ -124,8 +124,8 @@ def test_the_hashes_quoted_for_the_repin_are_the_files_hashes() -> None:
 
     root = Path(__file__).resolve().parents[1]
     text = (root / "docs" / "contracts" / "AVERYN_INTERFACE.md").read_text(encoding="utf-8")
-    section = text[text.index("## Dalla 2.3 alla 2.4") :]
-    section = section[: section.index("## Dalla 2.2 alla 2.3")]
+    section = text[text.index("## Dalla 2.4 alla 2.5") :]
+    section = section[: section.index("## Dalla 2.3 alla 2.4")]
     files = {
         "gatt_v2.json": "contracts/gatt_v2.json",
         "vectors/consumer_v2.json": "contracts/vectors/consumer_v2.json",

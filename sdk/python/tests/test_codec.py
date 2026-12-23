@@ -36,6 +36,7 @@ _STREAM_CHANNELS = {
     RawStream.MAG: 3,
     RawStream.TEMP: 1,
     RawStream.POWER: 4,
+    RawStream.PPG_GREEN: 1,
     RawStream.SYNC: 1,
 }
 
