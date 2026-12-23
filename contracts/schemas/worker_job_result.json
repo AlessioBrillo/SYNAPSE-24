@@ -24,10 +24,13 @@
               "hr_mean_bpm": {"type": ["number", "null"]},
               "stress_level": {"type": ["integer", "null"]},
               "sqi": {"type": ["integer", "null"]},
-              "map": {"type": ["integer", "null"]}
+              "map": {"type": ["integer", "null"]},
+              "coverage": {"type": "number", "minimum": 0.0, "maximum": 1.0, "description": "Share of the window that was really recorded (XDF and sidecar)."}
             }
           }
         },
+        "restarts": {"type": "integer", "minimum": 0, "description": "Sidecar only: band restarts; no window spans one."},
+        "lost_frames": {"type": "integer", "minimum": 0, "description": "Sidecar only: ECG frames that never arrived."},
         "source": {"type": "string", "enum": ["fit-file", "xdf-file", "synapse-raw-sidecar"]},
         "time_base": {"type": "string", "enum": ["recording_s"], "description": "Present only for synapse-raw-sidecar: window_start/window_end are seconds since the recording started, not Unix seconds."}
       }
