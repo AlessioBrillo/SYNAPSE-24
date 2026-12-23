@@ -12,14 +12,17 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import yaml
+
 from tests.test_firmware_first_light import _band_gpio_map
 
 ROOT = Path(__file__).resolve().parents[1]
 SOP = ROOT / "docs" / "hardware" / "BRINGUP_SOP.md"
+SMOKE_KIT = ROOT / "docs" / "hardware" / "SMOKE_KIT_V1.md"
 PROCUREMENT = ROOT / "docs" / "hardware" / "PROCUREMENT.md"
 IDF_SETUP = ROOT / "docs" / "hardware" / "ESP-IDF_SETUP.md"
 FIRST_DAY = ROOT / "docs" / "hardware" / "FIRST_HARDWARE_DAY.md"
-WIRING_DOCS = (SOP, PROCUREMENT, IDF_SETUP, FIRST_DAY)
+WIRING_DOCS = (SOP, SMOKE_KIT, PROCUREMENT, IDF_SETUP, FIRST_DAY)
 
 #: SPI flash (26-32) and octal PSRAM (33-37) on the DevKitC-1 N8R8.
 RESERVED = set(range(26, 38))
@@ -46,9 +49,29 @@ def test_a_reserved_pin_is_only_ever_mentioned_to_forbid_it() -> None:
                     )
 
 
-def test_the_sop_wiring_table_matches_the_firmware_pin_map() -> None:
+def test_the_sop_wiring_table_matches_the_kit2_contract() -> None:
+    hw = yaml.safe_load(_text(ROOT / "config" / "hardware.yaml"))
+    meta = next(p for p in hw["pods"] if p["pod_id"] == "forearm_hub")["metadata"]
+    spi = meta["kit2"]["ecg_spi"]
+    rows = _table_rows(_text(SOP))
+    for signal, pin in (
+        ("MAX30001 / MAX30003 SCLK", spi["sclk_gpio"]),
+        ("MAX30001 / MAX30003 SDI (MOSI)", spi["mosi_gpio"]),
+        ("MAX30001 / MAX30003 SDO (MISO)", spi["miso_gpio"]),
+        ("MAX30001 / MAX30003 CS", spi["cs_gpio"]),
+        ("MAX30101 + ICM-42688-P + INA219 SDA", meta["i2c"]["sda_gpio"]),
+        ("MAX30101 + ICM-42688-P + INA219 SCL", meta["i2c"]["scl_gpio"]),
+        ("MAX30101 INT", meta["ppg_config"]["gpio_int"]),
+        ("ICM-42688-P INT", meta["imu_config"]["gpio_int"]),
+    ):
+        row = next((r for r in rows if r.startswith(f"| {signal} |")), None)
+        assert row is not None, f"the SOP wiring table lost its {signal} row"
+        assert re.fullmatch(rf"\|[^|]*\| \**{pin}\** \|", row), f"{signal} is GPIO {pin}: {row}"
+
+
+def test_the_old_kit_wiring_table_matches_the_firmware_pin_map() -> None:
     pins = _band_gpio_map()
-    table = "\n".join(_table_rows(_text(SOP)))
+    table = "\n".join(_table_rows(_text(SMOKE_KIT)))
     for signal, pin in (
         ("AD8232 OUTPUT", pins["ecg_adc"]),
         ("AD8232 LO+ (lead-off)", pins["ecg_leadoff"]),
@@ -58,7 +81,7 @@ def test_the_sop_wiring_table_matches_the_firmware_pin_map() -> None:
         ("Wired sync", pins["wired_sync"]),
     ):
         row = next((r for r in table.splitlines() if r.startswith(f"| {signal}")), None)
-        assert row is not None, f"the SOP wiring table lost its {signal} row"
+        assert row is not None, f"the old kit wiring table lost its {signal} row"
         assert re.search(rf"\b{pin}\b", row), (
             f"{signal}: the firmware uses GPIO {pin}, the SOP says: {row.strip()}"
         )

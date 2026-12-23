@@ -89,8 +89,8 @@ def test_the_configured_image_is_the_one_that_allows_configuration() -> None:
     assert "build_variant" not in hw["pods"][0]
     from scripts.bench_suite import expected_build_variant  # noqa: PLC0415
 
-    variant = expected_build_variant(bring["bringup"])  # ${SYNAPSE_BUILD_VARIANT:-band-bench}
-    assert variant == "band-bench"
+    variant = expected_build_variant(bring["bringup"])  # ${SYNAPSE_BUILD_VARIANT:-band-kit2}
+    assert variant == "band-kit2"
     defaults_file = variant.removeprefix("band-")
     defaults = (ROOT / "firmware" / "esp32_band" / f"sdkconfig.defaults.{defaults_file}").read_text(
         encoding="utf-8"

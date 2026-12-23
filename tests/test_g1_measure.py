@@ -652,3 +652,26 @@ def test_gain_refusals_write_fail_evidence_instead_of_crashing(
     assert result["reason"]
     assert result["capture_sha256"] == hashlib.sha256(capture.read_bytes()).hexdigest()
     assert _one_evidence(evidence, "T15") == result
+
+
+def test_the_heartbeat_on_the_body_is_measured(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fs = 500
+    t = np.arange(60 * fs) / fs
+    beats = np.arange(0.8, 59.5, 0.8)
+    x = sum(200.0 * np.exp(-0.5 * ((t - b) / 0.012) ** 2) for b in beats)
+    x = x + np.random.default_rng(0).normal(0, 10, t.size)
+    np.save(tmp_path / "c.npy", x)
+    monkeypatch.setattr(sys, "argv", ["g1_measure.py", "ecg", str(tmp_path / "c.npy")])
+    assert g1.main() == 0
+    result = json.loads(capsys.readouterr().out)
+    assert abs(result["beats"] - len(beats)) <= 1
+    assert result["hr_bpm"] == pytest.approx(75.0, abs=1.0)
+    assert result["r_wave_uv"] == pytest.approx(200.0, rel=0.1)
+    assert result["noise_uv"] == pytest.approx(10.0, rel=0.1)
+
+
+def test_no_heartbeat_is_not_a_size_of_zero() -> None:
+    result = g1.ecg_on_body(np.zeros(30 * 500), 500)
+    assert (result["beats"], result["r_wave_uv"], result["noise_uv"]) == (0, None, None)

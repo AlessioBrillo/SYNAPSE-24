@@ -47,7 +47,7 @@ def _hardware_imu() -> dict:
 def test_imu_address_follows_the_configured_build_variant() -> None:
     bring = _bringup()["bringup"]
     imu = _hardware_imu()
-    assert expected_build_variant(bring) == "band-bench"
+    assert expected_build_variant(bring) == "band-kit2"
     assert expected_imu_address(bring, imu) == 0x68
     bring["firmware"]["build_variant"] = "band-bench-ad0"
     assert expected_imu_address(bring, imu) == 0x69

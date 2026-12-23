@@ -260,7 +260,7 @@ class TestSensorPresence:
     def test_a_log_missing_an_address_fails(self, tmp_path: Path) -> None:
         log = tmp_path / "boot.log"
         log.write_text(
-            "[band-bench] I2C scan: 0x57 answers (MAX30102)\nI2C scan: 0x68 answers (ICM)\n",
+            "[band-kit2] I2C scan: 0x57 answers (MAX30102)\nI2C scan: 0x68 answers (ICM)\n",
             encoding="utf-8",
         )
         evidence = bench_suite.sensors("COM3", log, _runner(0))
@@ -270,7 +270,7 @@ class TestSensorPresence:
     def test_all_three_addresses_pass(self, tmp_path: Path) -> None:
         log = tmp_path / "boot.log"
         log.write_text(
-            "Sensors initialized (ECG:500Hz, PPG:50Hz, IMU:50Hz) [band-bench]\n"
+            "Sensors initialized (ECG:500Hz, PPG:50Hz, IMU:50Hz) [band-kit2]\n"
             "I2C scan: 0x57 answers (MAX30102)\n"
             "i2c_probe: 0x68 answers (ICM-20948)\n"
             "I2C scan: 0x40 answers (INA219)\n",
@@ -302,7 +302,7 @@ class TestSensorPresence:
     def test_an_ad0_high_band_flashed_with_band_bench_fails(self, tmp_path: Path) -> None:
         log = tmp_path / "boot.log"
         log.write_text(
-            "[band-bench] I2C scan: 0x57 answers\n"
+            "[band-kit2] I2C scan: 0x57 answers\n"
             "i2c_probe: 0x69 answers (ICM-20948)\n"
             "I2C scan: 0x40 answers (INA219)\n",
             encoding="utf-8",
@@ -310,7 +310,7 @@ class TestSensorPresence:
         evidence = bench_suite.sensors("COM3", log, _runner(0))
         assert evidence["status"] == "FAIL"
         # The variant matches the config; the *wiring* does not: 0x69 answered
-        # while band-bench implies 0x68, so the row must still fail.
+        # while band-kit2 implies 0x68, so the row must still fail.
         assert evidence["details"]["variant_ok"] is True
         assert evidence["details"]["expected_imu_addr"] == "0x68"
         assert "0x68" in evidence["observations"]["missing"]
@@ -328,9 +328,7 @@ class TestSensorPresence:
 
     def test_an_address_without_an_answer_does_not_count(self, tmp_path: Path) -> None:
         log = tmp_path / "boot.log"
-        log.write_text(
-            "[band-bench] 0x57 MAX30102\n0x68 ICM-20948\n0x40 INA219\n", encoding="utf-8"
-        )
+        log.write_text("[band-kit2] 0x57 MAX30102\n0x68 ICM-20948\n0x40 INA219\n", encoding="utf-8")
         evidence = bench_suite.sensors("COM3", log, _runner(0))
         assert evidence["status"] == "FAIL"
         assert set(evidence["observations"]["missing"]) == {"0x57", "0x68", "0x40"}
@@ -341,7 +339,7 @@ class TestSensorPresence:
 
         log = tmp_path / "boot.log"
         log.write_text(
-            "[band-bench] I2C scan: 0x57 answers\nI2C scan: 0x68 answers\nI2C scan: 0x40 answers\n",
+            "[band-kit2] I2C scan: 0x57 answers\nI2C scan: 0x68 answers\nI2C scan: 0x40 answers\n",
             encoding="utf-8",
         )
         old = time.time() - 3600
@@ -869,7 +867,7 @@ class TestConfigReadbackHarness:
         )
         assert evidence["status"] == "FAIL"
         assert evidence["details"]["variant_match"] is False
-        assert evidence["details"]["expected_variant"] == "band-bench"
+        assert evidence["details"]["expected_variant"] == "band-kit2"
 
     def test_success_records_the_payload_hash_and_three_attempts(self) -> None:
         payload = self._payload()

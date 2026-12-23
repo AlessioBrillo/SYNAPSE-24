@@ -89,7 +89,7 @@ class TestPhase1DryRun:
             "SYNAPSE_PPG_T0",
             "SYNAPSE_ACC_T0",
             "SYNAPSE_GYRO_T0",
-            "SYNAPSE_MAG_T0",
+            "SYNAPSE_PPG_GREEN_T0",  # Kit 2.0: green LED, no magnetometer
             "SYNAPSE_Power",
             "SYNAPSE_Markers",
         }

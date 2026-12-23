@@ -12,7 +12,7 @@
 # Guardian Principle: BLE MACs / serial ports are NEVER hardcoded —
 # use ${ENV_VAR} expansion.
 #
-# Canonical firmware: firmware/esp32_band (band-bench for G1; also band-core,
+# Canonical firmware: firmware/esp32_band (band-kit2 for G1; also band-bench, band-core,
 # band-full, band-full+RR and band-product).
 # The former esp32_tier0 / esp32_head / esp32_forearm apps are archived; the
 # shared library firmware/common/ is retained and is used by this firmware.
@@ -25,7 +25,7 @@ pods:
     board_type: "ESP32_BAND"          # firmware/esp32_band
     # The flashed image is NOT a property of the hardware manifest: the single
     # source of truth is bringup.firmware.build_variant in hardware_bringup.yaml
-    # (G1: band-bench, smoke-kit core + USB factory shell). A second copy here
+    # (G1: band-kit2, with the USB factory shell). A second copy here
     # used to let the gate expect a different image than the one on the band.
 
     modalities: ["ecg", "ppg", "imu"]

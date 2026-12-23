@@ -15,6 +15,7 @@ Noise (T14) and gain (T15) are fail-closed, signed evidence: each run writes a J
 and on FAIL and exits 0/1. The nominal gain and the ECG stream name come from config/hardware.yaml.
 
     uv run python scripts/g1_measure.py noise capture.xdf --verified-by <operator>
+    uv run python scripts/g1_measure.py ecg capture.xdf
     uv run python scripts/g1_measure.py gain c1.xdf c2.xdf c3.xdf --freq 10 --applied-mvpp 1 \
         --configured-gain 1100 --verified-by <operator>
     uv run python scripts/g1_measure.py ina219 --voltage-v 3.3 --resistance-ohm 10 \
@@ -145,6 +146,33 @@ def noise_floor_uv(
     result = {"std_uv": std, "mean_uv": float(np.mean(x)), "true_noise_uv": std}
     if configured_gain is not None:
         result["configured_gain"] = float(configured_gain)
+    return result
+
+
+def ecg_on_body(wire_uv: npt.ArrayLike, fs: float) -> dict[str, float | int | None]:
+    """How large the heartbeat is where the electrodes are: a measurement, not a gate (SOP §3).
+
+    ``r_wave_uv`` is the median height of the R wave over the quiet stretch 350 to 250 ms before it,
+    ``noise_uv`` the median standard deviation of those stretches. With no beat found both are None.
+    """
+    from synapse24.signal_quality.ecg import detect_r_peaks_neurokit  # noqa: PLC0415 - heavy import
+
+    x = np.asarray(wire_uv, dtype=np.float64)
+    first, last = int(0.35 * fs), int(0.25 * fs)
+    peaks = [int(p) for p in detect_r_peaks_neurokit(x, round(fs)) if p >= first]
+    result: dict[str, float | int | None] = {
+        "duration_s": x.size / fs,
+        "beats": len(peaks),
+        "hr_bpm": None,
+        "r_wave_uv": None,
+        "noise_uv": None,
+    }
+    if len(peaks) >= 2:
+        quiet = [x[p - first : p - last] for p in peaks]
+        heights = [abs(x[p] - q.mean()) for p, q in zip(peaks, quiet, strict=True)]
+        result["hr_bpm"] = 60.0 * fs / float(np.median(np.diff(peaks)))
+        result["r_wave_uv"] = float(np.median(heights))
+        result["noise_uv"] = float(np.median([q.std() for q in quiet]))
     return result
 
 
@@ -478,7 +506,7 @@ def _run_gain(args: argparse.Namespace, captures: list[Path], configured: float)
     return _finish(result, "T15", args.evidence_dir)
 
 
-def main() -> int:
+def main() -> int:  # noqa: PLR0915 - one flat list of flags per measurement
     ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--fs", type=float, default=500.0)
@@ -507,8 +535,21 @@ def main() -> int:
     noise_cmd.add_argument("capture", type=Path, nargs=1)
     gain_cmd = commands.add_parser("gain", parents=[common], help="T15: known-sine gain")
     gain_cmd.add_argument("capture", type=Path, nargs="+")
+    ecg_cmd = commands.add_parser(
+        "ecg", help="beats, R-wave height and noise of an ECG on the body"
+    )
+    ecg_cmd.add_argument("capture", type=Path)
+    ecg_cmd.add_argument("--fs", type=float, default=500.0)
     commands.add_parser("ina219", parents=[common], help="T09: known-load current check")
     args = ap.parse_args()
+
+    if args.what == "ecg":
+        try:
+            print(json.dumps(ecg_on_body(*load_capture(args.capture, args.fs)), indent=2))
+        except (ValueError, OSError) as exc:
+            print(f"cannot measure {args.capture}: {exc}", file=sys.stderr)
+            return 1
+        return 0
 
     if args.what == "ina219":
         flags = {

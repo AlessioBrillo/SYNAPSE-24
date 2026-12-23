@@ -361,3 +361,19 @@ def test_json_output_and_missing_config(tmp_path: Path, capsys: pytest.CaptureFi
     saved = json.loads(out_path.read_text(encoding="utf-8"))
     assert saved["verdict"] == "PASS"
     assert saved["investigational_gates"] == ["rmssd_accuracy"]
+
+
+def test_kit2_has_no_second_pod_and_no_gain_to_measure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("SYNAPSE_BUILD_VARIANT", raising=False)
+    evidence, gate_path, _ = _green(tmp_path)
+    (evidence / "T10_20261201T000000Z.json").unlink()
+    result = ga.evaluate(evidence, gate_path, ga.DEFAULT_CONFIG)
+    assert result["build_variant"] == "band-kit2"
+    assert result["g1_pass"] is True
+    assert [_row(result, i)["status"] for i in ("T10", "T15")] == ["N/A", "N/A"]
+    # The old kit still needs its two pods, and an unreadable config exempts nothing.
+    monkeypatch.setenv("SYNAPSE_BUILD_VARIANT", "band-bench")
+    assert ga.evaluate(evidence, gate_path, ga.DEFAULT_CONFIG)["g1_pass"] is False
+    assert ga.evaluate(evidence, gate_path, tmp_path / "absent.yaml")["g1_pass"] is False

@@ -52,7 +52,7 @@ def _validator() -> Phase1Validator:
 
 _FULL_READBACK = {
     "v": 1,
-    "build_variant": "band-bench",
+    "build_variant": "band-kit2",
     "ecg_hz": 500,
     "ppg_hz": 50,
     "imu_hz": 50,
@@ -73,7 +73,7 @@ _FULL_READBACK = {
     "imu_addr": 104,
     "accel_g": 8,
     "gyro_dps": 500,
-    "accel_hz": 102,
+    "accel_hz": 100,  # exact on the ICM-42688-P
     "gyro_hz": 100,
     "i2c_port": 0,
     "i2c_sda": 8,
