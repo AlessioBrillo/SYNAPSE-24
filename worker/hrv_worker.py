@@ -349,7 +349,7 @@ def decode_sidecar(blob: bytes) -> tuple[ResearchStreamDecoder, list[tuple[int, 
     return decoder, stretches
 
 
-def read_sidecar_hrv(path: Path, window_s: float = 30.0) -> dict[str, Any]:
+def sidecar_hrv(blob: bytes, window_s: float = 30.0) -> dict[str, Any]:
     """The ``hrv_trends`` payload of a raw band sidecar's ECG (ADR-0030, level L1R).
 
     The beat instants come from the band's own clock, extended past its 32-bit wrap by the stream
@@ -358,7 +358,7 @@ def read_sidecar_hrv(path: Path, window_s: float = 30.0) -> dict[str, Any]:
     carries no wall clock: ``window_start`` is **seconds since the recording started**
     (``time_base: recording_s``).
     """
-    decoder, stretches = decode_sidecar(Path(path).read_bytes())
+    decoder, stretches = decode_sidecar(blob)
     if not stretches:
         raise ValueError("no ECG frames in the sidecar")
     values, stamps = decoder.samples[RawStream.ECG], decoder.timestamps[RawStream.ECG]
@@ -557,7 +557,7 @@ def run_hrv_trends(job: Job, file_path: Path) -> JobResult:
     else:
         try:
             if file_path.name.endswith(SIDECAR_SUFFIXES):
-                payload = read_sidecar_hrv(file_path)
+                payload = sidecar_hrv(file_path.read_bytes())
             else:
                 payload = {"windows": read_xdf_hrv(file_path), "source": "xdf-file"}
         except (ValueError, OSError) as exc:
