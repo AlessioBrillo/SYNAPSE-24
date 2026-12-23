@@ -37,6 +37,17 @@ conditional low-pass, all 48 full records keep exactly the beats they had, and n
 - Not proven: that the real MAX30101 clock behaves like the simulated one; that the added noise looks like the front end's; how large
   an ECG is on a single forearm (no figure was found, so none is claimed); a real export from a real phone.
 
+## Gate (Windows host, 2026-12-23)
+
+- Suite in eight blocks: **1936 passed, 27 skipped** (TensorFlow, WESAD and Sleep-EDF not on this machine, Windows paths), coverage
+  82.9 % without counting the one block that was split and rerun. It includes the MIT-BIH baseline over all 48 records (13 minutes
+  here: the time goes into writing XDF files, not into the detector). After the last change to the detector its users were rerun.
+- Host C gate: 233 passed, **0 skipped**; parser group: 2 passed; the sources also compile with gcc. SDK: 70 passed, 89 %. Onboarding
+  scripts: 187 passed, 82 %. ruff, mypy, contract, interface, baseline checks and the dry run: green.
+- **All seven firmware profiles compile** (ESP-IDF v5.5.5), incremental builds on their existing directories, not clean ones as in CI.
+- Averyn, for the re-pin: `check_averyn_pin.py` finds no drift; contract, band backend and web tests pass. Its full gate was not run.
+- **Not run:** the Woodpecker server, which does not start for this repository. This is the local equivalent, not a server run.
+
 ## Debt carried
 
 - 6–8 ms of false RMSSD remain in the PPG timeline at 0.5–1 % of clock error. `CONFIG_SYNAPSE_RR_ENABLE` stays off.
