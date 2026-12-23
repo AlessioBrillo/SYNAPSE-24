@@ -56,13 +56,15 @@ def detect_r_peaks_neurokit(
         return peaks
     lowpass = butter(2, _NOISE_LOWPASS_HZ, fs=sampling_rate, output="sos")
     smooth = sosfiltfilt(lowpass, ecg_signal)
+    noise = 1.4826 * np.median(np.abs(ecg_signal - smooth))
+    height = np.abs(smooth - np.median(smooth))
+    # A cheap look first: the second detection doubles the cost, and a clean signal never needs it.
+    if noise <= 0.5 * _NOISE_SHARE * np.percentile(height, 99.5):
+        return peaks
     filtered = _ecg_peaks(smooth, sampling_rate)
     if len(filtered) <= _NOISE_BEAT_RATIO * len(peaks):
         return peaks
-    removed = np.abs(ecg_signal - smooth)
-    r_wave = np.median(np.abs(smooth[filtered] - np.median(smooth)))
-    noisy = 1.4826 * np.median(removed) > _NOISE_SHARE * r_wave
-    return filtered if noisy else peaks
+    return filtered if noise > _NOISE_SHARE * np.median(height[filtered]) else peaks
 
 
 def _ecg_peaks(ecg_signal: npt.NDArray[np.float64], sampling_rate: int) -> npt.NDArray[np.int64]:
