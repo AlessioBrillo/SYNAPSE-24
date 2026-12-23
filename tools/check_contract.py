@@ -1228,7 +1228,7 @@ def check_bringup_truth(hw: dict, bringup: dict, report: Report) -> None:
         "bringup.firmware.build_variant is the single source of truth",
     )
     variant = str(bring.get("firmware", {}).get("build_variant") or "").strip()
-    # "${SYNAPSE_BUILD_VARIANT:-band-bench}": the default is what an unset environment flashes.
+    # "${SYNAPSE_BUILD_VARIANT:-band-kit2}": the default is what an unset environment flashes.
     env = re.fullmatch(r"\$\{\w+:-([^}]*)\}", variant)
     if env:
         variant = env.group(1).strip()

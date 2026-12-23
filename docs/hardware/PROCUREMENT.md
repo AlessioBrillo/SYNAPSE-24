@@ -10,7 +10,7 @@ reference are deliberately excluded: each one has its own gate, and buying it
 before the previous gate closes is how a project ends up with hardware nobody
 can use.
 
-## Kit 2.0 (MVP-3.0) — the target kit, replaces the G1 table below once P3–P4 land
+## Kit 2.0 — the kit to order (it replaces the G1 table below)
 
 > **Read this before ordering.** Order Kit 2.0, not the old table. Its firmware image is **`band-kit2`**
 > (`--variant band-kit2`; wiring in `BRINGUP_SOP.md` §0). The other images still drive the old AD8232 / MAX30102 /
@@ -23,7 +23,7 @@ can use.
 | 3 | **MAX30101** PPG breakout (I²C) | 1 | Replaces MAX30102. Adds the green LED, the wavelength that works best on a wrist; red/IR kept for SpO₂ research. |
 | 4 | **ICM-42688-P** breakout (I²C) | 1 | Replaces the end-of-life ICM-20948. Hardware FIFO and ODR, lower power. No magnetometer by decision D3. |
 | 5 | INA219 breakout | 1 | Unchanged (T09). |
-| 6 | Ag/AgCl snap electrodes, 50-pack | 1 | Unchanged. Bio-impedance needs a 4-electrode placement: buy the pack, not a single pair. |
+| 6 | Ag/AgCl snap electrodes, 50-pack | 1 | Unchanged. Two per session (both wrists first, then a single forearm: `BRINGUP_SOP.md` §0). |
 | 7 | **Chest-strap HR reference (BLE, e.g. Polar H10)** | 1 | New: the ±2 bpm HR criterion of the bench day needs a reference that is not a stopwatch. |
 | 8 | Breadboard + jumpers, USB data cable (UART port), pull-ups, 1 % resistors, IPA swabs | as rows 6, 7, 11, 15, 16 below, **1 of each** | Unchanged items; one pod. |
 | 9 | LiPo 500 mAh and 2000 mAh with protection, 2 charger boards, 1 buck-boost 3.3 V | as rows 8, 12, 13, 18 below, **one pod** | Unchanged items. |
@@ -63,7 +63,9 @@ compile found three real defects (see the commit that closed the gate).
 
 ---
 
-## G1 — Smoke kit (order now)
+## G1 — Smoke kit v1 (superseded: do not order)
+
+> Kept because the Kit 2.0 table refers to some of its rows and the old images still exist (`SMOKE_KIT_V1.md`).
 
 Deliberately the *minimum* that proves the sensor → ADC → BLE → LSL → XDF
 chain. GPS, temperature, FIT and OTA are explicitly **not** part of this: they
@@ -187,10 +189,10 @@ This is what turns "it works" into a gate. Instrumentation already on hand.
 | 2 | Average Tier-0 current, streaming raw | Same | Inside the **budget-kit** envelope 150–600 mW mean (`docs/hardware/POWER_BUDGET.md` for the component derivation). The `hardware.yaml` 5 mW T0 profile is the optimised-system target and is explicitly NOT a G1 criterion. |
 | 3 | BLE throughput, the raw research service | Host + `decoder.estimated_bytes()` | Per-stream budgets: ECG ≤1,1 kB/s, PPG ≤0,45 kB/s, each IMU sub-stream ≤0,32 kB/s; aggregate ≤3 kB/s sustained. The old "≤600 B/s" figure only ever applied to the PPG stream alone (raw volume of the full rig is ~2,3–2,4 kB/s — see `config/hardware.yaml` `raw_frame.*`). |
 | 4 | **Dropped frames over 30 min** | `ResearchStreamDecoder.drops` | **Zero.** Any gap fails the recording — see `research_client.py`. |
-| 5 | HR vs manual pulse count | Stopwatch + timer | MAE ≤ 2 bpm. |
+| 5 | HR vs reference, electrodes on both wrists | Chest strap (Kit 2.0 row 7), or stopwatch + timer | MAE ≤ 2 bpm. |
 | 6 | RMSSD vs NeuroKit2 reference on the same recording | NeuroKit2 | **INVESTIGATIONAL** (MVP-2.14): the measured value, the 5 ms threshold and the FAIL/PASS status stay in the gate report; a FAIL is investigational and does **NOT** block G1. `hr_accuracy` remains required. |
 | 7 | PPG SQI / MAP, seated and still | `signal_quality.ppg` | SQI ≥ 0.3 sustained >30 s, MAP ≤ 0.5. |
-| 8 | Clock residual drift vs host (pod↔host) **and pod↔pod** | `PodClockModel.status()` via the SYNC characteristic; ACC cross-correlation for pod↔pod | ≤10 ms (T0), ≤1 ms (T1). The pod↔pod number is the one that gates the Cerelog. |
+| 8 | Clock residual drift vs host (pod↔host) **and pod↔pod** | `PodClockModel.status()` via the SYNC characteristic; ACC cross-correlation for pod↔pod | ≤10 ms (T0), ≤1 ms (T1). The pod↔pod number is the one that gates the Cerelog; Kit 2.0 has one pod, so it is not measured now. |
 | 9 | XDF integrity | `utils.validate_xdf` | Zero dropped samples, monotonic timestamps. |
 | 10 | On-device triage latency | Serial log | **Not applicable at G1**: the Edge AI module is off in every build variant (MVP-1.9 debt). Re-enable it, and its ≤5 ms per inference criterion, when the module is switched back on. |
 | 11 | Measured Tier-0 power over the soak | POWER stream / `gate_report.json` (`measured_tier0_current_ma`, `measured_tier0_power_mw`, `measured_battery_pct`, `clock_residual_drift_ms`, `ble_throughput_bytes_per_s`, `dropped_frames` are filled automatically) | Inside the **budget-kit** envelope 150–600 mW (derivation: `docs/hardware/POWER_BUDGET.md`). NOT the 5 mW T0 profile: that is the optimised-system target, proven later by G3. The per-session figure is the input to the 24-hour model claim. |

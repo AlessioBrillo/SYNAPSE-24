@@ -108,14 +108,46 @@ def test_a_truncated_last_record_is_ignored(tmp_path: Path) -> None:
     assert _run(side).ok
 
 
-def test_a_band_restart_is_refused_not_analysed_across(tmp_path: Path) -> None:
+def test_a_band_restart_splits_the_recording(tmp_path: Path) -> None:
+    """Both stretches are analysed on the phone's clock and no window spans the break."""
     sig = _ecg_uv(40.0)
-    frames = _frames(sig) + _frames(
-        sig, link_start=False
-    )  # sequence and clock count from zero again
+    frames = _frames(sig) + _frames(sig, link_start=False)  # sequence and clock from zero again
     result = _run(_sidecar(tmp_path / "r.synapse-raw.bin", frames))
+    assert result.ok, result.error
+    assert _validate_payload(JobType.HRV_TRENDS, result.payload) == []
+    assert result.payload["restarts"] == 1
+    edges = [w[k] for w in result.payload["windows"] for k in ("window_start", "window_end")]
+    assert edges == pytest.approx([2, 32, 32, 42, 42, 72, 72, 82], abs=0.01)
+    assert result.payload["windows"][2]["hr_mean_bpm"] == pytest.approx(75.0, abs=2.0)
+
+
+def test_the_file_name_of_an_averyn_export_is_a_sidecar_too(tmp_path: Path) -> None:
+    """The phone writes ``<id>.synapse-raw.bin``, the account export ``synapse/<id>.raw.bin``."""
+    blob = (ROOT / "contracts" / "fixtures" / "session_60s.synapse-raw.bin").read_bytes()
+    results = []
+    for name in ("x.synapse-raw.bin", "x.raw.bin"):
+        (tmp_path / name).write_bytes(blob)
+        results.append(_run(tmp_path / name))
+    assert all(r.ok for r in results), [r.error for r in results]
+    assert results[0].payload == results[1].payload
+    assert results[0].payload["restarts"] == 1  # the answer key of the fixture
+    assert results[0].payload["lost_frames"] == 4
+
+
+def test_a_hole_lowers_the_coverage_of_its_window(tmp_path: Path) -> None:
+    frames = _frames(_ecg_uv(60.0))
+    side = _sidecar(tmp_path / "h.synapse-raw.bin", frames, drop=set(range(100, 250)))
+    first, second = _run(side).payload["windows"][:2]
+    assert first["coverage"] == pytest.approx(0.5, abs=0.01)
+    assert second["coverage"] == pytest.approx(1.0, abs=0.01)
+
+
+def test_an_unreadable_file_is_an_error_without_the_server_path(tmp_path: Path) -> None:
+    bad = tmp_path / "not-a-recording.xdf"
+    bad.write_bytes(b"nonsense")
+    result = _run(bad)
     assert result.ok is False
-    assert "restarted" in (result.error or "")
+    assert str(tmp_path) not in result.error
 
 
 def test_a_sidecar_without_ecg_is_an_error_not_an_empty_success(tmp_path: Path) -> None:

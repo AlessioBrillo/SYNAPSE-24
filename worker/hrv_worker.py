@@ -39,8 +39,10 @@ import numpy as np
 # project imports
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "sdk" / "python"))
+from synapse_device.codec import RawCodecError, RawStream
 from synapse_device.fit import DEV_FIELDS, FIT_EPOCH, read_fit
 
+from synapse24.hardware.research_client import ResearchStreamDecoder, normative_stream_rates
 from synapse24.signal_quality.ecg import detect_r_peaks_neurokit
 from synapse24.signal_quality.ppg import detect_ppg_peaks
 from synapse24.utils.windows import window_bounds
@@ -293,6 +295,7 @@ def _hrv_windows(kind: str, ts: np.ndarray, series: np.ndarray, window_s: float)
     out = []
     for w0, w1 in window_bounds(t0, t1, window_s):
         win_times = peak_times[(peak_times >= w0) & (peak_times < w1)]
+        recorded_s = np.count_nonzero((ts >= w0) & (ts < w1)) / fs
         hrv = _window_hrv(win_times)
         out.append(
             {
@@ -302,33 +305,32 @@ def _hrv_windows(kind: str, ts: np.ndarray, series: np.ndarray, window_s: float)
                 "sdnn_ms": hrv.get("sdnn_ms"),
                 "mean_rr_ms": hrv.get("mean_rr_ms"),
                 "hr_mean_bpm": hrv.get("hr_mean_bpm"),
+                # Share of the window that was really recorded: the rest is a hole.
+                "coverage": round(min(1.0, recorded_s / (w1 - w0)), 3) if w1 > w0 else 0.0,
             }
         )
     return out
 
 
+#: v2: beats are found in a noisy ECG too, and a band restart splits a sidecar instead of refusing it.
+HRV_ALGORITHM_VERSION = "hrv-trends-py-v2"
+
 #: Averyn's raw sidecar: ``u16 length | i64 t_rx_ns | frame``, repeated (``scripts/make_band_sidecars.py``).
-SIDECAR_SUFFIX = ".synapse-raw.bin"
+#: The phone names it ``<id>.synapse-raw.bin``, the account export ``synapse/<id>.raw.bin``.
+SIDECAR_SUFFIXES = (".synapse-raw.bin", ".raw.bin")
 _SIDECAR_RECORD = struct.Struct("<Hq")
 
 
-def read_sidecar_hrv(path: Path, window_s: float = 30.0) -> list[dict]:
-    """RMSSD/SDNN per window from the ECG of a raw band sidecar (ADR-0030, level L1R).
+def decode_sidecar(blob: bytes) -> tuple[ResearchStreamDecoder, list[tuple[int, float]]]:
+    """Decode a raw sidecar; also the ECG stretches between band restarts.
 
-    The beat instants come from the band's own clock, extended past its 32-bit wrap by the stream
-    decoder: a lost frame is a hole in the timeline, a reconnect (``link_start``) continues it.
-    The sidecar carries no wall clock, so ``window_start`` is **seconds since the recording started**
-    (``time_base: recording_s``), anchored like Averyn's own reader: arrival of the first ECG frame
-    minus the frame's duration, so the BLE latency (tens of ms) is inside the anchor. A band restart
-    mid-recording makes the band's clock ambiguous, so it is refused, not analysed across the break.
+    Each stretch is ``(index of its first ECG frame, seconds since the recording started)``. The band's
+    clock restarts with the band, so every stretch gets its own anchor, the one Averyn's reader uses:
+    arrival of its first frame minus the frame's duration (the BLE latency, tens of ms, stays inside).
     """
-    from synapse_device.codec import RawCodecError, RawStream
-
-    from synapse24.hardware.research_client import ResearchStreamDecoder, normative_stream_rates
-
-    blob = Path(path).read_bytes()
     decoder = ResearchStreamDecoder()
-    first_sample_s: float | None = None
+    ecg_period_s = 1.0 / normative_stream_rates()[RawStream.ECG]
+    stretches: list[tuple[int, float]] = []
     pos = 0
     while pos + _SIDECAR_RECORD.size <= len(blob):
         length, t_rx_ns = _SIDECAR_RECORD.unpack_from(blob, pos)
@@ -341,17 +343,38 @@ def read_sidecar_hrv(path: Path, window_s: float = 30.0) -> list[dict]:
             header = decoder.feed(frame)
         except RawCodecError:
             continue  # counted in decoder.frames_rejected; the hole shows in the timeline
-        if first_sample_s is None and header.stream is RawStream.ECG and header.sample_count:
-            duration_s = header.sample_count / normative_stream_rates()[RawStream.ECG]
-            first_sample_s = t_rx_ns * 1e-9 - duration_s
+        ecg_frames = len(decoder.samples.get(RawStream.ECG, ()))
+        if ecg_frames and len(stretches) == decoder.restarts.get(RawStream.ECG, 0):
+            stretches.append((ecg_frames - 1, t_rx_ns * 1e-9 - header.sample_count * ecg_period_s))
+    return decoder, stretches
 
-    if decoder.restarts.get(RawStream.ECG, 0):
-        raise ValueError("the band restarted during the recording: its clock is not continuous")
-    values, times_us = decoder.arrays(RawStream.ECG)
-    if values.size < 2 or first_sample_s is None:
+
+def sidecar_hrv(blob: bytes, window_s: float = 30.0) -> dict[str, Any]:
+    """The ``hrv_trends`` payload of a raw band sidecar's ECG (ADR-0030, level L1R).
+
+    The beat instants come from the band's own clock, extended past its 32-bit wrap by the stream
+    decoder: a lost frame is a hole in the timeline, a reconnect (``link_start``) continues it, and a
+    band restart starts a new stretch with its own windows, so none spans the break. The sidecar
+    carries no wall clock: ``window_start`` is **seconds since the recording started**
+    (``time_base: recording_s``).
+    """
+    decoder, stretches = decode_sidecar(blob)
+    if not stretches:
         raise ValueError("no ECG frames in the sidecar")
-    times_s = (times_us - times_us[0]) * 1e-6 + first_sample_s
-    return _hrv_windows("ECG", times_s, values, window_s)
+    values, stamps = decoder.samples[RawStream.ECG], decoder.timestamps[RawStream.ECG]
+    ends = [first for first, _ in stretches[1:]] + [len(values)]
+    windows: list[dict] = []
+    for (first, start_s), end in zip(stretches, ends, strict=True):
+        times_us = np.concatenate(stamps[first:end])
+        times_s = (times_us - times_us[0]) * 1e-6 + start_s
+        windows += _hrv_windows("ECG", times_s, np.concatenate(values[first:end]), window_s)
+    return {
+        "windows": windows,
+        "source": "synapse-raw-sidecar",
+        "time_base": "recording_s",
+        "restarts": len(stretches) - 1,
+        "lost_frames": decoder.drop_summary().get("ECG", 0),
+    }
 
 
 # These three are the OFFLINE analysis of a recorded window, deliberately looser than the device's
@@ -532,28 +555,26 @@ def run_hrv_trends(job: Job, file_path: Path) -> JobResult:
             "source": "fit-file",
         }
     else:
-        is_sidecar = file_path.name.endswith(SIDECAR_SUFFIX)
         try:
-            windows = read_sidecar_hrv(file_path) if is_sidecar else read_xdf_hrv(file_path)
-        except ValueError as exc:
+            if file_path.name.endswith(SIDECAR_SUFFIXES):
+                payload = sidecar_hrv(file_path.read_bytes())
+            else:
+                payload = {"windows": read_xdf_hrv(file_path), "source": "xdf-file"}
+        except (ValueError, OSError) as exc:
+            # An OSError names the file with its path on this server: that does not go in an answer.
+            reason = "the file cannot be read" if isinstance(exc, OSError) else exc
             return JobResult(
                 job_id=job.job_id,
                 ok=False,
-                error=f"hrv_trends: {exc}",
-                algorithm_version="hrv-trends-py-v1",
+                error=f"hrv_trends: {reason}",
+                algorithm_version=HRV_ALGORITHM_VERSION,
             )
-        payload = {
-            "windows": windows,
-            "source": "synapse-raw-sidecar" if is_sidecar else "xdf-file",
-        }
-        if is_sidecar:
-            payload["time_base"] = "recording_s"
 
     return JobResult(
         job_id=job.job_id,
         ok=True,
         payload=payload,
-        algorithm_version="hrv-trends-py-v1",
+        algorithm_version=HRV_ALGORITHM_VERSION,
     )
 
 

@@ -446,7 +446,7 @@ def main() -> int:
         "--variant",
         default=None,
         choices=sorted(FirmwareBuilder.VARIANT_DEFAULTS),
-        help="Build variant (default: bringup config, normally band-bench)",
+        help="Build variant (default: bringup config, normally band-kit2)",
     )
     parser.add_argument("--target", default="esp32s3", help="Target chip")
     parser.add_argument("--port", help="Serial port (default: bringup config / COM3)")

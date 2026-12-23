@@ -11,6 +11,8 @@
  *
  * A read that finds the timeline more than ECG_CLOCK_GAP_PERIODS behind means samples were lost (an
  * overflow, a dead bus): the clock jumps by a whole number of periods and says how many.
+ *
+ * The PPG driver uses it too: its part also samples on its own oscillator.
  */
 #ifndef ECG_FIFO_CLOCK_H
 #define ECG_FIFO_CLOCK_H

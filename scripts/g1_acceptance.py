@@ -18,11 +18,16 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from scripts.bench_suite import expected_build_variant  # noqa: E402
+
 DEFAULT_EVIDENCE = ROOT / "evidence"
 DEFAULT_GATE_REPORT = ROOT / "data" / "live_validation" / "gate_report.json"
 DEFAULT_CONFIG = ROOT / "config" / "hardware_bringup.yaml"
@@ -46,6 +51,8 @@ REQUIRED_IDS: tuple[str, ...] = (
     "T13",
 )
 OPTIONAL_IDS: tuple[str, ...] = ("T14", "T15")
+# Kit 2.0 is one pod (decision D4: no pod-to-pod sync) and its ECG gain is fixed in the chip.
+NOT_APPLICABLE: dict[str, frozenset[str]] = {"band-kit2": frozenset({"T10", "T15"})}
 GATE_ROWS: dict[str, tuple[str, ...]] = {
     "T04": ("flashed_config_matches_contract",),
     "T06": ("ppg_sqi", "ppg_map"),
@@ -274,6 +281,18 @@ def _corroborate_soak(row: dict[str, Any], report: dict[str, Any] | None) -> dic
     }
 
 
+def _not_applicable(config: Path) -> tuple[str, frozenset[str]]:
+    """(build variant, rows it does not have). An unreadable variant exempts nothing."""
+    import yaml  # noqa: PLC0415 - only needed for the config lookup
+
+    try:
+        data = yaml.safe_load(config.read_text(encoding="utf-8")) or {}
+        variant = expected_build_variant(data.get("bringup", {}))
+    except (OSError, UnicodeError, ValueError, AttributeError, yaml.YAMLError):
+        return "unknown", frozenset()
+    return variant, NOT_APPLICABLE.get(variant, frozenset())
+
+
 def _investigational_gates(config: Path) -> list[str]:
     """Read the investigational gate names for provenance; fail safe on error."""
     try:
@@ -296,8 +315,13 @@ def evaluate(evidence_dir: Path, gate_report: Path, config: Path) -> dict[str, A
     report = _load_json(gate_report)
     rows: list[dict[str, Any]] = [_report_row(report, now)]
     serials: set[str] = _serials(report)
+    variant, skipped = _not_applicable(config)
+    for test_id in sorted(skipped):
+        rows.append(_row(test_id, "N/A", f"does not apply to {variant}", "config", False))
 
     for test_id in REQUIRED_IDS:
+        if test_id in skipped:
+            continue
         is_blocking = test_id not in INVESTIGATIONAL_IDS
         if test_id in GATE_ROWS:
             file_path = None if test_id == "T04" else _newest_evidence(evidence_dir, test_id)
@@ -318,6 +342,8 @@ def evaluate(evidence_dir: Path, gate_report: Path, config: Path) -> dict[str, A
         rows.append(_row("SERIAL", "FAIL", conflict, "cross-evidence", True))
 
     for test_id in OPTIONAL_IDS:
+        if test_id in skipped:
+            continue
         row, found = _evidence_row(test_id, evidence_dir, now, blocking=False)
         rows.append(row)
         serials |= found
@@ -340,6 +366,7 @@ def evaluate(evidence_dir: Path, gate_report: Path, config: Path) -> dict[str, A
         "evidence_dir": str(evidence_dir),
         "gate_report": str(gate_report),
         "config": str(config),
+        "build_variant": variant,
         "investigational_gates": _investigational_gates(config),
         "checked_at": now.isoformat(),
     }

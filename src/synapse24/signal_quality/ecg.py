@@ -7,6 +7,7 @@ from typing import Any
 import neurokit2 as nk
 import numpy as np
 import numpy.typing as npt
+from scipy.signal import butter, sosfiltfilt
 
 from .base import QualityThresholds, SignalQualityMetrics
 
@@ -22,10 +23,26 @@ rather than reported with a caveat.
 """
 
 
+#: Low-pass used when noise hides the beats. It is believed only when what it removes is over this
+#: share of the R wave (clean MIT-BIH records: under 0.04; R twenty times the noise: about 0.05) and
+#: it finds more beats.
+_NOISE_LOWPASS_HZ = 30.0
+_NOISE_SHARE = 0.04
+_NOISE_BEAT_RATIO = 1.01
+
+
 def detect_r_peaks_neurokit(
     ecg_signal: npt.NDArray[np.float64], sampling_rate: int
 ) -> npt.NDArray[np.int64]:
-    """Detect R-peaks using NeuroKit2's ECG processing pipeline.
+    """Detect R-peaks with NeuroKit2's gradient detector, also in a noisy recording.
+
+    The detector works on the slope of the signal, so wide-band noise hides the beats: with an R wave
+    ten times the noise it misses up to nine beats in ten. A 30 Hz zero-phase low-pass brings them
+    back, but filtering every signal misplaces the beats of some clean rhythms (MIT-BIH 222, 113,
+    231). So the unfiltered result stands unless there is noise and the filtered one finds more beats.
+
+    shortcut: one choice for the whole signal; decide per stretch if long recordings turn out to be
+    noisy only in part.
 
     Args:
         ecg_signal: Raw ECG signal (1D array)
@@ -34,6 +51,23 @@ def detect_r_peaks_neurokit(
     Returns:
         Array of R-peak indices
     """
+    peaks = _ecg_peaks(ecg_signal, sampling_rate)
+    if sampling_rate <= 2 * _NOISE_LOWPASS_HZ:
+        return peaks
+    lowpass = butter(2, _NOISE_LOWPASS_HZ, fs=sampling_rate, output="sos")
+    smooth = sosfiltfilt(lowpass, ecg_signal)
+    noise = 1.4826 * np.median(np.abs(ecg_signal - smooth))
+    height = np.abs(smooth - np.median(smooth))
+    # A cheap look first: the second detection doubles the cost, and a clean signal never needs it.
+    if noise <= 0.5 * _NOISE_SHARE * np.percentile(height, 99.5):
+        return peaks
+    filtered = _ecg_peaks(smooth, sampling_rate)
+    if len(filtered) <= _NOISE_BEAT_RATIO * len(peaks):
+        return peaks
+    return filtered if noise > _NOISE_SHARE * np.median(height[filtered]) else peaks
+
+
+def _ecg_peaks(ecg_signal: npt.NDArray[np.float64], sampling_rate: int) -> npt.NDArray[np.int64]:
     _, rpeaks = nk.ecg_peaks(ecg_signal, sampling_rate=sampling_rate)
     return np.asarray(rpeaks["ECG_R_Peaks"])
 

@@ -4,8 +4,8 @@ This file is the authoritative status of the project. README, Roadmap,
 AGENTS.md, CONTRIBUTING.md and the compliance documents point here instead of
 keeping their own copy. If a number below changes, change it here first.
 
-**Latest increment:** MVP-3.0 (in progress; P1: audit decisions and the Kit 2.0 shopping list; P3: contract 2.5, one added stream `ppg_green`; P4: MAX30001/MAX30003, MAX30101 and ICM-42688-P drivers in the `band-kit2` image, compiled and host-tested against simulated chips; P6, worker side: HRV from the raw Averyn sidecar, host-tested on synthetic ECG, not called by Averyn yet; `docs/increments/MVP3_0_KIT2.md`; nothing ran on a board). Previous: MVP-2.21 (day-one truth: contract 2.4 `link_start` makes a reconnect a reconnect, the calibration shell reads its input, a boot no longer reports a loss, OTA confirms only after a real window, the battery power path and the T10 kit are documented). MVP-2.20 (arrival truth: the status frame names its firmware, Averyn shows an unavailable battery and a modelled power as such). MVP-2.19 (first power-on: every sensor fault becomes visible and recoverable, the battery is no longer invented on a USB DevKit, a hung task is on the watchdog, and the Averyn pin follows contract 2.3).
-**Last gate:** see `docs/increments/MVP2_21_DAY_ONE_TRUTH.md` (MVP-3.0: every host step and all seven firmware builds green locally, no server run; see its document) for the exact
+**Latest increment:** MVP-3.1 (bench and analysis: beats found in a noisy ECG, PPG on the sensor's clock, Kit 2.0 as the only bench path, a manual report from an Averyn export; `docs/increments/MVP3_1_BENCH_AND_ANALYSIS.md`; nothing ran on a board). Previous: MVP-3.0 (P1: audit decisions and the Kit 2.0 shopping list; P3: contract 2.5, one added stream `ppg_green`; P4: MAX30001/MAX30003, MAX30101 and ICM-42688-P drivers in the `band-kit2` image, compiled and host-tested against simulated chips; P6, worker side: HRV from the raw Averyn sidecar; `docs/increments/MVP3_0_KIT2.md`; nothing ran on a board). Previous: MVP-2.21 (day-one truth: contract 2.4 `link_start` makes a reconnect a reconnect, the calibration shell reads its input, a boot no longer reports a loss, OTA confirms only after a real window, the battery power path and the T10 kit are documented). MVP-2.20 (arrival truth: the status frame names its firmware, Averyn shows an unavailable battery and a modelled power as such). MVP-2.19 (first power-on: every sensor fault becomes visible and recoverable, the battery is no longer invented on a USB DevKit, a hung task is on the watchdog, and the Averyn pin follows contract 2.3).
+**Last gate:** see `docs/increments/MVP3_1_BENCH_AND_ANALYSIS.md` (local equivalent, no server run) for the result and `docs/increments/MVP2_21_DAY_ONE_TRUTH.md` for the exact
 command sequence and result. MVP-2.18 (acceptance truth fixes: INA219 fallback, CLI arg
 forwarding, G1 report freshness, T08 non-blocking, serial normalisation) is recorded in
 `docs/increments/MVP2_18_ACCEPTANCE_TRUTH_FIXES.md`. MVP-2.17 (acceptance truth: T04b variant binding, soak
@@ -110,7 +110,8 @@ MVP-2.6 (readiness governance) is recorded in
 - No physical sensor, board, BLE link or phone has been exercised.
 - Averyn iOS on contract 2.4: written for Android, the backend and the web; iOS needs a Mac (Averyn #243).
 - Real NimBLE long-read of the full JSON readback (the host uses stubs).
-- Human data: no session has been recorded with consent yet.
+- Human data: no session has been recorded with consent yet. How large an ECG is on a single forearm is unknown.
+- The path through Averyn (phone, export, `scripts/averyn_report.py`) with a real band: tested only on synthetic files.
 - Six-hour soak, INA219 known-load check, IMU bias at rest, PPG LED sweep.
 - Whether ECG and the battery read still collide on the shared ADC1 unit
   (`adc_oneshot_read` returns `ESP_ERR_TIMEOUT` when the unit is busy: verified in the IDF
@@ -119,7 +120,8 @@ MVP-2.6 (readiness governance) is recorded in
   holding SDA low on a real bus.
 - Security: config writes require an encrypted link, but pairing uses Just
   Works (`sm_mitm = 0`, PDR-02) and no bonded key store is initialised. PDR-02
-  remains **explicitly accepted for the bench prototype** and open for the
+  remains **explicitly accepted for the bench prototype** (the raw, feature and status streams are not encrypted
+  at all: PDR-10, only the maintainer wears the band until it is closed) and open for the
   commercial image; the residual MITM risk is not accepted for a shipped
   product.
 
@@ -135,6 +137,7 @@ MVP-2.6 (readiness governance) is recorded in
 
 - `docs/hardware/PROCUREMENT.md` — what to buy and on which evidence.
 - `docs/hardware/BRINGUP_SOP.md` — box-to-XDF procedure.
+- `docs/hardware/SMOKE_KIT_V1.md` — the older kit, kept for reference.
 - `docs/hardware/FIRST_HARDWARE_DAY.md` — what to do before the box arrives.
 - `docs/hardware/SENSOR_CONFIG.md` — generated sensor matrix.
 - `docs/testing/G1_TEST_MATRIX.md` — reproducible test IDs and criteria.

@@ -98,6 +98,7 @@ int ecg_self_test(char *d, size_t n) { return ecg_max3000x_self_test(d, n); }
 static uint8_t s_i2c[128][256];
 static uint8_t s_ppg_fifo[32 * 9];
 static int s_ppg_len, s_ppg_rd, s_i2c_fail, s_refs;
+static int s_ppg_fail_at = -1; /* byte of the FIFO data at which the bus dies; -1 = never */
 
 void i2c_sim_reset(void)
 {
@@ -105,11 +106,13 @@ void i2c_sim_reset(void)
     s_i2c[0x68][0x75] = 0x47;
     s_i2c[0x57][0xFF] = 0x15;
     s_ppg_len = s_ppg_rd = s_i2c_fail = 0;
+    s_ppg_fail_at = -1;
 }
 void i2c_sim_set(int addr, int reg, int v) { s_i2c[addr][reg] = (uint8_t)v; }
 int i2c_sim_get(int addr, int reg) { return s_i2c[addr][reg]; }
 void i2c_sim_fail(int on) { s_i2c_fail = on; }
 int i2c_sim_refs(void) { return s_refs; }
+void ppg_sim_fail_at(int byte) { s_ppg_fail_at = byte; }
 void ppg_sim_fifo(const uint8_t *d, int n) { memcpy(s_ppg_fifo, d, (size_t)n); s_ppg_len = n; s_ppg_rd = 0; }
 
 esp_err_t synapse_i2c_acquire(int p, int sda, int scl, uint32_t f) { (void)p; (void)sda; (void)scl; (void)f; s_refs++; return ESP_OK; }
@@ -125,6 +128,7 @@ esp_err_t synapse_i2c_write_read(int p, uint8_t a, const uint8_t *w, size_t wn, 
 {
     (void)p; (void)wn;
     if (s_i2c_fail) return ESP_FAIL;
+    if (a == 0x57 && w[0] == 0x07 && s_ppg_fail_at >= 0 && s_ppg_rd >= s_ppg_fail_at) return ESP_FAIL;
     for (size_t i = 0; i < rn; i++) {
         if (a == 0x57 && w[0] == 0x07) r[i] = s_ppg_rd < s_ppg_len ? s_ppg_fifo[s_ppg_rd++] : 0;
         else r[i] = s_i2c[a][(uint8_t)(w[0] + i)];
@@ -173,3 +177,18 @@ int ppg_read(int64_t now_us, float *v)
     v[0] = s.data.ppg.red; v[1] = s.data.ppg.ir; v[2] = s.data.ppg.green;
     return e;
 }
+/* One poll as the scheduler does it: every sample of the burst, its stamps in ts[32]. < 0: the error. */
+int ppg_poll(int64_t now_us, int64_t *ts)
+{
+    int n = 0;
+    do {
+        sensor_sample_t s;
+        memset(&s, 0, sizeof(s));
+        s.timestamp_us = now_us;
+        const int e = ppg_max30102_read(&s, NULL);
+        if (e != ESP_OK) return -1;
+        ts[n++] = s.timestamp_us;
+    } while (n < 32 && ppg_max30102_has_more(NULL));
+    return n;
+}
+uint32_t ppg_lost(void) { return ppg_max30102_take_lost(NULL); }
