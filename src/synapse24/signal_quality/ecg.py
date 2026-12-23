@@ -23,9 +23,12 @@ rather than reported with a caveat.
 """
 
 
-#: Low-pass used when noise hides the beats, and how many more beats it must find to be believed.
+#: Low-pass used when noise hides the beats. It is believed only when what it removes is over this
+#: share of the R wave (clean MIT-BIH records: under 0.04; R twenty times the noise: about 0.05) and
+#: it finds more beats.
 _NOISE_LOWPASS_HZ = 30.0
-_NOISE_BEAT_RATIO = 1.1
+_NOISE_SHARE = 0.04
+_NOISE_BEAT_RATIO = 1.01
 
 
 def detect_r_peaks_neurokit(
@@ -35,8 +38,8 @@ def detect_r_peaks_neurokit(
 
     The detector works on the slope of the signal, so wide-band noise hides the beats: with an R wave
     ten times the noise it misses up to nine beats in ten. A 30 Hz zero-phase low-pass brings them
-    back, but filtering every signal misplaces the beats of some clean rhythms (MIT-BIH 222, 113). So
-    the unfiltered result stands unless the filtered one finds clearly more beats.
+    back, but filtering every signal misplaces the beats of some clean rhythms (MIT-BIH 222, 113,
+    231). So the unfiltered result stands unless there is noise and the filtered one finds more beats.
 
     shortcut: one choice for the whole signal; decide per stretch if long recordings turn out to be
     noisy only in part.
@@ -52,8 +55,14 @@ def detect_r_peaks_neurokit(
     if sampling_rate <= 2 * _NOISE_LOWPASS_HZ:
         return peaks
     lowpass = butter(2, _NOISE_LOWPASS_HZ, fs=sampling_rate, output="sos")
-    filtered = _ecg_peaks(sosfiltfilt(lowpass, ecg_signal), sampling_rate)
-    return filtered if len(filtered) > _NOISE_BEAT_RATIO * len(peaks) else peaks
+    smooth = sosfiltfilt(lowpass, ecg_signal)
+    filtered = _ecg_peaks(smooth, sampling_rate)
+    if len(filtered) <= _NOISE_BEAT_RATIO * len(peaks):
+        return peaks
+    removed = np.abs(ecg_signal - smooth)
+    r_wave = np.median(np.abs(smooth[filtered] - np.median(smooth)))
+    noisy = 1.4826 * np.median(removed) > _NOISE_SHARE * r_wave
+    return filtered if noisy else peaks
 
 
 def _ecg_peaks(ecg_signal: npt.NDArray[np.float64], sampling_rate: int) -> npt.NDArray[np.int64]:

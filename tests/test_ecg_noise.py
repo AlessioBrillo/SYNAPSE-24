@@ -24,7 +24,7 @@ def _record(record: str) -> tuple[np.ndarray, np.ndarray, int]:
 
 
 @pytest.mark.parametrize("record", ["100", "105"])
-@pytest.mark.parametrize("r_over_noise", [10, 5])
+@pytest.mark.parametrize("r_over_noise", [20, 10, 5])
 def test_noise_does_not_hide_the_beats(record: str, r_over_noise: int) -> None:
     signal, reference, fs = _record(record)
     noise = np.random.default_rng(1).normal(size=signal.size)
