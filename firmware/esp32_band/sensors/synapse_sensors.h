@@ -19,9 +19,7 @@
 #include "freertos/semphr.h"
 #include "synapse_config.h"
 #include "sensor_scheduler.h"
-#include "ecg_ad8232.h"
-#include "ppg_max30102.h"
-#include "imu_icm20948.h"
+#include "synapse_kit.h"
 
 #include "synapse_sensor_types.h"
 
@@ -44,9 +42,9 @@ typedef struct {
     QueueHandle_t sample_queue;
     
     // Sensor configs (populated from synapse_config)
-    ecg_ad8232_config_t ecg_config;
+    ECG_DRV(config_t) ecg_config;
     ppg_max30102_config_t ppg_config;
-    imu_icm20948_config_t imu_config;
+    IMU_DRV(config_t) imu_config;
     gps_max_m10s_config_t gps_config;
     temp_tmp117_config_t temp_config;
     

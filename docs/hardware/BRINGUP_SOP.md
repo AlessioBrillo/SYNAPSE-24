@@ -67,6 +67,20 @@ exist on the S3 (21 does, and is free).
 | All VCC | 3V3 |
 | All GND | GND |
 
+**Kit 2.0 (`--variant band-kit2`).** The I²C bus, addresses, INA219 and power are the same; the ECG moves from the ADC to SPI:
+
+| Signal | GPIO |
+|---|---|
+| MAX30001 / MAX30003 SCLK | **12** |
+| MAX30001 / MAX30003 SDI (MOSI) | **11** |
+| MAX30001 / MAX30003 SDO (MISO) | **13** |
+| MAX30001 / MAX30003 CS | **14** |
+| MAX30101 + ICM-42688-P + INA219 SDA / SCL | **8 / 9** (0x57, 0x68 with AD0 low, 0x40) |
+
+GPIO 1 and 15 stay free and the ECG interrupt pin is not used. Set `SYNAPSE_BUILD_VARIANT=band-kit2` for the bench tools.
+First power-on: the factory self-test must say `selftest_ecg` and `selftest_imu` PASS. The gain steps of §4a.2 do not apply (fixed
+gain); the shorted-input noise step does.
+
 > **GPIO 26-37 are not usable on the DevKitC-1 N8R8**: 26-32 are the SPI flash and 33-37 the octal PSRAM. Earlier revisions of this document put signals on GPIO 27, 34 and 36; do not wire those.
 > The pin map is `config/hardware.yaml` / `firmware/esp32_band/config/Kconfig`;
 > `tests/test_firmware_first_light.py` fails if two functions share a pin or one lands on 26-37.
@@ -311,7 +325,7 @@ or the IMU against the datasheet self-test (not implemented; the check is a stat
 rest). The registers printed are only those that are safe to read while the band runs: the
 MAX30102 FIFO and interrupt-status registers and the AK09916 ST2 register are never read by the
 dump, because reading them changes the part's state. The BLE report and a switch that needs no
-reflash come with the BLE configuration (contract 2.4).
+reflash come with the BLE configuration (contract 2.5).
 
 ## 2. Confirm the pod is discoverable
 

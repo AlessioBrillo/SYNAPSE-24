@@ -18,7 +18,7 @@ __all__ = [
 ]
 
 #: Version of the consumer contract (config/hardware.yaml ble.consumer_v2.version).
-CONSUMER_CONTRACT_VERSION: str = "2.4"
+CONSUMER_CONTRACT_VERSION: str = "2.5"
 
 #: 128-bit UUIDs of the GATT contract (canonical string form).
 UUIDS: dict[str, str] = {
@@ -36,6 +36,7 @@ UUIDS: dict[str, str] = {
     "RESEARCH_CHAR_MAG": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c75",
     "RESEARCH_CHAR_POWER": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c79",
     "RESEARCH_CHAR_PPG": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c72",
+    "RESEARCH_CHAR_PPG_GREEN": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c7a",
     "RESEARCH_CHAR_SYNC": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c78",
     "RESEARCH_SERVICE": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c70",
 }
@@ -48,6 +49,7 @@ STREAM_IDS: dict[str, int] = {
     "mag": 0x05,
     "power": 0x07,
     "ppg": 0x02,
+    "ppg_green": 0x08,
     "sync": 0x10,
     "temp": 0x06,
 }

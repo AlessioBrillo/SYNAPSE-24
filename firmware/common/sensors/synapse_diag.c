@@ -7,6 +7,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include "sdkconfig.h"
 #include "synapse_i2c.h"
 
 typedef struct {
@@ -22,11 +23,17 @@ static const device_t k_devices[] = {
     /* MAX30102: INT_EN1/2, FIFO write/overflow/read pointers, FIFO_CONFIG, MODE, SPO2, LED1/2, REV_ID, PART_ID.
      * NOT 0x00/0x01 (interrupt status, cleared on read) and NOT 0x07 (FIFO data, pops a sample). */
     {0x57, "MAX30102", 1, 12, {0x02, 0x03, 0x04, 0x05, 0x06, 0x08, 0x09, 0x0A, 0x0C, 0x0D, 0xFE, 0xFF}},
+#if defined(CONFIG_SYNAPSE_KIT2)
+    /* ICM-42688-P bank 0: WHO_AM_I, PWR_MGMT0, GYRO_CONFIG0, ACCEL_CONFIG0, GYRO_ACCEL_CONFIG0. */
+    {0x68, "ICM-42688-P", 1, 5, {0x75, 0x4E, 0x4F, 0x50, 0x52}},
+    {0x69, "ICM-42688-P (AD0=1)", 1, 5, {0x75, 0x4E, 0x4F, 0x50, 0x52}},
+#else
     /* ICM-20948 bank 0: WHO_AM_I, USER_CTRL, PWR_MGMT_1/2, INT_PIN_CFG. */
     {0x68, "ICM-20948", 1, 5, {0x00, 0x03, 0x06, 0x07, 0x0F}},
     {0x69, "ICM-20948 (AD0=1)", 1, 5, {0x00, 0x03, 0x06, 0x07, 0x0F}},
     /* AK09916 (the ICM's magnetometer, bypass mode): WIA1, WIA2, CNTL2. NOT ST2 (0x18). */
     {0x0C, "AK09916", 1, 3, {0x00, 0x01, 0x31}},
+#endif
     /* TMP117: DEVICE_ID and the two limit registers. 16-bit. NOT CONFIGURATION (0x01) and NOT the
      * temperature result (0x00): reading either clears the Data_Ready flag. */
     {0x48, "TMP117", 2, 3, {0x0F, 0x02, 0x03}},

@@ -26,6 +26,15 @@ Il **Data Plane HTTP** descritto sotto è uno strumento di ricerca **locale**: s
 - Il feature v2 richiede un MTU ≥ 30: i client Android devono chiederlo esplicitamente (la band lo chiede a sua volta alla connessione).
 - Il servizio *research* (raw: ECG, PPG, IMU, power) è sottoscritto da Averyn **solo con lo scope di consenso `raw_signals`** (livello L1R, ADR-0030 di Averyn, accettato): è così che si vedono le forme d'onda, e solo in Averyn. Contratto del frame: `contracts/raw_frame_v1.json`; vettori: `contracts/vectors/raw_frame_v1.json`; sessioni sintetiche con risposta attesa: `contracts/fixtures/band_scenarios_v1.json`.
 
+## Dalla 2.4 alla 2.5: solo un'aggiunta (MVP-3.0, Kit 2.0)
+
+**Un client 2.4 continua a funzionare senza modifiche**, anche con il Kit 2.0. Il re-pin serve solo a ricevere il canale verde.
+
+1. **Nuovo stream raw `ppg_green`**: id `0x08`, characteristic `A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C7A`, 50 Hz, 1 canale `s32`, conteggi ADC. È il LED verde del MAX30101; ha gli stessi istanti di `ppg` (rosso, IR), che non cambia.
+2. **Uno stream elencato può restare muto**: `stream_metadata` dice com'è fatto uno stream, non che la band abbia il sensore. `mag` tace sul Kit 2.0 (l'ICM-42688-P non ha il magnetometro), `ppg_green` tace sul kit AD8232. Nessun valore finto viene mandato al suo posto.
+3. **ECG**: sempre 500 Hz in µV. Sul Kit 2.0 `timestamp_us` è l'istante all'elettrodo (il ritardo di 32,3 ms del filtro è già tolto) e i campioni hanno la cadenza del quarzo del sensore.
+4. **Nuovi sha256** (LF): `gatt_v2.json` `0bc801da…0d77`, `vectors/consumer_v2.json` `cb8ac2ea…f02c`, `raw_frame_v1.json` `58f8984b…7e6c`. `vectors/raw_frame_v1.json` e le fixture non cambiano.
+
 ## Dalla 2.3 alla 2.4: cosa deve fare Averyn al re-pin (MVP-2.21)
 
 Nessun layout cambia; cambia **un significato** che Averyn oggi sbaglia: a ogni connessione la band riparte con le `sequence` da 0 (già prima della 2.4, ma il contratto non lo diceva). Senza il nuovo bit, una riconnessione entro ~64 frame scartava i frame come "in ritardo" (fino a un minuto di feature e POWER), oltre veniva letta come un riavvio.

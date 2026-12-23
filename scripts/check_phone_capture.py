@@ -34,8 +34,8 @@ from synapse_device import consumer  # noqa: E402
 APP_ID = "dev.averyn.app"
 ACTIVITIES = "files/activities"
 RECORD = struct.Struct("<Hq")
-RAW_NAMES = ("ecg", "ppg", "acc", "gyro", "mag", "power")
-STREAM_IDS = {1: "ecg", 2: "ppg", 3: "acc", 4: "gyro", 5: "mag", 7: "power"}
+RAW_NAMES = ("ecg", "ppg", "acc", "gyro", "mag", "power", "ppg_green")
+STREAM_IDS = {1: "ecg", 2: "ppg", 3: "acc", 4: "gyro", 5: "mag", 7: "power", 8: "ppg_green"}
 #: Fields a missing consent turns into "not available" on the phone (same rule as the server).
 CONSENT_MASKED = ("rr_last", "rr_count", "rmssd_ms", "sdnn_ms", "stress_level")
 MIN_FEATURE_MTU = 30  # 27 bytes + the 3-byte ATT header

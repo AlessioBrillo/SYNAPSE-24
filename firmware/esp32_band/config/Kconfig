@@ -165,6 +165,47 @@ endmenu
 
 menu "Synapse Band Hardware Configuration"
 
+config SYNAPSE_KIT2
+    bool "Kit 2.0 sensors (MAX30001/MAX30003, MAX30101, ICM-42688-P)"
+    default n
+    help
+        Which sensor drivers the band runs. Off: the G1 smoke kit (AD8232, MAX30102, ICM-20948).
+        It is a property of the assembled rig: select it with the band-kit2 build profile.
+
+config SYNAPSE_ECG_SPI_SCLK_GPIO
+    int "ECG SPI SCLK GPIO (Kit 2.0)"
+    depends on SYNAPSE_KIT2
+    default 12
+    range 0 48
+
+config SYNAPSE_ECG_SPI_MOSI_GPIO
+    int "ECG SPI MOSI GPIO (Kit 2.0)"
+    depends on SYNAPSE_KIT2
+    default 11
+    range 0 48
+
+config SYNAPSE_ECG_SPI_MISO_GPIO
+    int "ECG SPI MISO GPIO (Kit 2.0)"
+    depends on SYNAPSE_KIT2
+    default 13
+    range 0 48
+
+config SYNAPSE_ECG_SPI_CS_GPIO
+    int "ECG SPI CS GPIO (Kit 2.0)"
+    depends on SYNAPSE_KIT2
+    default 14
+    range 0 48
+    help
+        Not GPIO10, the usual SPI2 chip select: that is the wired sync marker.
+
+config SYNAPSE_PPG_LED_CURRENT_GREEN
+    hex "PPG green LED current (Kit 2.0)"
+    depends on SYNAPSE_KIT2
+    default 0x1F
+    range 0x01 0xFF
+    help
+        MAX30101 green LED pulse amplitude, 0.2 mA per step, written to both of its drivers.
+
 config SYNAPSE_ECG_ADC_CHANNEL
     int "ECG ADC Channel (ADC1)"
     default 0

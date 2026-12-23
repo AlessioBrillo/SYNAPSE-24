@@ -431,7 +431,8 @@ def test_the_factory_test_runs_every_check_and_gives_one_verdict() -> None:
     for needle in (
         "synapse_diag_i2c_scan(",
         "ppg_max30102_self_test",
-        "imu_icm20948_self_test",
+        "IMU_DRV(self_test)",
+        "ecg_max3000x_self_test",
         "temp_tmp117_self_test(",
         "ina219_self_test(",
         "st_count_ok(",
@@ -451,12 +452,15 @@ def test_the_factory_mode_is_off_everywhere_it_could_be_forced_on() -> None:
     assert "default n" in block.group(1)
     for defaults in BAND.glob("sdkconfig.defaults*"):
         text = _text(defaults)
-        if defaults.name in ("sdkconfig.defaults.bench", "sdkconfig.defaults.ad0"):
-            # Only bench images may enable the factory shell; the AD0 variant
-            # is the same bench image with the IMU at 0x69, not a product image.
-            variant = (
-                "band-bench-ad0" if defaults.name == "sdkconfig.defaults.ad0" else "band-bench"
-            )
+        # Only bench images may enable the factory shell; the AD0 variant is the same bench image
+        # with the IMU at 0x69 and kit2 the one with the other sensors, neither is a product image.
+        bench_images = {
+            "sdkconfig.defaults.bench": "band-bench",
+            "sdkconfig.defaults.ad0": "band-bench-ad0",
+            "sdkconfig.defaults.kit2": "band-kit2",
+        }
+        if defaults.name in bench_images:
+            variant = bench_images[defaults.name]
             assert "CONFIG_SYNAPSE_FACTORY_MODE=y" in text
             assert f'CONFIG_SYNAPSE_BUILD_VARIANT="{variant}"' in text
             continue

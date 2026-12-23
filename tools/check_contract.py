@@ -611,6 +611,51 @@ def check_sensor_config(hw: dict, report: Report) -> None:  # noqa: PLR0915 - on
     )
 
 
+def check_kit2(hw: dict, report: Report) -> None:
+    """The Kit 2.0 block of the manifest against the Kconfig defaults and the pins already taken."""
+    meta = _pod(hw, "forearm_hub").get("metadata") or {}
+    kit2 = meta.get("kit2") or {}
+    spi = kit2.get("ecg_spi") or {}
+    declared = {
+        "SYNAPSE_PPG_LED_CURRENT_GREEN": _as_int(kit2.get("led_current_green")),
+        **{
+            f"SYNAPSE_ECG_SPI_{pin.upper()}_GPIO": _as_int(spi.get(f"{pin}_gpio"))
+            for pin in ("sclk", "mosi", "miso", "cs")
+        },
+    }
+    for symbol, value in declared.items():
+        report.check(
+            value is not None and value == _kconfig_default(symbol),
+            f"kit2: {symbol} defaults to {_kconfig_default(symbol)}, hardware.yaml says {value}",
+        )
+    pins = [int(p) for p in spi.values()]
+    # GPIO15 (lead-off) is free on Kit 2.0, but the smoke kit wires it: keep the kits swappable.
+    taken = {
+        int(meta["ecg_config"]["adc_gpio"]),
+        int(meta["ecg_config"]["gpio_lead_off"]),
+        int(meta["ppg_config"]["gpio_int"]),
+        int(meta["imu_config"]["gpio_int"]),
+        int(meta["i2c"]["sda_gpio"]),
+        int(meta["i2c"]["scl_gpio"]),
+        int(meta["temp_config"]["gpio_alert"]),
+        int(meta["gps_config"]["tx_gpio"]),
+        int(meta["gps_config"]["rx_gpio"]),
+        int(meta["battery_config"]["adc_gpio"]),
+        int(meta["sync_config"]["wired_gpio"]),
+        *(0, 3, 45, 46),  # strapping pins
+        *(19, 20, 43, 44),  # USB and the console UART
+        *range(22, 38),  # do not exist (22-25), flash and octal PSRAM (26-37)
+    }
+    report.check(len(set(pins)) == 4, f"kit2: the four SPI pins must differ: {pins}")
+    report.check(
+        not taken & set(pins), f"kit2: SPI pins already in use: {sorted(taken & set(pins))}"
+    )
+    report.check(
+        kit2.get("build_variant") in _flash_variant_defaults(),
+        f"kit2: build_variant {kit2.get('build_variant')!r} is not a flashable variant",
+    )
+
+
 def check_research_service_uuids(hw: dict, report: Report) -> None:
     """The research service must exist in the firmware, separate from the consumer one.
 
@@ -1442,6 +1487,7 @@ def main() -> int:
 
     check_sampling_rates(hw, bringup, report)
     check_sensor_config(hw, report)
+    check_kit2(hw, report)
     check_i2c_pins(hw, report)
     check_research_service_uuids(hw, report)
     check_consumer_service_contract(hw, report)

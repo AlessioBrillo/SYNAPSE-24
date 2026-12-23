@@ -12,9 +12,9 @@ can use.
 
 ## Kit 2.0 (MVP-3.0) — the target kit, replaces the G1 table below once P3–P4 land
 
-> **Read this before ordering.** MVP-3.0 (`docs/increments/MVP3_0_KIT2.md`) changes the sensors. The firmware,
-> SOP and tests in the tree **still drive the old AD8232 / MAX30102 / ICM-20948 kit** until contract 2.5 and the new
-> drivers (P3–P4) are merged. Order Kit 2.0, not the old table. Nothing below has been on a bench.
+> **Read this before ordering.** Order Kit 2.0, not the old table. Its firmware image is **`band-kit2`**
+> (`--variant band-kit2`; wiring in `BRINGUP_SOP.md` §0). The other images still drive the old AD8232 / MAX30102 /
+> ICM-20948 kit. Nothing below has been on a bench: the drivers were only tested against simulated chips.
 
 | # | Part | Qty | Why this one |
 |---|---|---|---|
@@ -35,7 +35,11 @@ out of stock. ProtoCentral MAX30003 (PC-MED-0306): on backorder, 7–10 days. Bo
 translators and take a 3.3 V supply. **Rule:** buy the MAX30001 if it is back in stock when you order; otherwise buy the
 MAX30003 for the first bench day. It is the ECG-only sibling (18-bit ADC, R-R detector): the ECG chain is still exercised
 and only bio-impedance waits. Do not hold the bench day for bio-impedance. Everything else on the list can be ordered
-independently, but no Kit 2.0 driver exists until P4.
+independently, but the `band-kit2` image drives all of it (compiled and host-tested,
+never run on a chip).
+
+**Beware of ICM-42688-P clones.** At least one distributor serves, under this name, the datasheet of a part with another
+register map. The driver accepts only WHO_AM_I `0x47`. Buy a breakout that names TDK InvenSense as the maker.
 
 Estimate **~€120–160**, one shipment (prices indicative, as in Caveats). A multimeter with an mA range is still required.
 

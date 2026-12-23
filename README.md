@@ -20,7 +20,7 @@ Energy**. On the other side:
 ```
  wrist                       radio (BLE)                 phone / PC
 ┌──────────────────────┐    ┌──────────────┐    ┌──────────────────────────────┐
-│ ESP32-S3 band        │    │ contract 2.4 │    │ Averyn app: HR, quality,     │
+│ ESP32-S3 band        │    │ contract 2.5 │    │ Averyn app: HR, quality,     │
 │ ECG · PPG · IMU      │───▶│ (contracts/) │───▶│ raw signals with consent     │
 │ timestamps, loss     │    │ one format,  │    │ PC: LSL → XDF recordings,    │
 │ counters, power      │    │ two readers  │    │ validation and analysis      │

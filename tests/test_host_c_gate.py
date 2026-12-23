@@ -55,7 +55,7 @@ def test_command_runs_the_exact_gate_modules() -> None:
         "--json-report",
         "--json-report-file=report.json",
     ]
-    assert len(hcg.HOST_C_MODULES) == 13
+    assert len(hcg.HOST_C_MODULES) == 14
     assert hcg.PARSER_MODULES == ("tests/test_firmware_config_parser_host.py",)
 
 

@@ -249,6 +249,7 @@ static void bench_submit_ppg(int n)
         s.timestamp_us = esp_timer_get_time();
         s.data.ppg.red = 90000.0f + (float)i;
         s.data.ppg.ir = 105000.0f + (float)i;
+        s.data.ppg.green = 7000.0f + (float)i;
         synapse_research_service_submit(&s);
     }
 }
