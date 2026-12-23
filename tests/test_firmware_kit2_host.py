@@ -250,3 +250,88 @@ def test_without_green_the_ppg_is_the_old_two_channel_one(fw: ctypes.CDLL) -> No
     assert fw.ppg_init(0) == OK
     assert fw.i2c_sim_get(0x57, 0x09) == 0x03  # SpO2 mode
     assert _ppg_sample(fw, [100_000, 120_000]) == [100_000, 120_000, 0]
+
+
+PPG_PERIOD_US = 20_000
+
+
+def _ppg_poll(fw: ctypes.CDLL, now_us: float, waiting: int) -> list[int]:
+    """One poll that finds ``waiting`` samples (more than 32: the FIFO rolled over)."""
+    in_fifo = min(waiting, 32)
+    fw.ppg_sim_fifo(bytes(9 * in_fifo), 9 * in_fifo)
+    fw.i2c_sim_set(0x57, 0x04, waiting & 0x1F)
+    ts = (ctypes.c_int64 * 32)()
+    n = fw.ppg_poll(ctypes.c_int64(int(now_us)), ts)
+    return list(ts[:n]) if n >= 0 else []
+
+
+def _ppg_start(fw: ctypes.CDLL, polls: int = 100) -> tuple[int, int]:
+    """A running stream, one sample per poll. Returns (time of the last poll, its stamp)."""
+    fw.i2c_sim_reset()
+    assert fw.ppg_init(0x20) == OK
+    stamps = [_ppg_poll(fw, k * PPG_PERIOD_US, 1) for k in range(1, polls + 1)]
+    assert fw.ppg_lost() == 0
+    return polls * PPG_PERIOD_US, stamps[-1][0]
+
+
+@pytest.mark.parametrize("clock_error", [-0.01, -0.005, 0.0, 0.005, 0.01])
+def test_the_ppg_pulse_intervals_do_not_carry_the_beat_of_the_two_clocks(
+    fw: ctypes.CDLL, clock_error: float
+) -> None:
+    """Constant pulses on a sensor whose oscillator is off, polled late.
+
+    Stamped with the poll time the same run gives a false RMSSD of 13 to 18 ms at 0.5 to 1 %. The
+    counted timeline leaves 6 to 8 ms: known debt, to be measured on a real chip.
+    """
+    fw.i2c_sim_reset()
+    assert fw.ppg_init(0x20) == OK
+    rng = np.random.default_rng(3)
+    taken = np.arange(1, 6000) * PPG_PERIOD_US * (1 + clock_error) + 3000
+    stamps: list[int] = []
+    for k in range(1, 5800):
+        now = k * PPG_PERIOD_US + rng.uniform(0, 1500)
+        waiting = int(np.searchsorted(taken, now)) - len(stamps)
+        if waiting:
+            stamps += _ppg_poll(fw, now, waiting)
+    assert fw.ppg_lost() == 0
+    assert np.all(np.diff(stamps) > 0)
+    pulses = np.interp(np.arange(20e6, 110e6, 850_000), taken[: len(stamps)], stamps)
+    rmssd_ms = np.sqrt(np.mean(np.diff(pulses, 2) ** 2)) / 1000
+    assert rmssd_ms < 9.0
+
+
+def test_a_late_ppg_poll_does_not_move_the_timeline(fw: ctypes.CDLL) -> None:
+    now, last = _ppg_start(fw)
+    burst = _ppg_poll(fw, now + 5 * PPG_PERIOD_US + 15_000, 5)
+    assert np.diff([last, *burst]).tolist() == pytest.approx([PPG_PERIOD_US] * 5, abs=500)
+    assert fw.ppg_lost() == 0
+
+
+def test_a_poll_later_than_the_whole_ppg_fifo_is_a_counted_hole(fw: ctypes.CDLL) -> None:
+    """35 samples waiting: 32 were overwritten and the pointers show 3."""
+    now, last = _ppg_start(fw)
+    burst = _ppg_poll(fw, now + 35 * PPG_PERIOD_US, 35)
+    assert len(burst) == 3
+    assert burst[-1] - last == pytest.approx(35 * PPG_PERIOD_US, abs=PPG_PERIOD_US)
+    assert fw.ppg_lost() == 32
+
+
+def test_a_full_ppg_fifo_counts_the_overflow_once(fw: ctypes.CDLL) -> None:
+    now, last = _ppg_start(fw)
+    fw.i2c_sim_set(0x57, 0x05, 7)  # OVF_COUNTER
+    now += 39 * PPG_PERIOD_US
+    burst = _ppg_poll(fw, now, 32)
+    assert (len(burst), burst[-1]) == (32, now)
+    assert burst[0] > last
+    assert fw.ppg_lost() == 7
+
+
+def test_after_a_failed_ppg_burst_the_stream_is_on_time_again(fw: ctypes.CDLL) -> None:
+    now, last = _ppg_start(fw)
+    fw.ppg_sim_fail_at(9)  # the second of three samples
+    assert _ppg_poll(fw, now + 3 * PPG_PERIOD_US, 3) == []
+    fw.ppg_sim_fail_at(-1)
+    now += 4 * PPG_PERIOD_US
+    assert _ppg_poll(fw, now, 1) == [now]
+    assert now > last
+    assert fw.ppg_lost() == 3

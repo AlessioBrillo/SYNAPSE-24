@@ -1,5 +1,6 @@
 #include "ppg_max30102.h"
 #include "ppg_fifo_batch.h"
+#include "ecg_fifo_clock.h"
 #include "synapse_selftest.h"
 #include "esp_log.h"
 #include <stdio.h>
@@ -51,6 +52,7 @@ typedef struct {
 } ppg_max30102_ctx_t;
 
 static ppg_max30102_ctx_t s_ctx = {};
+static ecg_fifo_clock_t s_clock;          // the sensor's timeline; invalid = the next burst anchors it again
 static int64_t s_last_ts_us = INT64_MIN;  // newest timestamp handed out: stamps never step back
 
 static esp_err_t max30102_write_reg(uint8_t reg, uint8_t value) {
@@ -122,6 +124,7 @@ static esp_err_t ppg_configure(const ppg_max30102_config_t* config) {
     CHK(max30102_write_reg(MAX30102_REG_FIFO_RD_PTR, 0x00));
     s_ctx.skipped_samples = 0;
     s_ctx.lost_unreported = 0;
+    s_clock.valid = false;
     s_last_ts_us = INT64_MIN;  // a restarted clock must not be clamped to the previous run's stamps
     s_ctx.fifo_enabled = true;  // acquisition starts with the scheduler; nothing else enables the FIFO
 
@@ -171,8 +174,8 @@ esp_err_t ppg_max30102_init(const ppg_max30102_config_t* config) {
 // One poll can find several samples in the FIFO (the sensor and the poll run on different
 // clocks). All of them are forwarded: the burst is read once, kept here, and handed out one
 // per read() call; the scheduler keeps calling while ppg_max30102_has_more() says so. The
-// timestamps are spaced by the sensor's period with the newest at the poll time
-// (ppg_fifo_batch.h) instead of every sample carrying the poll time.
+// timestamps are counted on the sensor's own clock (ecg_fifo_clock.h): stamping the newest sample with
+// the poll time put the beat between the two clocks, up to a whole period, into the pulse intervals.
 static float s_batch_red[PPG_BATCH_MAX];
 static float s_batch_ir[PPG_BATCH_MAX];
 static float s_batch_green[PPG_BATCH_MAX];
@@ -222,6 +225,7 @@ esp_err_t ppg_max30102_read(sensor_sample_t* sample, void* user_ctx) {
         // The counter saturates at 15: at least that many samples were overwritten.
         s_ctx.skipped_samples += ovf;
         s_ctx.lost_unreported += ovf;
+        s_clock.valid = false;  // the counter saturates: how much time passed is not known, anchor again
         avail = PPG_BATCH_MAX;
     }
     if (avail > PPG_BATCH_MAX) avail = PPG_BATCH_MAX;
@@ -237,6 +241,7 @@ esp_err_t ppg_max30102_read(sensor_sample_t* sample, void* user_ctx) {
             // arrays, which are never delivered (s_batch_n stays 0), so all `avail` are lost.
             s_ctx.skipped_samples += (uint32_t)avail;
             s_ctx.lost_unreported += (uint32_t)avail;
+            s_clock.valid = false;
             return rc;
         }
         uint32_t red = (((uint32_t)fifo_data[0] << 16) | ((uint32_t)fifo_data[1] << 8) | fifo_data[2]) & 0x3FFFF;
@@ -244,8 +249,15 @@ esp_err_t ppg_max30102_read(sensor_sample_t* sample, void* user_ctx) {
         s_batch_red[i] = (float)red;
         s_batch_ir[i] = (float)ir;
         s_batch_green[i] = (float)((((uint32_t)fifo_data[6] << 16) | ((uint32_t)fifo_data[7] << 8) | fifo_data[8]) & 0x3FFFF);
-        s_last_ts_us = ppg_batch_monotonic_us(ppg_batch_timestamp_us(poll_us, avail, i, period_us),
-                                              s_last_ts_us);
+    }
+    uint32_t lost = 0;
+    const int64_t first_us = ecg_fifo_clock_burst(&s_clock, poll_us, avail, period_us, &lost);
+    // A poll later than the whole FIFO leaves wr - rd = the excess: 32 samples were overwritten and the
+    // pointers do not show it. The timeline does.
+    s_ctx.skipped_samples += lost;
+    s_ctx.lost_unreported += lost;
+    for (uint8_t i = 0; i < avail; i++) {
+        s_last_ts_us = ppg_batch_monotonic_us(first_us + (int64_t)i * period_us, s_last_ts_us);
         s_batch_ts[i] = s_last_ts_us;
     }
     s_batch_n = avail;

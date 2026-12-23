@@ -96,13 +96,6 @@ def batch(tmp_path_factory: pytest.TempPathFactory) -> ctypes.CDLL:
     lib = _lib(tmp_path_factory.mktemp("ppgbatch"), "host_glue_ppg_batch.c", COMMON / "sensors")
     lib.host_ppg_period_us.argtypes = [ctypes.c_uint8]
     lib.host_ppg_period_us.restype = ctypes.c_uint32
-    lib.host_ppg_batch_ts.argtypes = [
-        ctypes.c_int64,
-        ctypes.c_uint32,
-        ctypes.c_uint32,
-        ctypes.c_uint32,
-    ]
-    lib.host_ppg_batch_ts.restype = ctypes.c_int64
     lib.host_ppg_batch_max.restype = ctypes.c_uint32
     return lib
 
@@ -116,22 +109,8 @@ def test_the_period_table_is_the_datasheets_spo2_sr(batch: ctypes.CDLL) -> None:
     assert batch.host_ppg_period_us(0) == 1_000_000 // HW["pods"][0]["sampling_rate"]["ppg"]
 
 
-def test_a_burst_ends_at_the_poll_time_and_is_spaced_by_the_sensor_period(
-    batch: ctypes.CDLL,
-) -> None:
-    poll, period, count = 5_000_000, 20_000, 4
-    stamps = [batch.host_ppg_batch_ts(poll, count, i, period) for i in range(count)]
-    assert stamps == [poll - 60_000, poll - 40_000, poll - 20_000, poll]
-    assert all(b - a == period for a, b in zip(stamps, stamps[1:], strict=False))
-    assert batch.host_ppg_batch_ts(poll, 1, 0, period) == poll  # the common case: one sample
-
-
-def test_a_burst_the_size_of_the_fifo_stays_in_the_past(batch: ctypes.CDLL) -> None:
-    n = batch.host_ppg_batch_max()
-    assert n == 32  # the MAX30102 FIFO depth
-    oldest = batch.host_ppg_batch_ts(10_000_000, n, 0, 20_000)
-    assert oldest == 10_000_000 - 31 * 20_000
-    assert batch.host_ppg_batch_ts(10_000_000, n, n, 20_000) == 10_000_000  # out of range index
+def test_a_burst_can_be_the_whole_fifo(batch: ctypes.CDLL) -> None:
+    assert batch.host_ppg_batch_max() == 32  # the MAX30102 FIFO depth
 
 
 # --- the PPG driver and the scheduler: nothing is thrown away silently ------------------------------
@@ -142,7 +121,7 @@ def test_the_ppg_driver_forwards_every_fifo_sample() -> None:
     read = code[code.index("esp_err_t ppg_max30102_read(") :]
     read = read[: read.index("\n}\n")]
     assert "s_batch_red[i]" in read  # every sample is stored...
-    assert "ppg_batch_timestamp_us(" in read  # ...with its own time
+    assert "ecg_fifo_clock_burst(" in read  # ...with its own time
     assert "s_ctx.skipped_samples += (uint32_t)(avail - 1)" not in code  # the old 'keep the newest'
     assert "bool ppg_max30102_has_more(" in code
     # a burst that fails half way is counted, not hidden
@@ -284,23 +263,10 @@ def test_a_flush_never_needs_more_than_the_ring_holds() -> None:
 # --- MVP-1.9 W1: a stamp never steps back, and a FIFO overflow becomes a sequence hole ----------------
 
 
-def test_a_burst_never_steps_back_past_the_previous_one(batch: ctypes.CDLL) -> None:
+def test_a_stamp_never_steps_back_past_the_previous_one(batch: ctypes.CDLL) -> None:
     batch.host_ppg_batch_monotonic.argtypes = [ctypes.c_int64, ctypes.c_int64]
     batch.host_ppg_batch_monotonic.restype = ctypes.c_int64
-    period = 20_000
-    # poll 1 delivered one sample at t=1_000_000; poll 2 came only 5 ms later and found 2 samples:
-    # the oldest is stamped 1_005_000 - 20_000 = 985_000, BEFORE the sample already sent.
-    first = 1_000_000
-    stamps = [batch.host_ppg_batch_ts(1_005_000, 2, i, period) for i in range(2)]
-    assert stamps[0] < first, "premise: a plain back-stamp lands in the past"
-    last = first
-    out = []
-    for ts in stamps:
-        last = batch.host_ppg_batch_monotonic(ts, last)
-        out.append(last)
-    assert out == [first + 1, 1_005_000]
-    assert all(b > a for a, b in zip([first, *out], out, strict=False))
-    # an already ordered stamp is untouched
+    assert batch.host_ppg_batch_monotonic(985_000, 1_000_000) == 1_000_001
     assert batch.host_ppg_batch_monotonic(2_000_000, 1_000_000) == 2_000_000
 
 
@@ -309,8 +275,8 @@ def test_the_ppg_driver_keeps_stamps_monotonic_and_reports_what_the_fifo_lost() 
     read = code[code.index("esp_err_t ppg_max30102_read(") :]
     read = read[: read.index("\n}\n")]
     assert "ppg_batch_monotonic_us(" in read
-    # both loss paths (FIFO rollover, failed burst read) feed the count handed to the scheduler
-    assert read.count("s_ctx.lost_unreported +=") == 2
+    # all loss paths (FIFO rollover, failed burst read, a jump of the timeline) feed the count handed to the scheduler
+    assert read.count("s_ctx.lost_unreported +=") == 3
     take = code[code.index("uint32_t ppg_max30102_take_lost(") :]
     take = take[: take.index("\n}\n")]
     assert "s_ctx.lost_unreported = 0;" in take
