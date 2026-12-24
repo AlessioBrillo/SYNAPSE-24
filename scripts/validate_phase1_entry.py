@@ -581,6 +581,8 @@ class Phase1Validator:
         # with no subject and therefore no human-reference gates. It is set by
         # main() from the session manifest before the validation loop starts.
         self.session_kind = "human"
+        # True while LabRecorder writes the run (--soak): it selects the soak gate profile.
+        self.soak = False
         # One measurement per session: both the gates and the SOP gate report
         # read these numbers, so they must not be recomputed twice.
         self._quality_cache: dict[str, Any] | None = None
@@ -1315,7 +1317,9 @@ class Phase1Validator:
     def _required_gates(self) -> set[str]:
         """Names of the gates that decide this run's verdict."""
         validation = self.config["bringup"]["validation"]
-        if self.live_hardware and self.session_kind == "bench":
+        if self.live_hardware and self.soak:
+            profile = "soak"
+        elif self.live_hardware and self.session_kind == "bench":
             profile = "bench"
         else:
             profile = "live" if self.live_hardware else "synthetic"
@@ -2573,12 +2577,15 @@ class Phase1Validator:
         (voltage_mv, current_ma, power_mw, battery_pct); the decoder's unit
         divisor is 1 so these are already engineering units. An empty result
         means the stream was not subscribed — reported, never invented.
+
+        Read from the spool, which holds the whole session: the decoder keeps
+        only a bounded tail, about the last hour of a six-hour soak.
         """
         import numpy as np
 
         if self.raw_ingestor is None:
             return {}
-        samples, _timestamps = self.raw_ingestor.decoder.arrays(RawStream.POWER)
+        samples, _timestamps = self.lsl_manager.spool.read_all("SYNAPSE_Power")
         if samples.size == 0:
             return {}
         block = samples.reshape(-1, 4)
@@ -2635,6 +2642,7 @@ class Phase1Validator:
         live_hardware: bool = False,
     ) -> Phase1ValidationReport:
         self.live_hardware = bool(live_hardware) and self.transport is None
+        self.soak = record and not rehearsal
         self._run_started_at = time.monotonic()
         # Reusing a validator (the suite does) must not attribute one run's
         # measurements or the previous pod's readback to the next session.
@@ -2737,6 +2745,7 @@ class Phase1Validator:
         and the gated one was not the artifact. Integrity now belongs to the
         artifact itself; the spool stays recovery memory for live metrics.
         """
+        self.logger.info("Checking the recorded file %s: do not close this window", path)
         try:
             summary = validate_xdf(path)
             recovered_by_name = {

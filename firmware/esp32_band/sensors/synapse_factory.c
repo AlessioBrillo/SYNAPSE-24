@@ -132,13 +132,11 @@ static void step_self_tests(st_report_t *r)
     }
 #endif
 #if defined(CONFIG_SYNAPSE_FEATURE_POWER_MONITOR)
-    if (ina219_is_healthy()) {
-        char detail[ST_DETAIL_LEN] = "";
-        const esp_err_t e = ina219_self_test(detail, sizeof(detail));
-        st_report_add_result(r, "selftest_power_monitor", ESP_OK, e, detail);
-    } else {
-        st_report_add(r, "selftest_power_monitor", false, "the monitor did not initialise, nothing to test");
-    }
+    /* Not gated on ina219_is_healthy(): that is false with the battery unplugged, which is how this test
+     * runs. A monitor that did not initialise says so itself. */
+    char ina_detail[ST_DETAIL_LEN] = "";
+    const esp_err_t ina_err = ina219_self_test(ina_detail, sizeof(ina_detail));
+    st_report_add_result(r, "selftest_power_monitor", ESP_OK, ina_err, ina_detail);
 #endif
 }
 

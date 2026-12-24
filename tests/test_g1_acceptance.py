@@ -284,6 +284,14 @@ def test_a_rehearsal_or_red_gate_report_fails(tmp_path: Path) -> None:
     assert "duration_s" in reason
 
 
+def test_the_heart_rate_row_must_be_signed(tmp_path: Path) -> None:
+    evidence, gate_path, config_path = _green(tmp_path)
+    _write(evidence / "T07_20261201T000000Z.json", _evidence("T07"))
+    result = ga.evaluate(evidence, gate_path, config_path)
+    assert result["g1_pass"] is False
+    assert "verified_by" in _row(result, "T07")["reason"]
+
+
 def test_a_missing_hr_accuracy_gate_fails(tmp_path: Path) -> None:
     gates = [gate for gate in GATE_NAMES if gate != "hr_accuracy"]
     evidence, gate_path, config_path = _green(
@@ -295,7 +303,7 @@ def test_a_missing_hr_accuracy_gate_fails(tmp_path: Path) -> None:
     )
     result = ga.evaluate(evidence, gate_path, config_path)
     assert result["g1_pass"] is False
-    assert any(failure["id"] == "GATE" for failure in result["failures"])
+    assert any(failure["id"] == "T07" for failure in result["failures"])
     assert _row(result, "T07")["status"] in {"FAIL", "MISSING"}
 
 

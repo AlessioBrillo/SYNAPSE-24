@@ -47,6 +47,7 @@ extern "C" {
 #define INA219_CFG_ADC_12BIT_1S    (0x3u << 7)  /**< bus ADC: 12-bit, 1 sample */
 #define INA219_CFG_ADC_12BIT_8S    (0xCu << 7)
 #define INA219_CFG_SADC_12BIT_8S   (0xCu << 3)  /**< shunt ADC: 12-bit, 8 samples */
+#define INA219_CFG_SADC_12BIT_128S (0xFu << 3)  /**< shunt ADC: 12-bit, 128 samples (68 ms) */
 #define INA219_CFG_MODE_CONT_ALL   0x07u        /**< continuous shunt+bus   */
 
 // Fixed-point readout scalings from the datasheet.

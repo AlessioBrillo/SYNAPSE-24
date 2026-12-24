@@ -875,6 +875,9 @@ _Static_assert(SYNAPSE_BLE_ADV_NAME_BYTES(sizeof(SYNAPSE_BLE_DEVICE_NAME) - 1)
                "scan response exceeds the 31-byte legacy limit");
 
 static void start_advertising_impl(const char *name) {
+    // on_sync() starts it first and app_main() asks again when the boot ends: nothing to do then, nor
+    // when a client connected in between (one connection). Both used to log an error at every boot.
+    if (g_connected || ble_gap_adv_active()) return;
     struct ble_hs_adv_fields fields = {0};
     fields.flags = BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP;
     // Advertise the Synapse consumer service so Averyn can find the device by

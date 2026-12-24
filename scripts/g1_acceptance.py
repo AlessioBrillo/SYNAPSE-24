@@ -5,7 +5,7 @@ Acceptance must not be cherry-picked: every required row is read from the
 newest ``evidence/<ID>_*.json`` or, for the rows that have no evidence file of
 their own, from the live gate report. A row is only green when it is a fresh,
 signed, non-rehearsal PASS; conflicting serials, a stale report or a missing
-``hr_accuracy`` gate all turn the whole verdict red.
+heart-rate comparison (T07) all turn the whole verdict red.
 
     uv run python scripts/g1_acceptance.py
     uv run python scripts/g1_acceptance.py --evidence-dir evidence \\
@@ -61,7 +61,7 @@ GATE_ROWS: dict[str, tuple[str, ...]] = {
 }
 # Present and reported, but a FAIL never blocks G1 (MVP-2.14).
 INVESTIGATIONAL_IDS = frozenset({"T08"})
-NEEDS_VERIFIER = frozenset({"T01", "T09"})
+NEEDS_VERIFIER = frozenset({"T01", "T07", "T09"})
 DEFAULT_INVESTIGATIONAL_GATES = frozenset({"rmssd_accuracy"})
 FRESHNESS = timedelta(days=7)
 FUTURE_SKEW_S = 300.0  # tolerate a small clock offset, not a backdated row
@@ -246,13 +246,11 @@ def _report_row(report: dict[str, Any] | None, now: datetime) -> dict[str, Any]:
         reasons.append(f"overall_pass={report.get('overall_pass')!r} (must be True)")
     if not _is_number(report.get("duration_s")):
         reasons.append("duration_s is not numeric")
-    hr = _named_gate(report, "hr_accuracy")
-    if hr is None or not _passes(hr.get("status"), hr.get("passed")):
-        reasons.append("hr_accuracy gate missing or not PASS")
+    # Heart rate is row T07's: the report judged here is the soak's, which does not measure it.
     return _row(
         "GATE",
         "FAIL" if reasons else "PASS",
-        "; ".join(reasons) if reasons else "live, overall PASS, hr_accuracy PASS",
+        "; ".join(reasons) if reasons else "live, overall PASS",
         "gate_report",
         True,
     )
