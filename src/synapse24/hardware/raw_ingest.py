@@ -96,6 +96,7 @@ class RawFrameIngestor:
     # written by the spool (on disk), so the decoder only keeps the window
     # the quality metrics work on.
     history_limit: int = 0
+    _last_pushed_s: dict[RawStream, float] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.stream_rates_hz:
@@ -111,6 +112,7 @@ class RawFrameIngestor:
         """
         self.decoder.reset()
         self.sample_counts.clear()
+        self._last_pushed_s.clear()
 
     def _push_timestamp(self, pod_timestamp_us: float) -> float:
         """LSL-domain timestamp for one pod microsecond stamp.
@@ -176,14 +178,22 @@ class RawFrameIngestor:
             # inter-sample spacing survives, without BLE arrival jitter.
             rate_hz = float(self.stream_rates_hz.get(header.stream, 0.0) or 0.0)
             divisor = UNIT_DIVISOR.get(header.stream, 1.0)
+            period_s = 1.0 / rate_hz if rate_hz > 0 else 0.0
+            # A new sync exchange moves the clock map by a few ms. Backwards, that would put this
+            # frame before the end of the last one: close in by half a period per frame instead.
+            start_s = self._push_timestamp(pod_timestamp_us)
+            last_s = self._last_pushed_s.get(header.stream)
+            slew_s = max(0.0, last_s + period_s / 2 - start_s) if last_s is not None else 0.0
             for i, row in enumerate(block):
-                sample_us = pod_timestamp_us + (i * 1_000_000.0 / rate_hz if rate_hz > 0 else 0.0)
+                sample_us = pod_timestamp_us + i * period_s * 1_000_000.0
                 # Engineering units, the same conversion the decoder applies
                 # in arrays(): pushing raw counts would make the LSL streams
                 # and every downstream quality metric read two different
                 # signals from one wire.
                 values = [float(v) / divisor for v in row]
-                self.push_callback(outlet, values, self._push_timestamp(sample_us))
+                stamp_s = self._push_timestamp(sample_us) + slew_s
+                self.push_callback(outlet, values, stamp_s)
+            self._last_pushed_s[header.stream] = stamp_s
 
         self.sample_counts[header.stream.name.lower()] = (
             self.sample_counts.get(header.stream.name.lower(), 0) + samples.size

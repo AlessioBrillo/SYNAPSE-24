@@ -40,6 +40,7 @@
  * parser tests compile the SAME production header, so a host fix cannot drift
  * from the image shipped on the band. No NimBLE/ESP-IDF headers are needed. */
 #include "synapse_config_json.h"
+#include "synapse_config_readback.h"
 
 static uint16_t g_conn_handle = BLE_HS_CONN_HANDLE_NONE;
 static bool g_connected = false;
@@ -65,7 +66,7 @@ static char s_model_num[32] = "Band v1";
 static char s_serial_num[32] = "SYN-000000";
 static char s_fw_rev[32] = "1.0.0";
 static char s_hw_rev[32] = "1.0";
-static uint8_t s_cfg_buf[SYNAPSE_MAX_CONFIG_SIZE] = {0};
+static uint8_t s_cfg_buf[SYNAPSE_CONFIG_READBACK_MAX + 1] = {0};
 static uint16_t s_cfg_len = 0;
 
 // 128-bit UUIDs (little-endian byte order, GATT v1 frozen) — generated from
@@ -252,7 +253,7 @@ static void build_config_readback(uint8_t *buf, size_t cap) {
     synapse_hw_config_t cfg;
     memset(&cfg, 0, sizeof(cfg));
     if (synapse_config_get(&cfg) != ESP_OK) {
-        snprintf((char *)buf, cap, "{\"v\":1,\"error\":\"config_unavailable\"}");
+        snprintf((char *)buf, cap, "{\"v\":2,\"error\":\"config_unavailable\"}");
         return;
     }
     uint32_t gain_x100 = (uint32_t)CONFIG_SYNAPSE_ECG_GAIN;
@@ -313,50 +314,53 @@ static void build_config_readback(uint8_t *buf, size_t cap) {
         (uint32_t)cfg.imu_gyro_odr_hz, ICM20948_GYRO_BASE_ODR_HZ, IMU_GYRO_DIV_MAX);
 #endif
 
-    /* Every active hardware.yaml field the host gate checks is reported
-     * here, with short keys so a long BLE read stays compact. A stale
+    /* Every active hardware.yaml field the host gate checks is reported here. A stale
      * sdkconfig can no longer change an unchecked sensor setting. */
-    snprintf((char *)buf, cap,
-             "{\"v\":1,\"fw\":\"%s\",\"build_variant\":\"%s\","
-             "\"ecg_hz\":%u,\"ppg_hz\":%u,\"imu_hz\":%u,"
-             "\"ecg_gain_x100\":%lu,\"ppg_led_red\":%u,\"ppg_led_ir\":%u,"
-             "\"battery_mah\":%u,\"feature_rate_hz\":%u,\"pending_reboot\":%u,"
-             "\"accel_bias_mg\":[%d,%d,%d],\"gyro_bias_mdps\":[%d,%d,%d],"
-             "\"ecg_adc_ch\":%d,\"ecg_lead_off\":%d,"
-             "\"ppg_addr\":%u,\"ppg_sr\":%u,\"ppg_pw\":%u,\"ppg_adc\":%u,"
-             "\"imu_addr\":%u,\"accel_g\":%d,\"gyro_dps\":%d,"
-             "\"accel_hz\":%u,\"gyro_hz\":%u,"
-             "\"i2c_port\":%d,\"i2c_sda\":%d,\"i2c_scl\":%d,\"i2c_hz\":%lu,"
-             "\"sync_gpio\":%u,\"ina_addr\":%u,\"ina_shunt\":%u,"
-             "\"power_profile\":%u,"
-             "\"cal_serial\":\"%s\",\"cal_state\":\"%s\","
-             "\"cal_date\":\"%s\",\"cal_operator\":\"%s\","
-             "\"cal_instrument\":\"%s\",\"cal_fw_version\":\"%s\","
-             "\"cal_uncertainty_pct_x100\":%u,\"cal_noise_std_uv_x10\":%d}",
-             synapse_config_get_fw_version(), CONFIG_SYNAPSE_BUILD_VARIANT,
-             (unsigned)SYNAPSE_CONTRACT_RATE_ECG_HZ,
-             (unsigned)synapse_ppg_rate_hz(cfg.ppg_sample_rate),
-             (unsigned)cfg.imu_accel_odr_hz,
-             (unsigned long)gain_x100, (unsigned)led_red, (unsigned)led_ir,
-             (unsigned)battery_mah, (unsigned)s_feat2_rate_hz,
-             (unsigned)(pending_reboot ? 1u : 0u),
-             accel_bias[0], accel_bias[1], accel_bias[2],
-             gyro_bias[0], gyro_bias[1], gyro_bias[2],
-             (int)cfg.ecg_adc_channel, (int)cfg.ecg_gpio_lead_off,
-             (unsigned)cfg.ppg_i2c_addr, (unsigned)cfg.ppg_sample_rate,
-             (unsigned)cfg.ppg_pulse_width, (unsigned)cfg.ppg_adc_range,
-             (unsigned)cfg.imu_i2c_addr, (int)cfg.imu_accel_fsr_g,
-             (int)cfg.imu_gyro_fsr_dps, accel_effective_hz,
-             gyro_effective_hz,
-             (int)cfg.ppg_i2c_port, (int)cfg.i2c_sda_gpio, (int)cfg.i2c_scl_gpio,
-             (unsigned long)cfg.i2c_freq_hz,
-             (unsigned)SYNAPSE_CONTRACT_WIRED_SYNC_GPIO,
-             (unsigned)SYNAPSE_CONTRACT_INA219_I2C_ADDR,
-             (unsigned)SYNAPSE_CONTRACT_INA219_SHUNT_MOHM,
-             (unsigned)cfg.power_profile,
-             cal_serial, cal_state, cal_date, cal_operator,
-             cal_instrument, cal_fw_version,
-             (unsigned)cal_uncertainty, (int)cal_noise);
+    const synapse_config_readback_t r = {
+        .fw = synapse_config_get_fw_version(),
+        .build_variant = CONFIG_SYNAPSE_BUILD_VARIANT,
+        .ecg_gain_x100 = (unsigned)gain_x100,
+        .ppg_led_red = led_red,
+        .ppg_led_ir = led_ir,
+        .battery_mah = (unsigned)battery_mah,
+        .feature_rate_hz = s_feat2_rate_hz,
+        .pending_reboot = pending_reboot ? 1u : 0u,
+        .accel_bias_mg = {accel_bias[0], accel_bias[1], accel_bias[2]},
+        .gyro_bias_mdps = {gyro_bias[0], gyro_bias[1], gyro_bias[2]},
+        .cal_serial = cal_serial,
+        .cal_state = cal_state,
+        .cal_date = cal_date,
+        .cal_operator = cal_operator,
+        .cal_instrument = cal_instrument,
+        .cal_fw_version = cal_fw_version,
+        .cal_uncertainty_pct_x100 = cal_uncertainty,
+        .cal_noise_std_uv_x10 = cal_noise,
+        .ecg_hz = SYNAPSE_CONTRACT_RATE_ECG_HZ,
+        .ppg_hz = (unsigned)synapse_ppg_rate_hz(cfg.ppg_sample_rate),
+        .imu_hz = (unsigned)cfg.imu_accel_odr_hz,
+        .ecg_adc_ch = (int)cfg.ecg_adc_channel,
+        .ecg_lead_off = (int)cfg.ecg_gpio_lead_off,
+        .ppg_addr = (unsigned)cfg.ppg_i2c_addr,
+        .ppg_sr = (unsigned)cfg.ppg_sample_rate,
+        .ppg_pw = (unsigned)cfg.ppg_pulse_width,
+        .ppg_adc = (unsigned)cfg.ppg_adc_range,
+        .imu_addr = (unsigned)cfg.imu_i2c_addr,
+        .accel_g = (int)cfg.imu_accel_fsr_g,
+        .gyro_dps = (int)cfg.imu_gyro_fsr_dps,
+        .accel_hz = accel_effective_hz,
+        .gyro_hz = gyro_effective_hz,
+        .i2c_port = (int)cfg.ppg_i2c_port,
+        .i2c_sda = (int)cfg.i2c_sda_gpio,
+        .i2c_scl = (int)cfg.i2c_scl_gpio,
+        .i2c_hz = (unsigned)cfg.i2c_freq_hz,
+        .sync_gpio = SYNAPSE_CONTRACT_WIRED_SYNC_GPIO,
+        .ina_addr = SYNAPSE_CONTRACT_INA219_I2C_ADDR,
+        .ina_shunt = SYNAPSE_CONTRACT_INA219_SHUNT_MOHM,
+        .power_profile = (unsigned)cfg.power_profile,
+    };
+    if (!synapse_config_readback_write((char *)buf, cap, &r)) {
+        ESP_LOGE(BLE_TAG, "config readback longer than %u bytes", SYNAPSE_CONFIG_READBACK_MAX);
+    }
 }
 
 #if defined(CONFIG_SYNAPSE_FACTORY_MODE)

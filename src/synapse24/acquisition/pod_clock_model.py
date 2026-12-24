@@ -52,6 +52,12 @@ DEFAULT_RTT_BUDGET_US = 200_000.0
 # once, so a single wild exchange cannot drag the line.
 DEFAULT_RESIDUAL_OUTLIER_US = 20_000.0
 
+# One exchange knows the offset to about half a connection interval (tens of ms). Over the burst made
+# at connect (under a second) that is a slope error of percents, and it put the samples half a second
+# off after a minute. Two crystals differ by tens of ppm: until the exchanges span this much, equal
+# rates are the better estimate (50 ppm over 300 s is 15 ms).
+MIN_DRIFT_SPAN_S = 300.0
+
 # The LSL clock, in seconds. Injected so tests need no liblsl.
 default_lsl_clock: Callable[[], float] | None = None
 
@@ -207,8 +213,13 @@ class PodClockModel:
             return None
 
         pod_s, host_s, used = self._reject_offset_outliers(usable)
-        slope, intercept_s, residual_us = _linear_fit(pod_s, host_s)
         span_s = (host_s[-1] - host_s[0]) if len(host_s) > 1 else 0.0
+        if span_s >= MIN_DRIFT_SPAN_S:
+            slope, intercept_s, residual_us = _linear_fit(pod_s, host_s)
+        else:
+            offsets = [h - p for p, h in zip(pod_s, host_s, strict=True)]
+            slope, intercept_s = 1.0, _mean(offsets)
+            residual_us = max(abs(offset - intercept_s) for offset in offsets) * 1_000_000.0
 
         median_rtt = _median([ex.rtt_us for ex in usable])
         # Offset reported at the FIRST sample of the fit window, not at its
@@ -280,26 +291,27 @@ class PodClockModel:
            (35 ppm across eight hours is about one second), and the median
            then discards half the healthy samples.
 
-        The robust line fixes both: the **median of consecutive slopes**
-        survives a single wild exchange (it can corrupt at most two of
-        them), the line is anchored at the median sample so the intercept
-        is robust, and the residuals filtered are residuals from *that*
-        line — drift-insensitive by construction. Returns
+        The robust line fixes both: the **median of slopes over half the
+        history** survives isolated wild exchanges and has the longest baseline
+        available (consecutive exchanges of the burst at connect are
+        milliseconds apart: their slopes are noise, and they outvoted the good
+        ones), the line passes through the median offset, and the residuals
+        filtered are residuals from *that* line. Returns
         (pod_seconds, host_seconds, n_used).
         """
         pod_s = [ex.pod_mid_us / 1_000_000.0 for ex in exchanges]
         host_s = [ex.host_mid_us / 1_000_000.0 for ex in exchanges]
 
-        consecutive: list[float] = []
-        for i in range(len(exchanges) - 1):
-            dp = pod_s[i + 1] - pod_s[i]
-            if dp > 0:
-                consecutive.append((host_s[i + 1] - host_s[i]) / dp)
-        slope = _median(consecutive) if consecutive else 1.0
-
-        pod_med = _median(pod_s)
-        host_med = _median(host_s)
-        intercept_s = host_med - slope * pod_med
+        slope = 1.0
+        if host_s[-1] - host_s[0] >= MIN_DRIFT_SPAN_S:
+            lag = len(exchanges) // 2
+            slopes = [
+                (host_s[i + lag] - host_s[i]) / (pod_s[i + lag] - pod_s[i])
+                for i in range(len(exchanges) - lag)
+                if pod_s[i + lag] > pod_s[i]
+            ]
+            slope = _median(slopes) if slopes else 1.0
+        intercept_s = _median([h - slope * p for p, h in zip(pod_s, host_s, strict=True)])
 
         keep_idx = [
             i

@@ -61,51 +61,49 @@ def _run_soak_rehearsal(validator: Phase1Validator, **kwargs):
     return asyncio.run(validator.run(**kwargs))
 
 
-def _fake_cli(tmp_path: Path, mode: str) -> Path:
-    """A cross-platform stand-in LabRecorderCLI.
+_FAKE_RECORDER = """
+import re, sys, time
+mode, args = sys.argv[1], sys.argv[2:]
+if mode == "die":
+    sys.exit(3)
+# What LabRecorderCLI 1.18.1 does with its arguments (src/clirecorder.cpp).
+if len(args) < 2:
+    sys.exit(1)
+if not args[0].endswith(".xdf"):
+    sys.exit(4)
+inlets = []
+if mode == "artifacts":
+    import pylsl
+    for query in args[1:]:
+        found = pylsl.resolve_bypred(query, minimum=1, timeout=5.0)
+        if not found:
+            sys.exit(2)
+        inlets.append(pylsl.StreamInlet(found[0]))
+        inlets[-1].open_stream(timeout=5.0)
+sys.stdin.readline()
+if mode == "artifacts":
+    with open(args[0], "w") as out:
+        out.write("synapse-fake-xdf")
+"""
 
-    ``artifacts`` writes a small XDF-shaped file into the directory the
-    ``-r`` argument names, then lingers LONGER than the harness's
-    ``wait_ready`` window (a real recorder stays up through a session);
-    ``die`` exits immediately (rc 3); ``silent`` lingers without writing
-    anything. All of them are killed by the session teardown.
+
+def _fake_cli(tmp_path: Path, mode: str) -> Path:
+    """A stand-in LabRecorderCLI that refuses what the real one refuses.
+
+    ``artifacts`` finds the streams and listens to them, then writes its file when Enter arrives;
+    ``die`` exits at once (code 3); ``silent`` waits for Enter and writes nothing. The one before it
+    accepted any argument, and hid that the real recorder could not start.
     """
+    script = tmp_path / "fake_recorder.py"
+    script.write_text(_FAKE_RECORDER, encoding="utf-8")
     if os.name == "nt":
         path = tmp_path / "fake_cli.bat"
-        if mode == "artifacts":
-            body = (
-                "@echo off\r\nset REC=\r\n:parse\r\n"
-                'if "%~1"=="" goto emit\r\n'
-                'if not "%~1"=="-r" shift& goto parse\r\nshift\r\nset REC=%~1\r\n'
-                ":emit\r\n"  # noqa: ERA001
-                'if "%REC%"=="" exit /b 3\r\n'
-                'echo synapse-fake-xdf>"%REC%\\fake_eeg.xdf"\r\n'
-                "ping -n 10 127.0.0.1 > nul\r\nexit /b 0\r\n"
-            )
-        elif mode == "die":
-            body = "@exit /b 3\r\n"
-        else:  # silent: alive but writes nothing
-            body = "@ping -n 10 127.0.0.1 > nul\r\nexit /b 0\r\n"
-        path.write_text(body, encoding="utf-8")
+        path.write_text(f'@"{sys.executable}" "{script}" {mode} %*\n', encoding="utf-8")
         return path
     path = tmp_path / "fake_cli.sh"
-    if mode == "artifacts":
-        body = (
-            "#!/bin/sh\nrec=''\nwhile [ $# -gt 0 ]; do\n"
-            '  case "$1" in\n'
-            '    -r) rec="$2"; shift 2 ;;\n'
-            "    *) shift ;;\n"
-            "  esac\n"
-            "done\n"
-            '[ -z "$rec" ] && exit 3\n'
-            'echo synapse-fake-xdf > "$rec/fake_eeg.xdf"\n'
-            "sleep 10\n"
-        )
-    elif mode == "die":
-        body = "#!/bin/sh\nexit 3\n"
-    else:
-        body = "#!/bin/sh\nsleep 10\n"
-    path.write_text(body, encoding="utf-8")
+    path.write_text(
+        f'#!/bin/sh\nexec "{sys.executable}" "{script}" {mode} "$@"\n', encoding="utf-8"
+    )
     path.chmod(0o755)
     return path
 
@@ -198,13 +196,9 @@ class TestRecorderTruth:
         monkeypatch.setenv(CLI_ENV_VAR, str(fake))
         process = subprocess.Popen([str(fake)])
         try:
-            session = RecordedSession(
-                process=process,
-                config_path=tmp_path / "cfg.cfg",
-                record_dir=tmp_path / "rec",
-            )
+            session = RecordedSession(process=process, xdf_path=tmp_path / "rec.xdf")
             with pytest.raises(LabRecorderError) as excinfo:
-                session.wait_ready(timeout_s=2.0)
+                session.wait_ready(timeout_s=10.0)
         finally:
             if process.poll() is None:
                 process.terminate()
@@ -218,7 +212,7 @@ class TestRecorderTruth:
         monkeypatch.setenv(CLI_ENV_VAR, str(_fake_cli(tmp_path, "silent")))
         with (
             pytest.raises(LabRecorderError) as excinfo,
-            record_session(tmp_path / "rec", stream_specs=[]),
+            record_session(tmp_path / "rec", stream_specs=[{"name": "SYNAPSE_ECG_T0"}]),
         ):
             pass  # the body ran cleanly: the missing file is the failure
         assert "produced no XDF" in str(excinfo.value)
@@ -249,6 +243,7 @@ class TestRecorderTruth:
 
         assert gate["artifact"]["source"] == "LabRecorderCLI"
         assert gate["artifact"]["labrecorder_cli"]
+        assert gate["artifact"]["exit_code"] == 0, "stopped with Enter, not killed"
         assert gate["rehearsal"] is False
         path = Path(gate["artifact"]["path"])
         assert path.exists()

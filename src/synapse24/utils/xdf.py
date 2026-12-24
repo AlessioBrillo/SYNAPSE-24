@@ -786,6 +786,8 @@ def validate_xdf(file_path: Path) -> dict[str, Any]:
         info = stream["info"]
         time_series = stream["time_series"]
         time_stamps = stream["time_stamps"]
+        if np.size(time_series) == 0:
+            time_series = time_series[:0]  # pyxdf gives a silent stream one row with no values
 
         def _first(key: str, default: Any) -> Any:
             value = info.get(key, default)

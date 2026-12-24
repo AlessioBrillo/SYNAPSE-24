@@ -144,6 +144,8 @@ La regola è: **si misura, si scrive nel record, si verifica che la banda legga 
 uv run python scripts/factory_calibrate.py --port COM3 --led 1F,1F --operator "A. Brillo" --instrument "DMM-17" --fw "v1.0.0" --uncertainty 1 --battery 1000 --reboot
 ```
 
+**Il primo giorno fermati alla scrittura USB: non associare il PC e non scrivere via BLE** (`BRINGUP_SOP.md` §0b).
+
 **PREFLIGHT — prima di scrivere via BLE, associa la banda nel sistema operativo** (impostazioni Bluetooth del PC → "Pair"/"Aggiungi dispositivo"). La characteristic del device-config è marcata `WRITE_ENC`: senza pairing il client BLE non può scriverla. Controlla che la banda risulti "pairata" nelle impostazioni, poi esegui il comando. **Se la scrittura fallisce con errore di pairing/autenticazione** (per esempio `NotPairedError`, "Insufficient Authentication" o errore ATT `0x05`), fermati: non modificare config e non rifare il flash; associa la banda su *questo* host e *questo* adapter, poi ripeti. Il firmware usa Just Works (`sm_mitm = 0`) e **nessun bonding** (`sm_bonding = 0`, nessun key store): l'associazione vale per quella connessione, quindi ripetila su ogni host o adapter che scrive il profilo. **Il firmware non riporta né verifica lo stato di cifratura del link**: un `verify` verde prova il record NVS, non una proprietà di sicurezza. Just Works protegge da un ascoltatore passivo, ma non è protezione MITM: non descrivere questa configurazione come una postura di sicurezza definitiva (vedi `../../compliance/PRIVACY.md`).
 
 ```powershell
@@ -198,6 +200,8 @@ uv run python scripts/factory_calibrate.py --port COM3 --dump
 ---
 
 ## 5. Matrice dei test da eseguire
+
+**T05, T11, T12 e T13 si fanno con la banda a batteria e l'USB scollegato**, anche fuori dal corpo: con l'USB la misura di potenza fallisce.
 
 Ogni test ha un ID. Quando lo esegui, salva l'esito in `evidence/<ID>.json`. T05, T11, T12 e T13 richiedono sempre `--manifest` (umano o bench) **e** `--calibration-record <seriale>.transport.json`: senza manifest non parte la registrazione, senza il bundle firmato la riga è FAIL. T13 e T04b hanno un comando dedicato nel `bench_suite.py`, non si chiudono con un report T05 già verde.
 

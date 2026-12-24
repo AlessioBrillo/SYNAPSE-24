@@ -294,7 +294,8 @@ def test_sync_exchanges_feed_the_clock_model() -> None:
         lsl_clock_fn=lambda: lsl_now[0],
     )
 
-    for _i in range(8):
+    # Drift is estimated only once the exchanges span MIN_DRIFT_SPAN_S (300 s).
+    for _i in range(12):
         _run(client.sync_once())
         lsl_now[0] += 30.0
 

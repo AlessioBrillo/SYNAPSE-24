@@ -7,6 +7,7 @@ guards pin the key set; the host validator has the matching behavioural tests.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,11 +56,11 @@ READBACK_KEYS = (
 
 
 def test_every_active_field_is_reported() -> None:
-    fmt_start = GATT.index('"{\\"v\\":1')
-    fmt_end = GATT.index("synapse_config_get_fw_version()", fmt_start)
-    fmt = GATT[fmt_start:fmt_end]
-    for key in READBACK_KEYS:
-        assert f'\\"{key}\\"' in fmt, key
+    from synapse24.hardware.device_config import HW_FIELDS, KEYS
+
+    assert set(READBACK_KEYS) <= {*KEYS.values(), *HW_FIELDS}
+    for key in (*KEYS.values(), *HW_FIELDS):
+        assert re.search(rf"^\s*\.{key} = ", GATT, re.M), key
 
 
 def test_operator_strings_cannot_break_the_json() -> None:
@@ -118,7 +119,7 @@ def test_readback_reports_state_and_effective_pending_reboot() -> None:
         "cal_uncertainty_pct_x100",
         "cal_noise_std_uv_x10",
     ):
-        assert f'\\"{key}\\"' in GATT
+        assert f".{key} = " in GATT
 
 
 def test_per_unit_writes_need_a_provenance_complete_record() -> None:
