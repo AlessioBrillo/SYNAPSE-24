@@ -196,7 +196,9 @@ bringup:
         - ppg_map
       # Bench runs are live hardware but have no human subject: HR/RMSSD
       # against a manual pulse count or a NeuroKit2 reference are N/A, never
-      # a free PASS. Every other G1 measurement still applies.
+      # a free PASS. PPG quality needs a pulse too: off the body it scores ambient noise, which
+      # passes about every second window, so it is measured and reported but decides nothing.
+      # Every other G1 measurement still applies.
       bench:
         - xdf_zero_drop
         - research_stream_zero_loss
@@ -206,8 +208,19 @@ bringup:
         - power_telemetry_measured
         - measured_power_in_kit_envelope
         - flashed_config_matches_contract
-        - ppg_sqi
-        - ppg_map
+      # The six-hour recording (LabRecorder), with a person or on the bench: it proves the chain
+      # holds, not the physiology. Heart rate and PPG quality are judged on the seated 5 minutes
+      # with the chest strap (`bench_suite.py heart-rate`, T06/T07): over six hours one movement
+      # would fail them.
+      soak:
+        - xdf_zero_drop
+        - research_stream_zero_loss
+        - utc_anchor_recorded
+        - ppg_completeness
+        - sample_rate_accuracy
+        - power_telemetry_measured
+        - measured_power_in_kit_envelope
+        - flashed_config_matches_contract
       synthetic:
         - xdf_zero_drop
         - research_stream_zero_loss

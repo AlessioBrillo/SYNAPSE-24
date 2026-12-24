@@ -1243,6 +1243,7 @@ def check_bringup_truth(hw: dict, bringup: dict, report: Report) -> None:
     required = validation.get("required_gates", {})
     live_required = set(required.get("live") or [])
     bench_required = set(required.get("bench") or [])
+    soak_required = set(required.get("soak") or [])
     report.check(
         {
             "hr_accuracy",
@@ -1254,9 +1255,16 @@ def check_bringup_truth(hw: dict, bringup: dict, report: Report) -> None:
     )
     report.check(
         "measured_power_in_kit_envelope" in live_required
-        and "measured_power_in_kit_envelope" in bench_required,
-        "bringup.validation.required_gates.live and .bench must both include "
+        and "measured_power_in_kit_envelope" in bench_required
+        and "measured_power_in_kit_envelope" in soak_required,
+        "bringup.validation.required_gates.live, .bench and .soak must all include "
         "measured_power_in_kit_envelope (the executable power envelope)",
+    )
+    # Without a pulse these score noise; over six hours one movement fails them. T06/T07 own them.
+    pulse_gates = {"hr_accuracy", "ppg_sqi", "ppg_map"}
+    report.check(
+        not pulse_gates & (bench_required | soak_required),
+        "required_gates.bench and .soak must not require heart rate or PPG quality",
     )
     # T08 RMSSD from PPG is a known limit (~5x ECG on BIDMC 02). It stays in
     # the report with status and measured MAE, but must never be a blocking

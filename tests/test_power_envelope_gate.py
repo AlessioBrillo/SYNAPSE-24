@@ -133,8 +133,8 @@ class TestConfigEnforcesTheNames:
         cc.check_bringup_truth(hw, bring, report)
         assert any("kit_envelope_mw" in failure for failure in report.failures)
 
-    @pytest.mark.parametrize("profile", ["live", "bench"])
-    def test_both_profiles_require_the_gate(self, profile: str) -> None:
+    @pytest.mark.parametrize("profile", ["live", "bench", "soak"])
+    def test_every_live_profile_requires_the_gate(self, profile: str) -> None:
         hw, bring = _configs()
         gates = bring["bringup"]["validation"]["required_gates"][profile]
         gates.remove("measured_power_in_kit_envelope")

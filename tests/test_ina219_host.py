@@ -261,15 +261,27 @@ class TestIna219SelfTest:
         rc, detail = self._run(lib)
         assert rc == 0, detail
 
-    def test_a_rail_that_reads_zero_volts_fails(self, lib) -> None:
+    def test_a_factory_test_on_usb_does_not_fail_for_the_missing_battery(self, lib) -> None:
+        """The first day flashes and tests on USB with the battery unplugged: the rail reads 0 V."""
         if lib is None:
             pytest.skip(
                 "host refused to load the freshly built DLL (usually Application Control); the C compile succeeded"
             )
         lib.ina_host_set_register(self.BUS_V, 0)
         rc, detail = self._run(lib)
-        assert rc == self.ESP_FAIL
-        assert "bus voltage" in detail
+        assert rc == 0, detail
+        assert detail.endswith("battery not connected")
+        assert len(detail) < 72  # ST_DETAIL_LEN: the reason must not be cut
+        lib.ina_host_set_register(self.CAL, 0)  # without a battery the registers still decide
+        assert self._run(lib)[0] == self.ESP_FAIL
+
+    def test_the_shunt_is_averaged_over_68_ms(self, lib) -> None:
+        if lib is None:
+            pytest.skip(
+                "host refused to load the freshly built DLL (usually Application Control); the C compile succeeded"
+            )
+        lib.ina_host_get_register.restype = ctypes.c_uint16
+        assert (lib.ina_host_get_register(self.CONFIG) >> 3) & 0xF == 0xF
 
     def test_a_bus_error_is_the_verdict_not_a_pass(self, lib) -> None:
         if lib is None:

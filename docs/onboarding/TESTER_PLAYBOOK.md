@@ -67,7 +67,7 @@ Prima di dare corrente, controlla fisicamente ogni pezzo. Segna ogni riga con OK
 | 3 | Cavi USB | Prova a passare dati | Non devono essere "solo carica" |
 | 4 | MAX30001 (o MAX30003), MAX30101, ICM-42688-P | Leggi la sigla sul chip, controlla pin e saldature | Le sigle devono essere queste (un MAX3010**2** non va bene); nessun pin piegato, nessun corto visibile |
 | 5 | Resistenze | 4,7 kΩ e una da circa 100 Ω all'1 % | Pull-up I²C e carico noto per l'INA219 |
-| 6 | Batterie | Misura la tensione col multimetro | 500 mAh per il banco, 1000+ mAh per il soak |
+| 6 | Batterie | Misura la tensione col multimetro | 500 mAh per il banco, 2000 mAh per il soak |
 | 7 | INA219 | Controlla l'indirizzo 0x40 e lo shunt 0,1 Ω | Deve rispondere sull'I²C |
 | 8 | Elettrodi | Confezione integra | Monouso, pelle integra |
 
@@ -107,6 +107,8 @@ Perché: un `sdkconfig` vecchio conserva valori vecchi (ad esempio la variante).
 uv run python scripts/build_and_flash_firmware.py --variant band-kit2 --port COM3 --clean --monitor
 ```
 
+   Nel monitor premi **Ctrl+T, poi Ctrl+L**: il log finisce anche in `firmware/esp32_band/log.<nome>.<data>.txt`, il file che T03 chiede come `--log`. Poi premi EN sulla scheda per registrare un avvio completo ed esegui T03 entro cinque minuti.
+
    Il `--monitor` apre `idf.py monitor` e tiene occupata la porta: **chiudi il monitor (Ctrl+]) prima di qualunque comando successivo** che usa `--port COM3` (calibrazione, factory dump). Se il log dice che l'IMU risponde a `0x69`, l'AD0 non è a massa: togli corrente e correggi il filo, non la configurazione.
 
 3. Nel log devi vedere, nell'ordine:
@@ -125,7 +127,7 @@ uv run python scripts/factory_calibrate.py --port COM3 --dump
 
 **Criterio:** la risposta deve contenere un seriale `SYN-` seguito da 12 caratteri esadecimali, e deve essere **lo stesso** che vedi nel log `SYNAPSE_ID` e nella characteristic DIS `2A25`. Se il seriale è vuoto, è un bug: fermati e segnalalo. Non provare a scriverlo a mano.
 
-Il factory test (`FACTORY RESULT: PASS`) deve durare circa 13 secondi, comprendere `selftest_ecg`, `selftest_ppg` e `selftest_imu` e non mostrare righe `[FAIL]`. Il LED verde del sensore PPG deve essere acceso.
+Il factory test (`FACTORY RESULT: PASS`) deve durare circa 13 secondi, comprendere `selftest_ecg`, `selftest_ppg` e `selftest_imu` e non mostrare righe `[FAIL]`. La riga `selftest_power_monitor` dice `battery not connected`: via USB, con la batteria scollegata, è giusto. Il LED verde del sensore PPG deve essere acceso.
 
 ---
 
@@ -141,7 +143,7 @@ La regola è: **si misura, si scrive nel record, si verifica che la banda legga 
 
 ```powershell
 # 1. Scrittura USB: crea il record host con provenance completa (prima di ogni scrittura BLE)
-uv run python scripts/factory_calibrate.py --port COM3 --led 1F,1F --operator "A. Brillo" --instrument "DMM-17" --fw "v1.0.0" --uncertainty 1 --battery 1000 --reboot
+uv run python scripts/factory_calibrate.py --port COM3 --led 1F,1F --operator "A. Brillo" --instrument "DMM-17" --fw "v1.0.0" --uncertainty 1 --battery 2000 --reboot
 ```
 
 **Il primo giorno fermati alla scrittura USB: non associare il PC e non scrivere via BLE** (`BRINGUP_SOP.md` §0b).
@@ -172,7 +174,7 @@ Non si misura: sul Kit 2.0 è fissato dentro il chip. Il campo `--uncertainty` r
 4. Scrivila nel record:
 
 ```powershell
-uv run python scripts/factory_calibrate.py --port COM3 --led 1F,1F --operator "Il tuo nome" --instrument "DMM-17" --fw "v1.0.0" --uncertainty 1 --battery 1000 --reboot
+uv run python scripts/factory_calibrate.py --port COM3 --led 1F,1F --operator "Il tuo nome" --instrument "DMM-17" --fw "v1.0.0" --uncertainty 1 --battery 2000 --reboot
 ```
 
 **Importante:** il primo record deve avere **provenance completa** (operatore, strumento, versione firmware, incertezza, capacità della cella). Il comando la rifiuta se manca anche solo un campo: il firmware infatti permette le scritture BLE solo su un record calibrato via USB con provenance completa (`cal_has_provenance()`). Dopo il primo record, le sole coppie LED possono essere aggiornate anche con `--led` da solo.
@@ -195,7 +197,13 @@ Ogni volta che salvi, ricontrolla:
 uv run python scripts/factory_calibrate.py --port COM3 --dump
 ```
 
-**Criterio:** seriale corretto (derivato dal MAC, non scritto a mano), data, operatore, strumento (`--instrument`), versione firmware (`--fw`, **max 16 caratteri**: il comando rifiuta un valore più lungo invece di troncarlo silenziosamente, perché la banda ha un buffer fisso), incertezza (`--uncertainty 1` = ±1 %, quella del multimetro), rumore ECG (`--noise-uv`) e capacità reale della cella (`--battery 1000`). Provenance e capacità sono campi diversi: `cal_has_provenance()` del firmware richiede seriale, data, operatore, strumento, versione firmware e incertezza; la capacità è un dato per-unità del record ma non fa parte di quella verifica. Il file finisce in `data/calibration/<seriale>.json`, fuori da Git. La capacità deve corrispondere a `hardware_bringup.yaml`: se la cella è diversa, il gate di configurazione va in FAIL, non va "aggiustato" il contratto a mano.
+**Criterio:** seriale corretto (derivato dal MAC, non scritto a mano), data, operatore, strumento (`--instrument`), versione firmware (`--fw`, **max 16 caratteri**: il comando rifiuta un valore più lungo invece di troncarlo silenziosamente, perché la banda ha un buffer fisso), incertezza (`--uncertainty 1` = ±1 %, quella del multimetro), rumore ECG (`--noise-uv`) e capacità reale della cella (`--battery 2000`). Provenance e capacità sono campi diversi: `cal_has_provenance()` del firmware richiede seriale, data, operatore, strumento, versione firmware e incertezza; la capacità è un dato per-unità del record ma non fa parte di quella verifica. Il file finisce in `data/calibration/<seriale>.json`, fuori da Git. La capacità è quella della cella montata: le prove la confrontano con il record esportato, quindi se cambi cella riscrivi il record ed esportalo di nuovo. Il contratto non si tocca.
+
+Alla fine esporta il record: T05, T07, T11, T12 e T13 lo chiedono come `--calibration-record`.
+
+```powershell
+uv run python scripts/factory_calibrate.py --serial <seriale> --export data/calibration/<seriale>.transport.json
+```
 
 ---
 
@@ -212,13 +220,13 @@ Ogni test ha un ID. Quando lo esegui, salva l'esito in `evidence/<ID>.json`. T05
 | T03 | I²C scan | `bench_suite.py sensors --port COM3 --log boot.log` | **Log fresco** con righe `answers` per 0x57, **0x68** (IMU, AD0 basso), 0x40; la variante flashata deve essere coerente con l'indirizzo (`band-kit2` → 0x68) |
 | T04 | Configurazione flashed | `validate_phase1_entry.py --live-hardware …` | Ogni campo uguale al contratto; un campo mancante è FAIL |
 | T05 | Streaming 60 s | `bench_suite.py stream --live --manifest <bench.json> --calibration-record <seriale>.transport.json` | Report fresco legato al seriale del manifest e all'hash dell'artifact, zero frame persi, XDF valido; senza bundle di calibrazione la riga è FAIL; se passi `--bench-values`, serve anche `--verified-by` |
-| T06 | Qualità PPG | Stesso run | SQI ≥ 0,3 e MAP ≤ 0,5 per oltre 30 s |
-| T07 | Frequenza cardiaca | Run con manifest **umano**, elettrodi sui due polsi + media della fascia toracica (o conteggio del polso) | Errore medio ≤ 2 bpm |
+| T06 | Qualità PPG | Stesso run di T07 (sul tavolo non c'è polso: il valore è riportato, non giudicato) | SQI ≥ 0,3 e MAP ≤ 0,5 per oltre 30 s |
+| T07 | Frequenza cardiaca | `bench_suite.py heart-rate --live --manifest <umano.json> --session-overrides <file.yaml> --verified-by "<nome>" --calibration-record <seriale>.transport.json`: 5 minuti con manifest **umano**, elettrodi sui due polsi + media della fascia toracica (o conteggio del polso) | Errore medio ≤ 2 bpm |
 | T08 | RMSSD | Confronto con reference NeuroKit2 | **INVESTIGATIONAL** (MVP-2.14): il report conserva il valore misurato, la soglia di 5 ms e lo stato FAIL/PASS; un FAIL è investigativo e **non blocca G1**. `hr_accuracy` resta obbligatorio |
 | T09 | Potenza INA219 | `g1_measure.py ina219 --voltage-v <V> --resistance-ohm <R> --current-with-load-ma <I₁> --current-without-load-ma <I₀> --verified-by "<nome>"` | Lo strumento calcola `1000 × V / R` mA e verifica che `I₁ − I₀` sia entro ±5 %; scrive `evidence/T09_*.json` firmato. `--bench-values` non si usa qui |
 | T10 | Sync a due pod | Non si esegue: il Kit 2.0 ha un solo pod | `g1_acceptance.py` la riporta come N/A e non blocca. Procedura in `SMOKE_KIT_V1.md` |
 | T11 | Gate report | `bench_suite.py g1-report --live --manifest <manifest.json> --calibration-record <seriale>.transport.json` | Report fresco, `rehearsal: false`, PASS/FAIL esplicito, `duration` richiesta uguale a quella del report. **Non usarlo dopo il soak**: `--duration 21600` senza `--soak` è rifiutato e nessun comando live sovrascrive un report LabRecorderCLI non-rehearsal; T12 è il solo modo di chiudere il soak. **Senza `--manifest` scrive un'evidenza FAIL, non si arresta** |
-| T12 | Soak 6 ore | `bench_suite.py soak --live --manifest <manifest.json> --duration 21600 --calibration-record <seriale>.transport.json` con LabRecorderCLI | Report fresco, `rehearsal: false`, `duration_s == 21600` e **`elapsed_s >= 21600`** misurato, artifact da **LabRecorderCLI** con file esistente e SHA-256 a 64 cifre esadecimali, zero drop, XDF monotono |
+| T12 | Soak 6 ore (integrità, durata, potenza e configurazione; HR e PPG si giudicano in T06/T07) | `bench_suite.py soak --live --manifest <manifest.json> --duration 21600 --calibration-record <seriale>.transport.json` con LabRecorderCLI | Report fresco, `rehearsal: false`, `duration_s == 21600` e **`elapsed_s >= 21600`** misurato, artifact da **LabRecorderCLI** con file esistente e SHA-256 a 64 cifre esadecimali, zero drop, XDF monotono |
 | T13 | Finestra 30 min senza drop | `bench_suite.py drops-window --live --manifest <bench.json> --calibration-record <seriale>.transport.json` (predefinito 1800 s; vale anche una finestra live più lunga) | Report fresco, `rehearsal: false`, live, **`duration_s >= 1800` e `elapsed_s >= 1800` misurato**, zero frame persi, zero byte `dropped` e zero drop XDF, gate `research_stream_zero_loss` e `xdf_zero_drop` PASS. Un report verde di 60 s non chiude la riga |
 | T04b | Readback configurazione completo | `bench_suite.py config-readback --serial <seriale> --address <indirizzo-ble> [--log boot.log \| --expected-variant <variante>]` | Al massimo tre tentativi, tutti registrati; l'ultimo oggetto JSON si parse, contiene tutte le chiavi del contratto, è lungo almeno 256 byte con SHA-256 registrato, `cal_serial` uguale al seriale richiesto, seriale non nullo. `build_variant` uguale a quello **effettivamente flashed**: predefinito `bringup.firmware.build_variant`, oppure letto da un `--log` fresco, oppure passato esplicitamente con `--expected-variant` (la fonte è nell'evidenza). **È solo un harness**: prova il parse lato host; il long-read NimBLE reale si chiude solo con la scheda |
 | T14 | Rumore ECG (benchmark, non blocca G1) | `g1_measure.py noise <xdf> --verified-by "<verificatore>"` | `evidence/T14_*.json` firmato con hash del capture, `true_noise_uv == std_uv` e PASS se std ≤ 30 µV; exit 0 su PASS, 1 su FAIL |
@@ -263,8 +271,10 @@ Le quattro righe manuali di T01 (con i valori misurati) e le righe misurate a ma
 5. Avvia:
 
 ```powershell
-uv run python scripts/validate_phase1_entry.py --live-hardware --manifest data/sessions/<data>/manifest.json --config config/hardware_bringup.yaml --duration 300 --session-overrides data/sessions/<data>/session_overrides.yaml
+uv run python scripts/bench_suite.py heart-rate --live --manifest data/sessions/<data>/manifest.json --session-overrides data/sessions/<data>/session_overrides.yaml --verified-by "<verificatore>" --calibration-record data/calibration/<seriale>.transport.json
 ```
+
+   Scrive T06, T07 e T08 in una volta. La media della fascia si conosce solo alla fine, ma il file si legge all'inizio: fai una prima registrazione per leggerla, scrivila, poi ripeti nelle stesse condizioni.
 
 6. Alla fine controlla:
    - il file XDF esiste e ha `sha256`;
@@ -300,7 +310,9 @@ Se durante la prova misuri a mano corrente a riposo e corrente media in streamin
 
 Serve per provare il clock, la radio e la batteria per davvero.
 
-- Usa la batteria da **1000+ mAh**, non quella da 500.
+- Usa la batteria da **2000 mAh**, non quella da 500, e scrivi la sua capacità nel record (`--battery 2000`).
+- Può stare addosso o sul tavolo (manifest `bench`): il battito non viene giudicato qui.
+- Alla fine il PC controlla il file per qualche minuto: non chiudere la finestra.
 - Serve LabRecorderCLI installato e avviato: è lui il solo scrittore del file.
 - Comando: usa `bench_suite.py`, non il solo validatore: è lui a scrivere `evidence/T12_*.json`. Il validatore da solo non produce l'evidenza T12.
 
@@ -310,7 +322,7 @@ uv run python scripts/bench_suite.py soak --live --manifest data/sessions/<data>
 
 Con 4-6 ore a settimana non puoi stare presente per sei ore di fila: fai l'avvio insieme a me, poi fissiamo un controllo a metà e la verifica finale. **Non** usare `--soak-rehearsal` come prova: è solo una prova del meccanismo e il suo report è marcato `rehearsal: true`.
 
-**Criterio:** zero frame persi, XDF con timestamp monotone. Usa `bench_suite.py soak --live --manifest ... --duration 21600`: l'evidenza T12 richiede un report fresco (`run_id` diverso da quello precedente), `rehearsal: false`, **`duration_s == 21600`** e **`elapsed_s >= 21600`** misurato dal validatore (non solo la durata richiesta), e come sorgente dell'artifact **LabRecorderCLI** (non lo spool sintetico, non un XDF ricostruito dal recorder interno). La batteria va dimensionata *prima* della corsa (cella 1000+ mAh): il controllo non verifica un "batteria sufficiente" a fine prova, quindi non dichiararlo come gate.
+**Criterio:** zero frame persi, XDF con timestamp monotone. Usa `bench_suite.py soak --live --manifest ... --duration 21600`: l'evidenza T12 richiede un report fresco (`run_id` diverso da quello precedente), `rehearsal: false`, **`duration_s == 21600`** e **`elapsed_s >= 21600`** misurato dal validatore (non solo la durata richiesta), e come sorgente dell'artifact **LabRecorderCLI** (non lo spool sintetico, non un XDF ricostruito dal recorder interno). La batteria va dimensionata *prima* della corsa (cella da 2000 mAh): il controllo non verifica un "batteria sufficiente" a fine prova, quindi non dichiararlo come gate.
 
 ---
 

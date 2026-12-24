@@ -149,9 +149,11 @@ the USB serial console offers a calibration shell (`help` lists it) without
 ```bash
 uv run python scripts/factory_calibrate.py --port COM3 --dump
 uv run python scripts/factory_calibrate.py --port COM3 \
-    --led 1F,1F --battery 1000 --operator "<name>" \
+    --led 1F,1F --battery 2000 --operator "<name>" \
     --instrument "<multimeter-id>" --fw "<fw-version>" --uncertainty 1 --reboot
 ```
+
+`--battery` is the capacity of the cell that is fitted (the kit has 500 and 2000 mAh); repeat the command when you change it.
 
 There is no `--gain-json` on Kit 2.0: the ECG gain is fixed in the chip and the record's gain is ignored. The band still
 refuses a record without an uncertainty: give the multimeter's, in percent (the instrument the battery capacity and the INA219
@@ -233,6 +235,9 @@ uv run python scripts/build_and_flash_firmware.py --variant band-kit2 \
     --port COM3 --clean --monitor
 ```
 
+In the monitor press **Ctrl+T, then Ctrl+L**: the log also goes to `firmware/esp32_band/log.<name>.<date>.txt`, the file T03
+wants (`bench_suite.py sensors --log <file>`, within five minutes). Press EN on the board to log a whole boot, Ctrl+] to leave.
+
 Expected first-boot sequence:
 
 ```
@@ -283,6 +288,7 @@ I (xxx) FACTORY: [PASS] i2c_imu: 0x68 answers
 I (xxx) FACTORY: [PASS] selftest_ppg: id 0x15, die 27.5 C, LED 1F/1F, FIFO running
 I (xxx) FACTORY: [PASS] selftest_imu: id 0x47, |a|=1.00 g at rest
 I (xxx) FACTORY: [PASS] selftest_ecg: INFO 5xxxxx, configuration intact, lead-off yes
+I (xxx) FACTORY: [PASS] selftest_power_monitor: CONFIG 0x...., CAL 0x...., bus 0.00 V: battery not connected
 I (xxx) FACTORY: [PASS] stream_ppg: 500 samples in 10 s (50 Hz), mean IR 61234
 I (xxx) FACTORY: FACTORY RESULT: PASS (... checks)
 ```
@@ -294,8 +300,11 @@ Every line is `[PASS]` or `[FAIL]` with the number that decided it, and the last
 verdict. What a `[FAIL]` means: `init_*` the sensor did not initialise (read the lines above it);
 `i2c_*` nothing answers at that address; `selftest_*` the part answers but is not healthy (the
 detail says which check: identity, a die temperature out of range, LED registers that lost their
-value, a FIFO that does not move, a band that is not at rest, an ECG front end that lost its configuration, an
-INA219 that is not on the rail); `stream_*` a stream delivered less than 80 % of its rate in 10 s.
+value, a FIFO that does not move, a band that is not at rest, an ECG front end or an
+INA219 that lost its configuration); `stream_*` a stream delivered less than 80 % of its rate in 10 s.
+
+`battery not connected` is the right answer here: on USB the battery is unplugged (§0). That the INA219 sits on the supply is
+proved on battery, by T09 and by the power gates.
 
 What it does **not** prove: accuracy (that is §4a), the ECG signal (a station has no electrodes;
 the ECG stream is checked for delivery only, and `lead-off` / `stuck` are shown for information),
@@ -342,7 +351,17 @@ uv run python scripts/validate_phase1_entry.py --live-hardware \
 **Order of the first day on the body.** Stop at the first red step.
 
 1. Placement A, seated and still, 5 minutes, with the chest strap worn at the same time and read on its own app or watch.
-   Its mean heart rate over the same minutes is `manual_hr_bpm`; a stopwatch pulse count is the fallback.
+   Its mean heart rate over the same minutes is `manual_hr_bpm`; a stopwatch pulse count is the fallback. This one run writes
+   T06, T07 and T08:
+
+   ```bash
+   uv run python scripts/bench_suite.py heart-rate --live --manifest data/sessions/<date>/manifest.json \
+       --session-overrides data/sessions/<date>/session_overrides.yaml --verified-by "<maintainer>" \
+       --calibration-record data/calibration/<serial>.transport.json
+   ```
+
+   The strap's mean is known only at the end, and the file is read at the start: record once to see it, write it, then run
+   again under the same conditions. Its report is `gate_report_heart_rate.json`, apart from the soak's.
 2. Measure how large the heartbeat is, and keep the output with the session:
 
    ```bash
@@ -442,8 +461,10 @@ Averyn stores the raw band frames and does not analyse them yet. Until it calls 
 2. ```bash
    uv run python scripts/averyn_report.py export.zip --out data/sessions/averyn
    ```
-3. Read `data/sessions/averyn/<activity id>.md`: heart rate, RMSSD and recorded share per 30 s window, frames per stream,
-   losses and band restarts. A dash means "not measurable". The green PPG is counted, not analysed.
+3. Read `data/sessions/averyn/<activity id>.md`: per 30 s window, heart rate from the ECG, the infrared and the green light,
+   RMSSD from the ECG, motion and recorded share; then frames per stream, losses and band restarts. A dash means "not
+   measurable". The light's heart rate is a measurement only where it agrees with the ECG or the strap: the detector finds
+   beats in noise too. Without an ECG board the report still has the light's columns.
 
 **Pass:** the heart rate agrees with the strap within 2 bpm, and every lost frame has a reason you can name (you walked away,
 you restarted the band). Use it on your own recordings only: the output is health data, stays on this PC and is never committed.
@@ -536,6 +557,12 @@ overnight run; its gate report carries `rehearsal: true`, and
 `tests/test_soak_truthfulness.py` pins that no rehearsal-row report can
 be presented as the 6-hour soak.
 
+The soak judges integrity, duration, power and configuration. Heart rate and PPG quality are **not** required of it: they are
+judged on the seated five minutes (§3), because over six hours one movement would fail them. So it may run on the table with a
+`bench` manifest, or worn.
+
+When it ends the PC checks the recorded file for a few minutes. Leave the window open.
+
 Two rules that keep the bar honest:
 
 - **Zero means zero.** Any dropped frame fails the run; a recording with a
@@ -547,7 +574,7 @@ Two rules that keep the bar honest:
   150–600 mW (`docs/hardware/POWER_BUDGET.md`): on a 500 mAh cell (about
   1.85 Wh at 3.7 V) that is 3.1–12.3 h of runtime, so the worst case does not
   reach 6 h. A soak that dies at hour three is a gate that never
-  ran. Use the 1000+ mAh cell from the kit for the 6-hour soak, or log the
+  ran. Use the 2000 mAh cell from the kit for the 6-hour soak, or log the
   battery percentage at start and end (`measured_battery_pct`) and say so. The
   firmware divides the charge it has consumed by the **per-unit** `battery_mah`
   (1000 by default): if the cell you fit is not 1000 mAh, write its

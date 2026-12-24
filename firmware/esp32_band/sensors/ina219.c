@@ -109,9 +109,10 @@ esp_err_t ina219_init(const ina219_config_t *config)
     }
     g_ina.bus_held = true;
 
-    // 32 V bus, ±320 mV shunt (PGA /8), 12-bit with averaging, continuous.
+    // 32 V bus, ±320 mV shunt (PGA /8), 12-bit, continuous. The shunt averages 128 samples (68 ms):
+    // it is read once a second, and 4 ms (8 samples) caught or missed a radio burst by chance.
     uint16_t cfg = (uint16_t)(INA219_CFG_BUS_RANGE_32V | INA219_CFG_PGA_DIV8 |
-                              INA219_CFG_ADC_12BIT_1S | INA219_CFG_SADC_12BIT_8S |
+                              INA219_CFG_ADC_12BIT_1S | INA219_CFG_SADC_12BIT_128S |
                               INA219_CFG_MODE_CONT_ALL);
     g_ina.cfg_programmed = cfg;
     ret = ina_write_reg(INA219_REG_CONFIG, cfg);
@@ -227,11 +228,10 @@ esp_err_t ina219_self_test(char *detail, size_t len)
         return ESP_FAIL;
     }
     const float volts = ((float)(bus >> 3) * 4.0f) / 1000.0f;
-    if (!st_bus_voltage_plausible(volts)) {
-        snprintf(detail, len, "bus voltage %.2f V is not plausible: INA219 not on the supply rail?", (double)volts);
-        return ESP_FAIL;
-    }
-    snprintf(detail, len, "CONFIG 0x%04X, CAL 0x%04X, bus %.2f V", cfg, cal, (double)volts);
+    // The factory test runs on USB with the battery unplugged (BRINGUP_SOP.md §0): 0 V is then the
+    // right reading. The part is judged here; that it sits on the supply is judged on battery (T09).
+    snprintf(detail, len, "CONFIG 0x%04X, CAL 0x%04X, bus %.2f V%s", cfg, cal, (double)volts,
+             st_bus_voltage_plausible(volts) ? "" : ": battery not connected");
     return ESP_OK;
 }
 

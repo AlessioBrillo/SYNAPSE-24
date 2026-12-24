@@ -573,6 +573,14 @@ def _scan_numeric_chunk(payload: bytes, n_channels: int) -> tuple[int | None, li
         n_samples, cursor = _read_varlen_at(payload, 0)
     except ValueError:
         return None, []
+    # What LabRecorder writes: every sample stamped, so the records have one size. Read them at once;
+    # sample by sample a six-hour recording takes minutes.
+    for width in (1, 2, 4, 8):
+        size = 9 + width * n_channels
+        if n_samples and cursor + n_samples * size == len(payload):
+            records = np.frombuffer(payload, np.uint8, offset=cursor).reshape(n_samples, size)
+            if np.all(records[:, 0] == 8):
+                return width, records[:, 1:9].copy().view("<f8").ravel().tolist()
     for width in (1, 2, 4, 8):
         pos = cursor
         stamps: list[float] = []

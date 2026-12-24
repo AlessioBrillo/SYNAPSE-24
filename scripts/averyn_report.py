@@ -24,16 +24,81 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from worker.hrv_worker import HRV_ALGORITHM_VERSION, decode_sidecar, sidecar_hrv  # noqa: E402
+import numpy as np  # noqa: E402
+from synapse_device.codec import RawStream  # noqa: E402
+
+from synapse24.utils.windows import window_bounds  # noqa: E402
+from worker.hrv_worker import (  # noqa: E402
+    HRV_ALGORITHM_VERSION,
+    _hrv_windows,
+    decode_sidecar,
+    sidecar_hrv,
+    stretch_series,
+)
 
 # The name becomes an output file name: only what an activity id can contain gets through.
 ENTRY = re.compile(r"synapse/([0-9A-Za-z-]{1,64})\.raw\.bin")
 MAX_SIDECAR_BYTES = 64 * 1024 * 1024  # Averyn accepts 48 MiB per raw recording
+WINDOW_S = 30.0
+
+
+def heart_rate_windows(
+    decoder: Any, stretches: dict[RawStream, list[tuple[int, float]]]
+) -> list[dict[str, Any]]:
+    """Heart rate from the ECG, the infrared and the green light over the same windows, and motion.
+
+    The windows are the ECG's, or the PPG's when the front end is not fitted. No RMSSD from the PPG:
+    its clock alone adds 6-8 ms (MVP-3.1).
+    """
+    series = {
+        stream: list(stretch_series(decoder, stream, stretches.get(stream, [])))
+        for stream in (RawStream.ECG, RawStream.PPG, RawStream.PPG_GREEN, RawStream.ACC)
+    }
+    reference = next(
+        (s for s in (RawStream.ECG, RawStream.PPG, RawStream.PPG_GREEN) if series[s]), None
+    )
+    if reference is None:
+        return []
+    bounds = [
+        edges for ts, _ in series[reference] for edges in window_bounds(ts[0], ts[-1], WINDOW_S)
+    ]
+
+    def beats(stream: RawStream) -> list[dict[str, Any]]:
+        """Per window, the row of the stretch that covers it best."""
+        kind = "ECG" if stream is RawStream.ECG else "PPG"
+        runs = [_hrv_windows(kind, ts, x, WINDOW_S, bounds) for ts, x in series[stream]]
+        rows = [run for run in runs if run]
+        return [max(per, key=lambda row: row["coverage"]) for per in zip(*rows, strict=True)] or [
+            {} for _ in bounds
+        ]
+
+    def motion_mg(start: float, end: float) -> float | None:
+        norms = [
+            np.linalg.norm(x[(ts >= start) & (ts < end)], axis=1) for ts, x in series[RawStream.ACC]
+        ]
+        norm = np.concatenate(norms) if norms else np.zeros(0)
+        return float(np.std(norm) * 1000.0) if norm.size > 1 else None
+
+    ecg, infrared, green = (beats(s) for s in (RawStream.ECG, RawStream.PPG, RawStream.PPG_GREEN))
+    covered = beats(reference)
+    return [
+        {
+            "window_start": start,
+            "window_end": end,
+            "hr_ecg_bpm": ecg[i].get("hr_mean_bpm"),
+            "rmssd_ecg_ms": ecg[i].get("rmssd_ms"),
+            "hr_infrared_bpm": infrared[i].get("hr_mean_bpm"),
+            "hr_green_bpm": green[i].get("hr_mean_bpm"),
+            "motion_mg": motion_mg(start, end),
+            "coverage": covered[i].get("coverage", 0.0),
+        }
+        for i, (start, end) in enumerate(bounds)
+    ]
 
 
 def analyse(blob: bytes) -> dict[str, Any]:
     """One recording: the worker's HRV payload and what arrived of every stream."""
-    decoder, _ = decode_sidecar(blob)
+    decoder, stretches = decode_sidecar(blob)
     lost, dropped = decoder.drop_summary(), decoder.dropped_sample_summary()
     report: dict[str, Any] = {
         "algorithm_version": HRV_ALGORITHM_VERSION,
@@ -46,6 +111,7 @@ def analyse(blob: bytes) -> dict[str, Any]:
             for stream, frames in decoder.samples.items()
         },
         "rejected_frames": decoder.frames_rejected,
+        "heart_rate": heart_rate_windows(decoder, stretches),
     }
     try:
         report["hrv"] = sidecar_hrv(blob)
@@ -70,14 +136,26 @@ def to_markdown(activity: str, report: dict[str, Any]) -> str:
         for name, s in report["streams"].items()
     ]
     if "error" in report:
-        return "\n".join([*lines, "", f"No HRV: {report['error']}.", ""])
-    hrv = report["hrv"]
-    lines += ["", f"Band restarts: {hrv['restarts']}.", ""]
-    lines += ["| From (s) | To (s) | HR (bpm) | RMSSD (ms) | Recorded |", "|---|---|---|---|---|"]
+        lines += ["", f"No HRV: {report['error']}."]
+    else:
+        lines += ["", f"Band restarts: {report['hrv']['restarts']}."]
+    if not report["heart_rate"]:
+        return "\n".join([*lines, ""])
     lines += [
-        f"| {w['window_start']:.0f} | {w['window_end']:.0f} | {cell(w['hr_mean_bpm'], 1)} "
-        f"| {cell(w['rmssd_ms'], 1)} | {w['coverage']:.0%} |"
-        for w in hrv["windows"]
+        "",
+        (
+            "Infrared and green are measurements only where they agree with the ECG or the strap: "
+            "the detector finds beats in noise too."
+        ),
+        "",
+        "| From (s) | To (s) | HR ECG | RMSSD ECG (ms) | HR infrared | HR green | Motion (mg) | Recorded |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    lines += [
+        f"| {w['window_start']:.0f} | {w['window_end']:.0f} | {cell(w['hr_ecg_bpm'], 1)} "
+        f"| {cell(w['rmssd_ecg_ms'], 1)} | {cell(w['hr_infrared_bpm'], 1)} "
+        f"| {cell(w['hr_green_bpm'], 1)} | {cell(w['motion_mg'], 0)} | {w['coverage']:.0%} |"
+        for w in report["heart_rate"]
     ]
     return "\n".join([*lines, ""])
 
@@ -127,7 +205,9 @@ def main(argv: list[str] | None = None) -> int:
             (args.out / f"{activity}.md").write_text(markdown, encoding="utf-8")
             print(markdown)
             analysed += 1
-            failed += "error" in report
+            failed += not report[
+                "heart_rate"
+            ]  # no ECG board yet: the light alone is still a report
     if not analysed and not failed:
         print("no raw band recording in this export (was `raw_signals` granted?)", file=sys.stderr)
     return 0 if analysed and not failed else 1

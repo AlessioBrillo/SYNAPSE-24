@@ -42,6 +42,8 @@ SOAK_MIN_S = 21_600
 # G1_TEST_MATRIX.md T13: a 30-minute zero-drop window is not closed by a 60 s
 # streaming gate, however green its report is.
 DROP_WINDOW_MIN_S = 1_800
+# BRINGUP_SOP.md §3: the heart-rate comparison is five seated minutes with the chest strap.
+HEART_RATE_MIN_S = 300
 # A complete readback carries tens of contract keys. A payload shorter than
 # this cannot be the full long-read, even if it happens to parse as JSON.
 MIN_READBACK_BYTES = 256
@@ -201,6 +203,7 @@ def _report_verdict(
     soak: bool = False,
     manifest: Path | None = None,
     expected_serial: str | None = None,
+    require_overall: bool = True,
 ) -> dict[str, Any]:
     """A gate report is evidence only when it is fresh, live and green.
 
@@ -214,6 +217,8 @@ def _report_verdict(
     the band identity must agree with the manifest, an artifact must exist and
     carry a real SHA-256 when claimed, and a parseable timestamp must be from
     the last day (older reports without one are still accepted).
+    ``require_overall=False`` checks the provenance alone, for a row that
+    judges one named gate of the run.
     """
     report = _read_report(path)
     run_id = str(report.get("run_id") or "")
@@ -299,7 +304,7 @@ def _report_verdict(
     passed = (
         details["fresh"]
         and live
-        and report.get("overall_pass") is True
+        and (report.get("overall_pass") is True or not require_overall)
         and report.get("rehearsal") is False
         and duration_ok
         and soak_ok
@@ -806,6 +811,11 @@ def _run_args(p: argparse.ArgumentParser) -> None:
         type=Path,
         help="hand-measured bench rows (requires --verified-by)",
     )
+    p.add_argument(
+        "--session-overrides",
+        type=Path,
+        help="untracked human references of this session (requires --verified-by)",
+    )
     p.add_argument("--duration", type=int, default=60)
     p.add_argument("--config", type=Path, default=ROOT / "config" / "hardware_bringup.yaml")
     p.add_argument(
@@ -837,6 +847,8 @@ def _validator_command(args: argparse.Namespace) -> list[str]:
         command += ["--verified-by", str(args.verified_by)]
     if getattr(args, "bench_values", None):
         command += ["--bench-values", str(args.bench_values)]
+    if getattr(args, "session_overrides", None):
+        command += ["--session-overrides", str(args.session_overrides)]
     if getattr(args, "soak", False):
         command += ["--soak"]
     return command
@@ -1042,6 +1054,72 @@ def _drop_window_evidence(args: argparse.Namespace, runner: Runner) -> dict[str,
     return evidence
 
 
+HEART_RATE_ROWS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "T06": ("PPG quality is sustained, seated and still", ("ppg_sqi", "ppg_map")),
+    "T07": ("ECG heart rate agrees with the reference", ("hr_accuracy",)),
+    "T08": ("RMSSD against the reference (investigational)", ("rmssd_accuracy",)),
+}
+
+
+def heart_rate(args: argparse.Namespace, runner: Runner) -> dict[str, Any]:
+    """T06, T07 and T08 from one seated run of a person with a reference.
+
+    Each row judges its own gates, on a report that provably belongs to this run. The report has its
+    own default path: the soak's is protected and must not be replaced by this one.
+    """
+    missing = [
+        flag
+        for flag, value in (
+            ("--live", args.live),
+            ("--manifest", args.manifest),
+            ("--session-overrides", args.session_overrides),
+            ("--verified-by", args.verified_by),
+            ("--calibration-record", args.calibration_record),
+        )
+        if not value
+    ]
+    refusal = f"heart-rate needs {', '.join(missing)}" if missing else ""
+    if not refusal and _read_report(args.manifest).get("kind", "human") != "human":
+        refusal = "heart-rate needs a human manifest"
+    if not refusal and _labrecorder_soak_protected(args.gate_report):
+        refusal = "that --gate-report holds a LabRecorderCLI soak: use a different one"
+    if refusal:
+        rows = {name: _refusal_evidence(name, refusal, {}) for name in HEART_RATE_ROWS}
+        return {"passed": False, "rows": rows}
+
+    command = _validator_command(args)
+    previous = _read_report(args.gate_report)
+    code, output = runner(command)
+    source = _report_verdict(
+        args.gate_report,
+        previous,
+        command,
+        duration_min=HEART_RATE_MIN_S,
+        manifest=args.manifest,
+        require_overall=False,
+    )
+    report = _read_report(args.gate_report)
+    rows = {}
+    for test_id, (claim, names) in HEART_RATE_ROWS.items():
+        gates = {name: _named_gate(report, name) or {} for name in names}
+        passed = source["passed"] and all(gate.get("passed") is True for gate in gates.values())
+        evidence = {
+            "test_id": test_id,
+            "timestamp": datetime.now(UTC).isoformat(),
+            "command": command,
+            "exit_code": code,
+            "output_tail": output[-4000:],
+            "observations": {"gate_report": str(args.gate_report), "gates": gates},
+            "device_serial": source["details"]["observed_device_serial"],
+            "verified_by": args.verified_by,
+            **verdict(passed, claim, source["details"]),
+        }
+        write_evidence(test_id, evidence)
+        rows[test_id] = evidence
+    # T08 is investigational: reported, never decisive.
+    return {"passed": rows["T06"]["passed"] and rows["T07"]["passed"], "rows": rows}
+
+
 def sync(pods: list[str], config: Path, out: Path, runner: Runner) -> dict[str, Any]:
     """T10: the pod↔pod residual that gates the Cerelog order."""
     import yaml  # noqa: PLC0415 - only for the sync budget lookup
@@ -1133,6 +1211,14 @@ def _build_parser() -> argparse.ArgumentParser:
         "--config", type=Path, default=ROOT / "config" / "hardware_bringup.yaml"
     )
     _run_args(sub.add_parser("stream", help="60 s streaming gate (T05)"))
+    heart_parser = sub.add_parser(
+        "heart-rate", help="5 seated minutes with a reference (T06, T07, T08)"
+    )
+    _run_args(heart_parser)
+    heart_parser.set_defaults(
+        duration=HEART_RATE_MIN_S,
+        gate_report=ROOT / "data" / "live_validation" / "gate_report_heart_rate.json",
+    )
     _run_args(sub.add_parser("g1-report", help="SOP gate report (T11)"))
     _run_args(sub.add_parser("soak", help="six-hour soak (T12)"))
     drops_parser = sub.add_parser("drops-window", help="30-minute zero-drop window (T13)")
@@ -1210,6 +1296,8 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "soak":
         args.soak = True
         result = stream_evidence("T12", "six-hour soak: zero drops, monotonic XDF, real recording")
+    elif args.command == "heart-rate":
+        result = heart_rate(args, runner)
     elif args.command == "drops-window":
         result = drop_window_evidence("T13")
     elif args.command == "config-readback":

@@ -39,7 +39,7 @@ import numpy as np
 # project imports
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "sdk" / "python"))
-from synapse_device.codec import RawCodecError, RawStream
+from synapse_device.codec import STREAM_CHANNELS, RawCodecError, RawStream
 from synapse_device.fit import DEV_FIELDS, FIT_EPOCH, read_fit
 
 from synapse24.hardware.research_client import ResearchStreamDecoder, normative_stream_rates
@@ -253,8 +253,17 @@ def read_xdf_hrv(path: Path, window_s: float = 30.0) -> list[dict]:
     return _hrv_windows(kind, ts, series, window_s)
 
 
-def _hrv_windows(kind: str, ts: np.ndarray, series: np.ndarray, window_s: float) -> list[dict]:
-    """RMSSD/SDNN per window from one ECG or PPG series and its own timestamps (seconds)."""
+def _hrv_windows(
+    kind: str,
+    ts: np.ndarray,
+    series: np.ndarray,
+    window_s: float,
+    bounds: Sequence[tuple[float, float]] | None = None,
+) -> list[dict]:
+    """RMSSD/SDNN per window from one ECG or PPG series and its own timestamps (seconds).
+
+    ``bounds``: the windows of another stream, to compare the two; the series' own by default.
+    """
     sig = series
     if sig.ndim > 1:
         # The band's PPG is [red, IR]: the infrared channel carries the pulse best, the first
@@ -293,7 +302,7 @@ def _hrv_windows(kind: str, ts: np.ndarray, series: np.ndarray, window_s: float)
     peak_times = _refine_peak_times(sig, ts, r_peaks)
 
     out = []
-    for w0, w1 in window_bounds(t0, t1, window_s):
+    for w0, w1 in window_bounds(t0, t1, window_s) if bounds is None else bounds:
         win_times = peak_times[(peak_times >= w0) & (peak_times < w1)]
         recorded_s = np.count_nonzero((ts >= w0) & (ts < w1)) / fs
         hrv = _window_hrv(win_times)
@@ -321,16 +330,18 @@ SIDECAR_SUFFIXES = (".synapse-raw.bin", ".raw.bin")
 _SIDECAR_RECORD = struct.Struct("<Hq")
 
 
-def decode_sidecar(blob: bytes) -> tuple[ResearchStreamDecoder, list[tuple[int, float]]]:
-    """Decode a raw sidecar; also the ECG stretches between band restarts.
+def decode_sidecar(
+    blob: bytes,
+) -> tuple[ResearchStreamDecoder, dict[RawStream, list[tuple[int, float]]]]:
+    """Decode a raw sidecar; also, per stream, the stretches between band restarts.
 
-    Each stretch is ``(index of its first ECG frame, seconds since the recording started)``. The band's
+    Each stretch is ``(index of its first frame, seconds since the recording started)``. The band's
     clock restarts with the band, so every stretch gets its own anchor, the one Averyn's reader uses:
     arrival of its first frame minus the frame's duration (the BLE latency, tens of ms, stays inside).
     """
     decoder = ResearchStreamDecoder()
-    ecg_period_s = 1.0 / normative_stream_rates()[RawStream.ECG]
-    stretches: list[tuple[int, float]] = []
+    rates = normative_stream_rates()
+    stretches: dict[RawStream, list[tuple[int, float]]] = {}
     pos = 0
     while pos + _SIDECAR_RECORD.size <= len(blob):
         length, t_rx_ns = _SIDECAR_RECORD.unpack_from(blob, pos)
@@ -343,10 +354,27 @@ def decode_sidecar(blob: bytes) -> tuple[ResearchStreamDecoder, list[tuple[int, 
             header = decoder.feed(frame)
         except RawCodecError:
             continue  # counted in decoder.frames_rejected; the hole shows in the timeline
-        ecg_frames = len(decoder.samples.get(RawStream.ECG, ()))
-        if ecg_frames and len(stretches) == decoder.restarts.get(RawStream.ECG, 0):
-            stretches.append((ecg_frames - 1, t_rx_ns * 1e-9 - header.sample_count * ecg_period_s))
+        stream = header.stream
+        frames = len(decoder.samples.get(stream, ()))
+        begun = stretches.setdefault(stream, [])
+        if frames and len(begun) == decoder.restarts.get(stream, 0):
+            duration_s = header.sample_count / STREAM_CHANNELS[stream] / rates[stream]
+            begun.append((frames - 1, t_rx_ns * 1e-9 - duration_s))
     return decoder, stretches
+
+
+def stretch_series(
+    decoder: ResearchStreamDecoder, stream: RawStream, stretches: list[tuple[int, float]]
+) -> Iterator[tuple[np.ndarray, np.ndarray]]:
+    """``(seconds since the recording started, samples x channels)`` of every stretch of a stream."""
+    if not stretches:
+        return
+    values, stamps = decoder.samples[stream], decoder.timestamps[stream]
+    ends = [first for first, _ in stretches[1:]] + [len(values)]
+    for (first, start_s), end in zip(stretches, ends, strict=True):
+        times_us = np.concatenate(stamps[first:end])
+        samples = np.concatenate(values[first:end]).reshape(-1, STREAM_CHANNELS[stream])
+        yield (times_us - times_us[0]) * 1e-6 + start_s, samples
 
 
 def sidecar_hrv(blob: bytes, window_s: float = 30.0) -> dict[str, Any]:
@@ -358,16 +386,13 @@ def sidecar_hrv(blob: bytes, window_s: float = 30.0) -> dict[str, Any]:
     carries no wall clock: ``window_start`` is **seconds since the recording started**
     (``time_base: recording_s``).
     """
-    decoder, stretches = decode_sidecar(blob)
+    decoder, by_stream = decode_sidecar(blob)
+    stretches = by_stream.get(RawStream.ECG)
     if not stretches:
         raise ValueError("no ECG frames in the sidecar")
-    values, stamps = decoder.samples[RawStream.ECG], decoder.timestamps[RawStream.ECG]
-    ends = [first for first, _ in stretches[1:]] + [len(values)]
     windows: list[dict] = []
-    for (first, start_s), end in zip(stretches, ends, strict=True):
-        times_us = np.concatenate(stamps[first:end])
-        times_s = (times_us - times_us[0]) * 1e-6 + start_s
-        windows += _hrv_windows("ECG", times_s, np.concatenate(values[first:end]), window_s)
+    for times_s, samples in stretch_series(decoder, RawStream.ECG, stretches):
+        windows += _hrv_windows("ECG", times_s, samples, window_s)
     return {
         "windows": windows,
         "source": "synapse-raw-sidecar",

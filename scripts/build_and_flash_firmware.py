@@ -407,9 +407,13 @@ class FirmwareBuilder:
 
         return True
 
-    def monitor(self, port: str, baud: int = 921600, duration: int | None = None) -> bool:
-        """Open serial monitor (non-blocking with optional duration)."""
-        cmd = [*_idf_cmd(), "-p", port, "-b", str(baud), "monitor"]
+    def monitor(self, port: str, duration: int | None = None) -> bool:
+        """Open serial monitor (non-blocking with optional duration).
+
+        No ``-b``: idf.py would read the console at the flashing speed (921600) while the firmware
+        writes at 115200. Without it the monitor takes the speed from the built project.
+        """
+        cmd = [*_idf_cmd(), "-p", port, "monitor"]
 
         logger.info(f"Starting monitor on {port}...")
 
@@ -502,7 +506,7 @@ def main() -> int:
 
     # Monitor
     if args.monitor:
-        builder.monitor(port=port, baud=baud, duration=args.monitor_duration)
+        builder.monitor(port=port, duration=args.monitor_duration)
 
     logger.info("Done!")
     return 0
