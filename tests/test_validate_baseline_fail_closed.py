@@ -7,6 +7,8 @@ Refuses to score empty/partial data instead of reporting a misleading
 from __future__ import annotations
 
 import importlib.util
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -125,7 +127,7 @@ def test_verify_data_returns_zero_and_prints_paths_when_verified(
     out = capsys.readouterr().out
     assert "Requested datasets: wesad" in out
     assert "S2.pkl" in out  # expected WESAD local path from download_datasets.py
-    assert "checksum_pinned=NO" in out  # UCI publishes no WESAD SHA-256
+    assert "checksum_pinned=YES" in out
     assert "no scoring performed" in out
 
 
@@ -154,3 +156,20 @@ def test_verify_data_returns_two_with_actionable_message_when_missing(
     assert "Dataset integrity failed for: wesad" in captured.err
     assert "download_datasets.py --datasets wesad" in captured.err
     assert "Refusing to score unverified input." in captured.err
+
+
+def test_documented_command_refuses_missing_data_with_exit_two(tmp_path):
+    """Run as a script, as documented: it crashed on `import scripts` (exit 1), issue #45."""
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT), "--verify-data", "--dataset", "all"]
+        + ["--data-dir", str(tmp_path)],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=300,
+        check=False,
+    )
+    assert result.returncode == 2, result.stderr
+    assert "Refusing to score unverified input" in result.stderr

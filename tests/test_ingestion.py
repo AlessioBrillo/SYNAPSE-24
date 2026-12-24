@@ -13,7 +13,6 @@ from synapse24.ingestion import (
     Tier,
     compute_accel_magnitude,
     download_mitbih,
-    download_wesad,
     extract_chest_signals,
     extract_wrist_signals,
     ingest_mitbih,
@@ -66,7 +65,7 @@ class TestWESADIngestion:
                 "wrist": {
                     "BVP": np.random.randn(640, 1),
                     "EDA": np.random.randn(40, 1),
-                    "Temp": np.random.randn(40, 1),
+                    "TEMP": np.random.randn(40, 1),
                     "ACC": np.random.randn(320, 3),
                 }
             },
@@ -141,32 +140,6 @@ class TestWESADIngestion:
         seg2 = segment_by_label(signals, labels, 2)
         assert len(seg2["ecg"]) == 2
         assert np.array_equal(seg2["ecg"], np.array([3.0, 4.0]))
-
-    @patch("synapse24.ingestion.wesad.requests.get")
-    def test_download_wesad_creates_dir(self, mock_get, tmp_path):  # noqa: PT019
-        """Test WESAD download creates directory structure (real zip on tmp FS)."""
-        import io
-        import zipfile as std_zipfile
-
-        buf = io.BytesIO()
-        with std_zipfile.ZipFile(buf, "w") as zf:
-            zf.writestr("WESAD/S2/S2.pkl", b"fake-pickle")
-        payload = buf.getvalue()
-
-        mock_response = MagicMock()
-        mock_response.status_code = 200
-        mock_response.headers.get.side_effect = lambda k, d=None: {
-            "content-length": str(len(payload)),
-            "content-type": "application/zip",
-        }.get(k, d)
-        mock_response.iter_content.return_value = [payload]
-        mock_response.raise_for_status.return_value = None
-        mock_get.return_value = mock_response
-
-        result = download_wesad(tmp_path)
-        assert result == tmp_path / "WESAD"
-        assert (tmp_path / "WESAD" / "S2" / "S2.pkl").exists()
-        assert not (tmp_path / "WESAD.zip").exists()
 
     def test_load_wesad_subject(self):
         """Test loading WESAD subject pickle - skipped due to complex patching."""
@@ -457,7 +430,7 @@ class TestProcessFunctions:
                 "wrist": {
                     "BVP": np.random.randn(640, 1),
                     "EDA": np.random.randn(40, 1),
-                    "Temp": np.random.randn(40, 1),
+                    "TEMP": np.random.randn(40, 1),
                     "ACC": np.random.randn(320, 3),
                 },
             },

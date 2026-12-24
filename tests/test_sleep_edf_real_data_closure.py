@@ -52,12 +52,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from synapse24.ingestion.sleep_edf import CLOSURE_SUBJECTS
+
 DATA_DIR = Path(__file__).parent.parent / "data"
 SLEEP_EDF_DIR = DATA_DIR / "sleep_edf"
-
-# Canonical closure subjects: 5 pre-registered healthy SC subjects, Fpz-Cz @100 Hz.
-# Fixed set — adding/removing subjects to move the gate is cherry-picking.
-CLOSURE_SUBJECTS = ("SC4001", "SC4002", "SC4101", "SC4111", "SC4121")
 
 # Substantial-agreement median gate (EMG-less discount documented above).
 MEDIAN_KAPPA_GATE = 0.65

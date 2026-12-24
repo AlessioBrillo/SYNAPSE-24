@@ -39,7 +39,7 @@ MVP-2.6 (readiness governance) is recorded in
 | G1 — smoke kit | ⛔ OPEN on hardware | Software side closed; no board, sensor or radio has run |
 | G2 — Cerelog EEG | ⛔ Not started | Blocked on G1 |
 | G3 — system power target (5 mW) | ⛔ Not started | Kit estimate 250–425 mW lies within the 150–600 mW envelope, but is a **model, not measured**; blocking for the design freeze |
-| Phase 0 baseline | ⚠️ PARTIAL | WESAD remains `partial` pending manual dataset verification (issue #45), outside the CI gate; fail-closed preflight: `uv run python scripts/validate_baseline.py --verify-data --dataset wesad` |
+| Phase 0 baseline | ⚠️ PARTIAL | Measured on real data on 2026-12-24 (issue #45), outside the CI gate: WESAD 0.655 against a 0.80 target (missed), MIT-BIH closure records Se 0.9993 / PPV 0.9998 / RMSSD MAE 1.97 ms, Sleep-EDF median kappa 0.684. The stress classifier is not good enough to be used: `docs/hardware/READINESS_GATE.md` |
 
 ## What is proven
 

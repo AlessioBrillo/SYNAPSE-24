@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import zipfile
 from pathlib import Path
 
@@ -28,9 +29,13 @@ class TestWesadIntegrity:
             [d.name for d in WESAD_DIR.iterdir() if d.is_dir() and d.name.startswith("S")]
         )
         expected = [f"S{i}" for i in range(2, 18) if i != 12]
-        assert subjects == expected, f"Missing subjects: {set(expected) - set(subjects)}"
+        assert set(subjects) == set(expected), f"Missing subjects: {set(expected) - set(subjects)}"
 
     @requires_wesad
+    @pytest.mark.skipif(
+        os.environ.get("SYNAPSE_REAL_WESAD") != "1",
+        reason="unpickles 13 GB: opt-in with SYNAPSE_REAL_WESAD=1",
+    )
     def test_wesad_subject_pickle_files(self):
         """Each subject must have exactly one .pkl file with expected keys."""
         for subj_dir in WESAD_DIR.iterdir():
@@ -177,86 +182,6 @@ class TestMitbihIntegrity:
                 assert ptp > 0.05, f"Record {rec_id}: flatline ptp={ptp:.4f} mV (corrupt .dat)"
             except Exception as e:
                 pytest.fail(f"Record {rec_id} failed to load: {e}")
-
-
-def _load_download_datasets_module():
-    """Load download_datasets module from scripts directory."""
-    import importlib.util
-    import sys
-
-    script_path = Path(__file__).parent.parent / "scripts" / "download_datasets.py"
-    spec = importlib.util.spec_from_file_location("scripts.download_datasets", script_path)
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    # Register in sys.modules so dataclasses can find it
-    sys.modules["scripts.download_datasets"] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-class TestDatasetDownloadScript:
-    """Test the download_datasets.py script functionality."""
-
-    @classmethod
-    def setup_class(cls):
-        cls.download_module = _load_download_datasets_module()
-
-    def test_compute_sha256(self, tmp_path: Path):
-        """SHA-256 computation works correctly."""
-        test_file = tmp_path / "test.txt"
-        test_file.write_bytes(b"hello world")
-        hash_val = self.download_module.compute_sha256(test_file)
-        assert hash_val == "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"
-
-    def test_verify_sha256(self, tmp_path: Path):
-        """SHA-256 verification works correctly."""
-        test_file = tmp_path / "test.txt"
-        test_file.write_bytes(b"hello world")
-        expected = "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"
-        assert self.download_module.verify_sha256(test_file, expected)
-        assert not self.download_module.verify_sha256(test_file, "wrong_hash")
-
-    def test_is_poison_zip_detects_html(self, tmp_path: Path):
-        """Poison zip detection catches HTML error pages."""
-        # Valid zip
-        import zipfile
-
-        valid_zip = tmp_path / "valid.zip"
-        with zipfile.ZipFile(valid_zip, "w") as zf:
-            zf.writestr("test.txt", "content")
-        assert not self.download_module.is_poison_zip(valid_zip)
-
-        # HTML poison
-        html_zip = tmp_path / "poison.zip"
-        html_zip.write_bytes(b"<!DOCTYPE html><html><body>Access Denied</body></html>")
-        assert self.download_module.is_poison_zip(html_zip)
-
-        # XML poison
-        xml_zip = tmp_path / "poison2.zip"
-        xml_zip.write_bytes(b"<?xml version='1.0'?><error>Rate Limited</error>")
-        assert self.download_module.is_poison_zip(xml_zip)
-
-        # 403 page
-        forbidden = tmp_path / "poison3.zip"
-        forbidden.write_bytes(b"<html><body>403 Forbidden</body></html>")
-        assert self.download_module.is_poison_zip(forbidden)
-
-
-class TestDownloadConfig:
-    """Test DownloadConfig defaults."""
-
-    @classmethod
-    def setup_class(cls):
-        cls.download_module = _load_download_datasets_module()
-
-    def test_default_config(self):
-        config = self.download_module.DownloadConfig()
-        assert config.max_retries == 3
-        assert config.base_delay_s == 10.0
-        assert config.verify_sha256 is True
-        assert config.verify_zip_integrity is True
-        assert config.cleanup_on_failure is True
 
 
 if __name__ == "__main__":

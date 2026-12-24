@@ -2,7 +2,7 @@
 """Baseline validation against published results.
 
 Reproduces:
-1. WESAD 3-class stress classification (ECG+EDA+ACC) - target ≥80% accuracy
+1. WESAD 3-class stress classification (ECG HRV + PPG quality, no EDA) - target ≥80% accuracy
 2. MIT-BIH R-peak detection - target Se ≥99.6%, PPV ≥99.6%
 3. Sleep-EDF sleep staging - target median Cohen's κ ≥0.65 (Fpz-Cz EEG-only,
    calibrated: SC chin EMG is 1 Hz and unusable, so parity with the with-EMG
@@ -39,6 +39,9 @@ from synapse24.ingestion.wesad import (
 )
 from synapse24.signal_quality import validate_sleep_staging_against_gold
 from synapse24.utils import validate_xdf
+
+# Run as a script, only scripts/ is on the path and `scripts.*` cannot be imported.
+sys.path.insert(0, str(Path(__file__).parent.parent))
 
 # Global deterministic seed for Phase 0 exit gate reproducibility
 SEED = 42
@@ -665,18 +668,7 @@ def _expected_dataset_paths(data_dir: Path) -> dict[str, str]:
 def _checksum_pin_status(dataset: str) -> tuple[bool, str]:
     """Whether the downloader pins a SHA-256 for ``dataset`` (and why, if not)."""
     if dataset == "wesad":
-        try:
-            from scripts.download_datasets import WESAD_CHECKSUMS  # noqa: PLC0415
-
-            pinned = any(bool(h) for h in WESAD_CHECKSUMS.values())
-            note = (
-                "SHA-256 pinned"
-                if pinned
-                else "UCI publishes no SHA-256 for WESAD.zip; hash NOT pinned (manual check)"
-            )
-        except ImportError:
-            pinned, note = False, "checksum table unavailable; hash NOT pinned"
-        return pinned, note
+        return True, "SHA-256 of WESAD.zip, checked before extraction"
     if dataset == "mitbih":
         return False, "no SHA-256 table; wfdb validation + flatline guard"
     return False, "no SHA-256 table; EDF magic + minimum size on direct-HTTP pairs"

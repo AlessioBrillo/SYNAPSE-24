@@ -5,13 +5,12 @@
 - **A genuine minimum viable multi-signal rig costs ~€90–160 in parts** (the current G1 smoke-kit budget including charging, second radio, skin prep and 1 % divider is **€190** — see `docs/hardware/PROCUREMENT.md`). Cheap breakouts (AD8232 ECG ~€3–7, MAX30102 PPG ~€2–6, MPU-9250/ICM-20948 IMU ~€6–8, ESP32 ~€8, Pi Pico ~€5, breadboard/wires/electrodes ~€30–40) get you ECG+PPG+IMU immediately. Research-grade EEG/fNIRS is the expensive jump: a real EEG channel means either the OpenBCI Ganglion ($624.99), a PiEEG shield (~$350) plus a Raspberry Pi, a Cerelog ESP-EEG ($349.99), or a DIY ADS1299 build.
 - **Be honest about the timeline.** For one person working part-time, expect ~1 month to a solid software foundation, ~2–5 months to individual working single-modality prototypes, ~5–12 months to synchronized multimodal capture, and ~12–24+ months before an edge-AI fusion prototype is meaningful. fNIRS and dry-electrode 24/7 EEG are the hardest parts and should be deferred to later phases.
 
-## Phase 0 Exit Gate Results (targets, not re-verified here)
+## Phase 0 Exit Gate Results (targets)
 
-These were written as acceptance targets. They have **not** been re-verified on
-this tree: the committed baseline artifact
-(`docs/baselines/phase0_results.json`) is still `partial` — no headline metric
-has been re-measured on the current host — so none of the rows below counts as
-achieved.
+These were written as acceptance targets. The committed baseline artifact
+(`docs/baselines/phase0_results.json`) is still `partial`: the metrics were
+measured on 2026-12-24 and WESAD misses its target, so the table below lists
+targets, not results.
 
 | Gate | Target |
 |------|--------|
@@ -27,11 +26,8 @@ achieved.
 | **Power budget physics (24h T0 + 10h T1)** | Validated |
 | **Test suite** | Lint, typecheck, 80%+ coverage |
 
-**Phase 0 Status**: **open** — WESAD remains `partial` pending manual dataset
-verification (issue #45); fail-closed preflight:
-`uv run python scripts/validate_baseline.py --verify-data --dataset wesad`.
-Run `scripts/validate_baseline.py` on a host with verified datasets, update the
-artifact, and let `claim_level: verified` (not this document) carry the results.
+**Phase 0 Status**: **open**. Measured on 2026-12-24 (issue #45): WESAD 0.655 against a 0.80 target (missed), MIT-BIH closure records Se 0.9993 / PPV 0.9998 / RMSSD MAE 1.97 ms, Sleep-EDF median kappa 0.684.
+Phase 0 stays open until the WESAD target is met; the numbers are carried by the artifact.
 
 ## Key Findings
 
