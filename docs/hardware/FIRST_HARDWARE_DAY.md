@@ -46,8 +46,10 @@ Segui `BRINGUP_SOP.md` nell'ordine e **fermati al primo punto rosso**. I dettagl
 
    `uv run python scripts/factory_calibrate.py --port COM3 --led 1F,1F --battery 1000 --instrument DMM-17 --fw 1.0.0 --operator "<nome>" --uncertainty 1 --reboot`
 
+   Il primo giorno configura **solo via USB** e **non associare il PC alla band** nelle impostazioni Bluetooth: la band non conserva le chiavi, il PC sì, e le connessioni dopo potrebbero cadere (mai provato; rimedio: rimuovere la band dal PC).
+
    Non c'è un gain da misurare. `--uncertainty` resta obbligatorio: è quella del multimetro. Il bias IMU si calcola con `scripts/calibrate_imu.py` su 10 s di band ferma e si passa con `--imu-json`.
-6. **§4a, fuori dal corpo.** Rumore con ECGP ed ECGN in corto (T14, ≤ 30 µV) e INA219 con un carico noto (T09). Poi `bench_suite.py stream` per 60 s (T05) e `drops-window` per 30 minuti (T13), senza perdite. Con un manifest `bench` i gate di HR sono N/A: è atteso.
+6. **§4a, fuori dal corpo ma a batteria, con l'USB scollegato** (con l'USB la corrente non passa dall'INA219 e la prova fallisce). Rumore con ECGP ed ECGN in corto (T14, ≤ 30 µV) e INA219 con un carico noto (T09). Poi `bench_suite.py stream` per 60 s (T05) e `drops-window` per 30 minuti (T13), senza perdite. Con un manifest `bench` i gate di HR sono N/A: è atteso.
 7. **§3, sul corpo, a batteria e con l'USB scollegato.** Manifest con pseudonimo `S001` e consenso; senza `--manifest` il registratore non parte. In quest'ordine:
    - elettrodi sui **due polsi**, 5 minuti seduto e fermo con la fascia toracica: la sua media va in `manual_hr_bpm`, scarto ≤ 2 bpm;
    - ancora sui due polsi, 10 minuti registrati con **Averyn**, poi export e `uv run python scripts/averyn_report.py export.zip --out data/sessions/averyn` (§3c);

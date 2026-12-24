@@ -1119,10 +1119,11 @@ def check_config_readback(report: Report) -> None:
         "cal_uncertainty_pct_x100",
         "cal_noise_std_uv_x10",
     )
-    # Parse the emitted JSON literals instead of searching for a key anywhere
-    # in the file: a key in a comment or an unused string used to satisfy the
-    # check while the readback never carried it.
-    emitted = set(re.findall(r'\\"([A-Za-z_]\w*)\\"', src))
+    # The fields the band fills (`.key =` in ble_gatt_server.c) that the wire writer really sends
+    # (`r->key`), so a key in a comment does not count. The host test decodes the compiled writer.
+    writer = FIRMWARE_DIR / "config" / "synapse_config_readback.h"
+    sent = writer.read_text(encoding="utf-8") if writer.is_file() else ""
+    emitted = set(re.findall(r"^\s*\.(\w+) = ", src, re.M)) & set(re.findall(r"r->(\w+)", sent))
     missing = sorted(set(keys) - emitted)
     report.check(
         "build_config_readback" in src and not missing,

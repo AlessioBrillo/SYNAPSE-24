@@ -89,3 +89,14 @@ def test_string_streams_are_not_width_checked(tmp_path) -> None:
     markers = next(s for s in summary["streams"] if s["name"] == "Markers")
     assert markers["format_width_match"] is None
     assert summary["validation"]["all_streams_valid"] is True
+
+
+def test_a_silent_stream_does_not_invalidate_the_recording(tmp_path) -> None:
+    """A stream declared but never sent (green PPG not subscribed): no sample, not a wrong count."""
+    stamps = np.arange(0, 2, 1 / FS)
+    path = tmp_path / "silent.xdf"
+    write_xdf(path, [_stream("ECG", "ECG", stamps), _stream("GREEN", "PPG", stamps[:0])])
+
+    summary = validate_xdf(path)
+    assert [s["n_samples"] for s in summary["streams"] if s["name"] == "GREEN"] == [0]
+    assert summary["validation"]["all_streams_valid"] is True

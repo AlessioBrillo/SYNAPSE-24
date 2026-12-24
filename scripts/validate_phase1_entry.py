@@ -25,7 +25,9 @@ import sys
 import time
 import uuid
 from collections.abc import Callable
+from contextlib import ExitStack
 from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -56,6 +58,7 @@ from synapse24.acquisition.state_machine import (
     Tier,
 )
 from synapse24.acquisition.stream_spool import DEFAULT_TAIL_SAMPLES, SpoolManager
+from synapse24.hardware.device_config import decode_readback
 from synapse24.hardware.raw_codec import RawStream
 from synapse24.hardware.raw_ingest import RawFrameIngestor
 from synapse24.ingestion import CerelogEEGConfig, CerelogEEGManager
@@ -76,6 +79,11 @@ try:
     import pylsl
 except ImportError:
     pylsl = None
+
+# Two of LabRecorder's collection rounds (0.5 s each), with margin.
+RECORDER_DRAIN_S = 2.0
+# A frame carries up to 0.64 s, and the last partial one of a stream is never sent.
+RATE_SPAN_SLACK_S = 2.0
 
 # Device Information Service, serial number (2A25). Read after connect so the
 # XDF and the gate report name the unit that actually produced the samples.
@@ -221,6 +229,11 @@ class ValidationGateResult:
             details=reason,
             status="N/A",
         )
+
+
+def _utc_now() -> str:
+    """ISO time with its zone: bench_suite.py and g1_acceptance.py read a time without one as UTC."""
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def _overall_pass(gates: list[ValidationGateResult]) -> bool:
@@ -575,6 +588,8 @@ class Phase1Validator:
         # config characteristic before the recording starts.
         self.device_config_readback: dict[str, Any] = {}
         self.device_config_attempts = 0
+        self.link_lost_at: str | None = None
+        self._closing_link = False
 
     # The anchor is captured by LSLStreamManager.create_outlets(), where both
     # clocks are readable. The validator's gates and gate report must read the
@@ -896,7 +911,11 @@ class Phase1Validator:
         last_sync_exchange = 0.0
         last_log = 0.0
 
-        while self.running and (time.time() - self.start_time) < duration_s:
+        while (
+            self.running
+            and self.link_lost_at is None
+            and (time.time() - self.start_time) < duration_s
+        ):
             now = time.time()
             elapsed = now - self.start_time
 
@@ -1116,7 +1135,7 @@ class Phase1Validator:
 
         return Phase1ValidationReport(
             run_id=run_id,
-            timestamp=time.strftime("%Y-%m-%dT%H:%M:%S"),
+            timestamp=_utc_now(),
             config_path=str(self.config.get("_config_path", "unknown")),
             duration_s=self._duration_s,
             gates=gates,
@@ -1870,6 +1889,18 @@ class Phase1Validator:
     ) -> list:
         gates = []
 
+        if self.link_lost_at is not None:
+            gates.append(
+                ValidationGateResult(
+                    name="ble_link_held",
+                    passed=False,
+                    value=self.link_lost_at,
+                    threshold="no disconnect",
+                    details="the BLE link dropped during the run, which ended there",
+                    required=True,
+                )
+            )
+
         # Gate 1: XDF zero-drop (write/read fidelity of this file)
         total_dropped = xdf_proof.get("total_dropped", -1)
         gates.append(
@@ -2012,10 +2043,21 @@ class Phase1Validator:
             "IMU": "SYNAPSE_ACC_T0",
             "EEG": "SYNAPSE_EEG_T1",
         }
+        # Measured on the samples' own times: the count over the REQUESTED duration also counted what
+        # arrived while the other streams were being subscribed, and 0.6 s of it fails a 60 s run. A
+        # lost sample still lowers the rate; a stream that stops early fails on its span.
         measured: dict[str, float] = {}
+        short: list[str] = []
         for label, outlet in outlet_of.items():
             n = counts.get(outlet, loop_results.get("sample_counts", {}).get(label.lower(), 0))
-            measured[label] = n / duration if duration > 0 else 0.0
+            _rows, stamps = self.lsl_manager.spool.read_all(outlet)
+            span = float(stamps[-1] - stamps[0]) if len(stamps) > 1 else 0.0
+            if span > 0:
+                measured[label] = (len(stamps) - 1) / span
+                if span < duration - max(RATE_SPAN_SLACK_S, 0.01 * duration):
+                    short.append(f"{label} covers {span:.1f}s of {duration:g}s")
+            else:
+                measured[label] = n / duration if duration > 0 else 0.0
         rate_checks = {
             label: abs(measured[label] - nominal.get(outlet, 0.0))
             <= 0.01 * nominal.get(outlet, 0.0)
@@ -2038,10 +2080,10 @@ class Phase1Validator:
             gates.append(
                 self._gate(
                     "sample_rate_accuracy",
-                    all(rate_checks.values()),
-                    measured_str,
+                    all(rate_checks.values()) and not short,
+                    "; ".join([measured_str, *short]),
                     f"{expected_str} ±1% (declared in hardware_bringup.yaml)",
-                    f"Measured rates over {duration}s vs declared nominal rates",
+                    "Rates on the samples' own timestamps vs declared nominal rates",
                 )
             )
 
@@ -2075,7 +2117,7 @@ class Phase1Validator:
         ]
         return Phase1ValidationReport(
             run_id="dry-run",
-            timestamp=time.strftime("%Y-%m-%dT%H:%M:%S"),
+            timestamp=_utc_now(),
             config_path=str(self.config.get("_config_path", "unknown")),
             duration_s=duration_s,
             gates=gates,
@@ -2088,12 +2130,15 @@ class Phase1Validator:
             power_budget={},
         )
 
-    async def _connect_live_pod(self, bringup_cfg: dict) -> None:
+    async def _connect_live_pod(
+        self, bringup_cfg: dict, on_outlets: Callable[[], None] | None = None
+    ) -> None:
         """Discover, connect and subscribe to the live pod.
 
         The LSL outlets, clock-sync model and acquisition controller are set
         up for *both* transports: the injected path is the same recording as
-        the bleak one, minus the radio.
+        the bleak one, minus the radio. ``on_outlets`` runs once the LSL outlets exist and before the
+        first sample.
         """
 
         def setup_session_state() -> None:
@@ -2106,15 +2151,17 @@ class Phase1Validator:
             # A fresh session: the pod restarts its sequence numbers, and a
             # reconnect must not be read as ~65533 lost frames per stream.
             self.raw_ingestor.reset_session()
+            if on_outlets is not None:
+                on_outlets()
 
         if self.transport is not None:
             # Injected transport: no bleak, no radio, the same code path.
             self.client = self.transport
             setup_session_state()
+            await self._calibrate_clock_model()
             for _name, char_uuid in subscribable_characteristics(bringup_cfg).items():
                 await self.client.start_notify(char_uuid, self._notification_handler)
             self.logger.info("Subscribed to notify characteristics (injected transport)")
-            await self._calibrate_clock_model()
             return
 
         # Step 1: Discover and connect to the pod before naming any stream.
@@ -2123,7 +2170,11 @@ class Phase1Validator:
             raise RuntimeError("No BLE device found")
 
         self.logger.info(f"Connecting to {self.device.address}...")
-        self.client = BleakClient(self.device, timeout=bringup_cfg["ble"]["connect_timeout_s"])
+        self.client = BleakClient(
+            self.device,
+            disconnected_callback=self._on_link_lost,
+            timeout=bringup_cfg["ble"]["connect_timeout_s"],
+        )
         await self.client.connect()
         self.logger.info("Connected!")
         await self._read_device_serial()
@@ -2132,18 +2183,27 @@ class Phase1Validator:
         # Step 2: LSL, clock sync, acquisition controller and the decoder.
         setup_session_state()
 
-        # Step 3: Subscribe to sensor notifications
+        # Step 3: Calibrate the pod clock before the first sample, so that it already carries a
+        # mapped LSL timestamp. After the subscriptions, the first second was stamped on arrival.
+        await self._calibrate_clock_model()
+
+        # Step 4: Subscribe to sensor notifications
         await self._subscribe_characteristics()
         self.logger.info("Subscribed to all notify characteristics")
 
-        # Step 5: Calibrate the pod clock before the recording starts, so the
-        # very first pushed sample already carries a mapped LSL timestamp
-        # instead of hours of host-arrival stamps.
-        await self._calibrate_clock_model()
+    def _on_link_lost(self, _client: Any) -> None:
+        """Bleak's disconnect callback: end the run, unless this program closed the link itself."""
+        if self._closing_link or self.link_lost_at is not None:
+            return
+        self.link_lost_at = _utc_now()
+        self.logger.error("The BLE link dropped: the run stops here and fails")
 
-    async def _disconnect_live_pod(self, bringup_cfg: dict) -> None:
-        """Stop notifications and disconnect cleanly."""
+    async def _disconnect_live_pod(
+        self, bringup_cfg: dict, before_close: Callable[[], None] | None = None
+    ) -> None:
+        """Stop notifications and disconnect cleanly; ``before_close`` runs while the outlets exist."""
         self.running = False
+        self._closing_link = True
         if self.client is None:
             return
         for _name, char_uuid in bringup_cfg["ble"]["characteristics"].items():
@@ -2154,6 +2214,8 @@ class Phase1Validator:
 
         if self.transport is None:
             await self.client.disconnect()
+        if before_close is not None:
+            before_close()
         self.lsl_manager.close()
 
     async def _calibrate_clock_model(self, exchanges: int = 6, spacing_s: float = 0.0) -> None:
@@ -2249,7 +2311,7 @@ class Phase1Validator:
         restarts = self.raw_ingestor.decoder.restart_summary() if self.raw_ingestor else {}
         reconnects = self.raw_ingestor.decoder.reconnect_summary() if self.raw_ingestor else {}
         throughput = int(self.raw_ingestor.decoder.estimated_bytes()) if self.raw_ingestor else 0
-        mtu_value = getattr(self.client, "mtu", None) if self.client is not None else None
+        mtu_value = getattr(self.client, "mtu_size", None) if self.client is not None else None
 
         # One measurement per session, shared with the gates: the report and
         # the verdict must never quote different numbers for the same run.
@@ -2309,7 +2371,7 @@ class Phase1Validator:
             "rehearsal": bool(self.artifact.get("rehearsal")),
             "mtu": {
                 "value": mtu_value if mtu_value is None or int(mtu_value) > 0 else None,
-                "source": "ResearchBleClient.mtu (the link's negotiated value; None = not negotiated)",
+                "source": "BleakClient.mtu_size (the link's negotiated value; None = not negotiated)",
             },
             "conn_interval_ms": {
                 "value": None,
@@ -2577,6 +2639,8 @@ class Phase1Validator:
         # Reusing a validator (the suite does) must not attribute one run's
         # measurements or the previous pod's readback to the next session.
         self._quality_cache = None
+        self.link_lost_at = None
+        self._closing_link = False
         self.device_config_readback = {}
         self.artifact = {"source": "unknown", "path": None, "sha256": None}
         if legacy_format is not None:
@@ -2762,7 +2826,7 @@ class Phase1Validator:
             return report
 
         from synapse24.utils.labrecorder import (
-            artifacts_of,
+            RecordedSession,
             find_labrecorder_cli,
             record_session,
         )
@@ -2771,30 +2835,48 @@ class Phase1Validator:
         self.recorder_cli = str(cli) if cli else None
         # The exceptions carry their own recovery_hint (error contract);
         # logging here would only duplicate it. Raise, don't log-and-throw.
-        with record_session(
-            record_dir, stream_specs=val_cfg.get("recorder_streams", [])
-        ) as session:
-            # Fail fast when the recorder cannot actually run: a CLI that
-            # dies during startup used to leave the gate reading the
-            # recovery spool for six hours while pretending to soak.
-            session.wait_ready()
-            await self._connect_live_pod(bringup_cfg)
+        with ExitStack() as stack:
+            session: RecordedSession | None = None
+
+            def start_recorder() -> None:
+                # The recorder looks for the streams once, when it starts: the outlets must exist,
+                # and no sample may be pushed before it listens to all of them.
+                nonlocal session
+                outlets = self.lsl_manager.outlets
+                session = stack.enter_context(
+                    record_session(
+                        record_dir, [self.lsl_manager.stream_configs[name] for name in outlets]
+                    )
+                )
+                session.wait_ready(
+                    ready=lambda: all(outlet.have_consumers() for outlet in outlets.values())
+                )
+
+            def stop_recorder() -> None:
+                # LabRecorder collects what it received every 0.5 s: let the last samples in, and stop
+                # it while the outlets still exist.
+                assert session is not None
+                time.sleep(RECORDER_DRAIN_S)
+                session.stop()
+
+            await self._connect_live_pod(bringup_cfg, on_outlets=start_recorder)
             loop_results = await self._run_validation_loop(duration_s)
-            await self._disconnect_live_pod(bringup_cfg)
+            await self._disconnect_live_pod(bringup_cfg, before_close=stop_recorder)
 
         # Primary artifact: the continuous recording, fingerprinted AFTER the
         # recorder stopped (a recorder that flushes on close must have its
         # bytes counted too). A completed session with no file never gets
         # here: record_session raises in that case.
-        recorded = artifacts_of(record_dir)
+        assert session is not None
+        recorded = session.xdf_path
         self._record_artifact(
-            recorded[0],
+            recorded,
             source="LabRecorderCLI",
             exit_code=session.process.returncode,
         )
-        xdf_proof = self._verify_recorded_xdf(recorded[0])
+        xdf_proof = self._verify_recorded_xdf(recorded)
         report = self._collect_results(loop_results, xdf_proof)
-        report.xdf_path = str(recorded[0])
+        report.xdf_path = str(recorded)
         self._log_gate_summary(report)
         return report
 
@@ -2907,13 +2989,10 @@ class Phase1Validator:
             self.device_config_attempts = attempt
             try:
                 raw = await self.client.read_gatt_char(DEVICE_CONFIG_UUID)
-                payload = bytes(raw).decode("ascii", errors="replace").strip("\x00 ")
-                parsed = json.loads(payload) if payload else {}
-                if isinstance(parsed, dict) and parsed:
-                    self.device_config_readback = parsed
-                    self.logger.info(f"Device config readback (attempt {attempt}): {parsed}")
-                    return
-                last_error = ValueError("empty device-config readback")
+                parsed = decode_readback(raw)
+                self.device_config_readback = parsed
+                self.logger.info(f"Device config readback (attempt {attempt}): {parsed}")
+                return
             except Exception as exc:  # noqa: BLE001 - the gate reports the missing proof
                 last_error = exc
             self.logger.warning(f"Device config readback attempt {attempt} failed: {last_error}")
@@ -3143,7 +3222,7 @@ def append_failed_attempt(gate_report_path: Path, reason: str, *, live: bool) ->
     run_id = f"failed-{int(time.time() * 1000)}"
     payload = {
         "run_id": run_id,
-        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "timestamp": _utc_now(),
         "overall_pass": False,
         "rehearsal": not live,
         "failure": reason,

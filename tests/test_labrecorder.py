@@ -2,8 +2,8 @@
 
 The recorder is trusted to *write* the continuous XDF and never to *prove*
 anything. These tests pin the three behaviours the SOP depends on: finding
-the CLI (or failing loudly with a recovery hint), generating a config that
-pins the streams, and stopping cleanly.
+the CLI (or failing loudly with a recovery hint), selecting the streams, and
+stopping cleanly.
 """
 
 from __future__ import annotations
@@ -17,8 +17,8 @@ from synapse24.utils.labrecorder import (
     LabRecorderError,
     LabRecorderNotFoundError,
     find_labrecorder_cli,
-    generate_config,
     record_session,
+    stream_query,
     write_session_metadata,
 )
 
@@ -51,25 +51,13 @@ class TestFindCli:
         assert CLI_ENV_VAR in err.recovery_hint
 
 
-class TestGenerateConfig:
-    def test_config_pins_the_named_streams(self, tmp_path: Path) -> None:
-        path = generate_config(
-            [{"name": "SYNAPSE_ECG_T0", "uid": "synapse_ecg_t0_001"}],
-            tmp_path / "rec.cfg",
+class TestStreamQuery:
+    def test_a_stream_is_selected_by_name_and_source(self) -> None:
+        assert stream_query({"name": "SYNAPSE_ECG_T0"}) == "name='SYNAPSE_ECG_T0'"
+        assert (
+            stream_query({"name": "SYNAPSE_ECG_T0", "source_id": "ecg_1"})
+            == "name='SYNAPSE_ECG_T0' and source_id='ecg_1'"
         )
-        text = path.read_text(encoding="utf-8")
-        assert "[Stream]" in text
-        assert "Name = SYNAPSE_ECG_T0" in text
-        assert "UID = synapse_ecg_t0_001" in text
-        assert "[SelectAll]" not in text
-
-    def test_no_specs_records_everything(self, tmp_path: Path) -> None:
-        path = generate_config([], tmp_path / "rec.cfg")
-        assert "[SelectAll]" in path.read_text(encoding="utf-8")
-
-    def test_record_all_flag_selects_everything(self, tmp_path: Path) -> None:
-        path = generate_config([{"name": "SYNAPSE_ECG_T0"}], tmp_path / "rec.cfg", record_all=True)
-        assert "[SelectAll]" in path.read_text(encoding="utf-8")
 
 
 class TestRecordSession:

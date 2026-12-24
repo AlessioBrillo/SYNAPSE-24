@@ -34,6 +34,7 @@ from scripts.calibration_record import (  # noqa: E402
     PROVENANCE_KEYS,
     canonical_record,
 )
+from synapse24.hardware.device_config import decode_readback  # noqa: E402
 
 # Wire keys must stay in sync with the whitelist in ble_gatt_server.c.
 # PROFILE_KEYS / PROVENANCE_KEYS come from scripts.calibration_record so the
@@ -161,8 +162,7 @@ async def _read(address: str) -> dict[str, Any]:
 
     uuid = config_uuid()
     async with BleakClient(address) as client:
-        raw = await client.read_gatt_char(uuid)
-        return json.loads(bytes(raw).decode("ascii", errors="replace").strip("\x00 "))
+        return decode_readback(await client.read_gatt_char(uuid))
 
 
 async def _write(address: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -172,8 +172,7 @@ async def _write(address: str, payload: dict[str, Any]) -> dict[str, Any]:
     wire = json.dumps(payload, separators=(",", ":"))
     async with BleakClient(address) as client:
         await client.write_gatt_char(uuid, wire.encode("ascii"), response=True)
-        raw = await client.read_gatt_char(uuid)
-        return json.loads(bytes(raw).decode("ascii", errors="replace").strip("\x00 "))
+        return decode_readback(await client.read_gatt_char(uuid))
 
 
 def main(argv: list[str] | None = None) -> int:

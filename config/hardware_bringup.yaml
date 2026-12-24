@@ -178,11 +178,13 @@ bringup:
     # the G1 gate; the synthetic profile is the CI rehearsal. `overall_pass` is
     # computed over the required list only, so an absent T1 pod cannot turn
     # tier1_sync_1ms into a free pass.
+    # tier0_sync_10ms is measured and reported on live runs, not required: with one pod nothing depends
+    # on it, and its figure is the PC's radio (a 45-60 ms connection interval fails it with a healthy
+    # band, simulated 2026-12-24). It goes back in both lists with the second pod.
     required_gates:
       live:
         - xdf_zero_drop
         - research_stream_zero_loss
-        - tier0_sync_10ms
         - utc_anchor_recorded
         - ppg_completeness
         - sample_rate_accuracy
@@ -198,7 +200,6 @@ bringup:
       bench:
         - xdf_zero_drop
         - research_stream_zero_loss
-        - tier0_sync_10ms
         - utc_anchor_recorded
         - ppg_completeness
         - sample_rate_accuracy

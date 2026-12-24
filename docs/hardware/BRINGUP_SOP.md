@@ -22,6 +22,8 @@ as corrupted data rather than as a broken build.
 > Redistributable if the executable refuses to start. Then either leave it on
 > PATH or point `SYNAPSE_LABRECORDER_CLI` at the `.exe`. Doing this after the rig
 > is wired is a wasted evening; do it with the rest of the prerequisites.
+> The 1.18.1 command line is the one this repository drives (checked with the real program in MVP-3.2);
+> take that version, not a newer one.
 > (`--soak-rehearsal` does not need the recorder: it writes a marked
 > synthetic spool, and its output is never G1 evidence.)
 
@@ -93,6 +95,8 @@ LiPo− ─────────────── GND (INA219, buck-boost, D
   losses included), which is what the soak runtime depends on.
 - The battery divider (GPIO 4) is not wired on the bench: the bench images report the battery
   as not available.
+- **Every run judged by the validator is on battery, off the body too** (T05, T11, T12, T13): on USB the
+  current does not go through the INA219 and `measured_power_in_kit_envelope` fails.
 
 **INA219 goes in series with the rig's supply, not on a tap.** The monitor
 measures the current through its shunt: battery+ → INA219 `VIN+`, INA219
@@ -156,6 +160,10 @@ check rest on).
 `--instrument`, `--fw`, `--uncertainty` and `--operator` are the provenance the
 BLE write is only allowed to *edit*, not to create; `--reboot` makes the band
 apply the record before any recording.
+
+> **On the first bench day stop here: configure over USB only and do not pair the PC.** The band keeps no keys
+> (`sm_bonding = 0`), the PC does: after a pairing it may try to encrypt the next connection with a key the band has
+> forgotten, and the link drops. Not tried on a board. If it happens, remove the band from the PC's Bluetooth settings.
 
 > **PREFLIGHT — pair in the OS before the BLE writes below.** The device-config
 > characteristic is marked `WRITE_ENC`, so `bleak` cannot write it over an
@@ -374,13 +382,15 @@ gain a second time when comparing the recording with the bench measurements
 (§4a).
 
 Every gate has a status: PASS, FAIL or N/A. **N/A is not a pass** — the live
-profile requires the HR, PPG-quality, zero-loss, sync, config and POWER gates
+profile requires the HR, PPG-quality, zero-loss, config and POWER gates
 of `PROCUREMENT.md`, so a missing
 HR reference, a silent POWER stream or a pod that cannot report its
 configuration fails the run. Row 6 (RMSSD) is the deliberate exception: it is
 reported with its measurement but investigational, so neither FAIL nor N/A
 blocks G1. Tier-1 sync and EEG quality are N/A until a second pod and the
 Cerelog are actually connected.
+`tier0_sync_10ms` is measured and reported, not required, while there is one pod: its figure is the PC's radio.
+A BLE link that drops ends the run at once and fails it (`ble_link_held`); start again.
 Step 5 is the one people skip. A recording with a hole is worse than a
 recording that stopped, because the hole is silent. `ResearchStreamDecoder`
 counts it; do not override it.

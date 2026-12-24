@@ -339,10 +339,10 @@ def test_the_config_readback_reports_the_physical_odr_not_the_poll(
     assert imu_odr.host_imu_effective_odr_hz(1, 1100, 255) == 4
     gatt = _text(BAND / "ble" / "ble_gatt_server.c")
     assert "imu_effective_odr_hz(" in gatt
-    readback = gatt[gatt.index('\\"accel_hz\\":%u') : gatt.index("cal_instrument, cal_fw_version,")]
-    args = readback[readback.index("synapse_config_get_fw_version()") :]
-    assert "accel_effective_hz" in args
-    assert "gyro_effective_hz" in args
+    args = gatt[gatt.index("const synapse_config_readback_t r = {") :]
+    args = args[: args.index("};")]
+    assert ".accel_hz = accel_effective_hz" in args
+    assert ".gyro_hz = gyro_effective_hz" in args
     # The only raw ODR left in the arguments is `imu_hz`, the poll rate the
     # LSL outlets declare. The ODR keys must use the derived physical rate.
     assert args.count("cfg.imu_accel_odr_hz") == 1
