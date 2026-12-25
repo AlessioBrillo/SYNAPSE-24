@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import re
 
 import numpy as np
 import pytest
@@ -456,12 +457,77 @@ def test_ring_overflow_is_counted_when_the_link_stalls(service: ctypes.CDLL) -> 
     _bind_bench(service)
     service.synapse_host_bench_reset()
     # transmitting + subscribed, but no connection: flush_stream cannot emit,
-    # the 64-sample ring fills, and the extra ECG samples must be counted.
+    # the five-second ring fills, and the extra ECG samples must be counted.
     # The host's sequence-gap check cannot see this loss, so the counter is
     # the only witness.
-    service.synapse_host_bench_run(_MODE_TRANSMITTING | _MODE_BIO_ENABLED, 200)
-    overflow = service.synapse_host_bench_ring_overflow()
-    assert overflow > 0, "ring overflow not counted: 200 samples were fed with no link"
+    service.synapse_host_bench_run(_MODE_TRANSMITTING | _MODE_BIO_ENABLED, _held(500) + 7)
+    assert service.synapse_host_bench_ring_overflow() == 7
+
+
+def _held(rate_hz: int) -> int:
+    """Samples a stream keeps while the link refuses everything."""
+    header = (BAND_BLE / "ble_research_service.h").read_text(encoding="utf-8")
+    seconds = re.search(r"SYNAPSE_RESEARCH_HOLD_S (\d+)u", header)
+    assert seconds is not None
+    return int(seconds.group(1)) * rate_hz
+
+
+#: (SENSOR_TYPE_*, stream, rate, channels) of what the bench can submit at a chosen time.
+_STALLED = [(0, RawStream.ECG, 500, 1), (1, RawStream.PPG, 50, 2)]
+
+
+def _stall(service: ctypes.CDLL, kind: int, rate: int, stalled_s: float) -> None:
+    """One second of link, a radio that takes nothing for ``stalled_s``, one more second of link."""
+    _bind_bench(service)
+    service.synapse_host_bench_reset()
+    service.synapse_host_bench_open()
+    edges = (rate, rate + int(stalled_s * rate), 2 * rate + int(stalled_s * rate))
+    for i in range(edges[2]):
+        if i in edges[:2]:
+            service.synapse_host_bench_set_notify_fail_every(1 if i == edges[0] else 0)
+        service.synapse_host_bench_submit_at(kind, 1_000_000 + i * 1_000_000 // rate)
+
+
+def _instants(service: ctypes.CDLL, stream: RawStream, rate: int, channels: int) -> list[int]:
+    """The time the host gives to every sample: the stamp of the frame, then one period each."""
+    out: list[int] = []
+    for n, (header, samples) in enumerate(_decoded_frames(service)):
+        assert header.stream == stream
+        assert header.sequence == n  # refused frames are retried, never numbered twice
+        out += [
+            header.timestamp_us + i * 1_000_000 // rate for i in range(samples.size // channels)
+        ]
+    return out
+
+
+@pytest.mark.parametrize(("kind", "stream", "rate", "channels"), _STALLED)
+def test_a_stall_shorter_than_the_link_timeout_loses_nothing(
+    service: ctypes.CDLL, kind: int, stream: RawStream, rate: int, channels: int
+) -> None:
+    """The link is declared lost after 4 s: until then a radio that stands still must cost no data."""
+    _stall(service, kind, rate, 4.5)
+    got = _instants(service, stream, rate, channels)
+    assert got == [1_000_000 + i * 1_000_000 // rate for i in range(len(got))]
+    assert len(got) > 6.5 * rate - 64  # all but the frame still being filled
+    assert service.synapse_host_bench_ring_overflow() == 0
+    assert all(header.dropped == 0 for header, _ in _decoded_frames(service))
+
+
+@pytest.mark.parametrize(("kind", "stream", "rate", "channels"), _STALLED)
+def test_a_longer_stall_is_a_counted_hole_in_its_own_place(
+    service: ctypes.CDLL, kind: int, stream: RawStream, rate: int, channels: int
+) -> None:
+    """The samples after the hole keep their own time, and open the frame that counts it."""
+    _stall(service, kind, rate, 6.0)
+    got = _instants(service, stream, rate, channels)
+    period = 1_000_000 // rate
+    assert all((t - 1_000_000) % period == 0 for t in got)
+    steps = np.diff(got) // period
+    (hole,) = np.flatnonzero(steps != 1)
+    missing = int(steps[hole]) - 1
+    assert missing == service.synapse_host_bench_ring_overflow() > 0
+    marked = [h for h, _ in _decoded_frames(service) if h.dropped]
+    assert [(h.timestamp_us, h.dropped) for h in marked] == [(got[hole + 1], min(missing, 255))]
 
 
 @pytest.mark.parametrize(
@@ -478,34 +544,34 @@ def test_imu_streams_are_bounded_one_by_one(
 ) -> None:
     """A host may take any subset of acc/gyro/mag; each ring has its own bound.
 
-    300 samples is more than twice the ring depth (128): the old code checked only
+    600 samples is more than twice what a ring holds: the old code checked only
     the accelerometer ring, so with acc alone the gyro and mag rings were written
-    past their end after ~2.6 s, and with gyro alone the idle acc ring filled and
-    took the subscribed stream down with it (counted as link loss).
+    past their end, and with gyro alone the idle acc ring filled and took the
+    subscribed stream down with it (counted as link loss).
     """
     _bind_bench(service)
     service.synapse_host_bench_reset()
-    service.synapse_host_bench_run_imu_subset(mask, 300)
+    service.synapse_host_bench_run_imu_subset(mask, 600)
 
     values = _stream_values(_decoded_frames(service))
-    # Flush threshold 32 samples x 3 axes: nine flushes in 300 samples.
-    assert values == {int(s): 9 * 32 * 3 for s in streams}
+    # Flush threshold 32 samples x 3 axes: 18 flushes in 600 samples.
+    assert values == {int(s): 18 * 32 * 3 for s in streams}
     # Nothing was subscribed that could not drain, so nothing is a loss.
     assert service.synapse_host_bench_ring_overflow() == 0
 
 
 def test_a_stalled_imu_counts_one_loss_per_sample_not_per_stream(service: ctypes.CDLL) -> None:
-    """All three IMU streams subscribed, link down: the rings fill (depth 128).
+    """All three IMU streams subscribed, link down: the rings fill.
 
-    Each of the 300 samples past the ring is ONE lost IMU sample for the shared
+    Each of the samples past the ring is ONE lost IMU sample for the shared
     counter, even though three streams dropped it; the per-stream `dropped` byte
     carries the per-stream count.
     """
     _bind_bench(service)
     service.synapse_host_bench_reset()
-    sent = service.synapse_host_bench_run_imu_subset(0b1111, 300)
+    sent = service.synapse_host_bench_run_imu_subset(0b1111, _held(50) + 50)
     assert sent == 0
-    assert service.synapse_host_bench_ring_overflow() == 300 - 128
+    assert service.synapse_host_bench_ring_overflow() == 50
 
 
 # ---------------------------------------------------------------------------

@@ -512,6 +512,8 @@ class Phase1Validator:
         session_overrides: Path | None = None,
     ):
         self.session_overrides = Path(session_overrides) if session_overrides else None
+        #: Ask for the chest strap's mean heart rate when the recording ends (--ask-hr).
+        self.ask_hr = False
         self.config = self._load_config(config_path)
         self.logger = logger
         self.legacy_format = legacy_format
@@ -2704,7 +2706,9 @@ class Phase1Validator:
             return await self._run_with_recording(bringup_cfg, duration_s, rehearsal=rehearsal)
 
         await self._connect_live_pod(bringup_cfg)
+        started = datetime.now()  # noqa: DTZ005 - read by a person next to the strap's clock
         loop_results = await self._run_validation_loop(duration_s)
+        ended = datetime.now()  # noqa: DTZ005
         await self._disconnect_live_pod(bringup_cfg)
 
         # Save XDF and verify, then collect results
@@ -2715,6 +2719,13 @@ class Phase1Validator:
         # are released here (the files go with the cleanup at the end of the
         # run).
         self.lsl_manager.spool.close()
+        # The file is safe by now, however long the answer takes. A run that lost its link has
+        # already failed: there is nothing to compare.
+        if self.ask_hr and self.link_lost_at is None:
+            asked_at = time.monotonic()
+            val_cfg["manual_hr_bpm"] = ask_strap_mean(started, ended)
+            # `elapsed_s` proves that the run lasted: the wait for an answer is not a recording.
+            self._run_started_at += time.monotonic() - asked_at
         report = self._collect_results(loop_results, xdf_proof)
         report.xdf_path = str(xdf_path) if xdf_path else None
         self._log_gate_summary(report)
@@ -3152,6 +3163,32 @@ HAND_MEASURED_RANGES = {
     "tier0_avg_current_ma": (0.0, 2000.0),
 }
 
+
+def ask_strap_mean(start: datetime, end: datetime, read: Callable[[], str] = input) -> float | None:
+    """The chest strap's mean over the minutes just recorded; None when nobody answers.
+
+    It is asked after the run, so the reference and the judged minutes are the same ones, and
+    without showing the band's own heart rate, which would suggest the answer.
+    """
+    print(
+        f"\nMean heart rate of the chest strap from {start:%H:%M:%S} to {end:%H:%M:%S}, in bpm "
+        "(type the number, then Enter):",
+        flush=True,
+    )
+    while True:
+        try:
+            typed = read()
+        except EOFError:
+            return None
+        try:
+            value = float(typed.strip().replace(",", "."))
+        except ValueError:
+            value = math.nan
+        if 30.0 <= value <= 220.0:
+            return value
+        print("A number between 30 and 220, please:", flush=True)
+
+
 # The human-reference gates need values the contract cannot know (a stopwatch
 # count and a reference R-peak file). They live in an untracked per-session
 # overlay so the tester never edits a tracked config file. The allowlist is a
@@ -3316,6 +3353,9 @@ async def main_async(args: argparse.Namespace) -> int:  # noqa: PLR0911, PLR0915
         )
     if args.dry_run and args.live_hardware:
         mode_errors.append("dry-run cannot be a live-hardware run")
+    ask_hr = bool(getattr(args, "ask_hr", False))
+    if ask_hr and (args.soak or not args.live_hardware):
+        mode_errors.append("--ask-hr belongs to a live, seated run: --live-hardware, no --soak")
     if mode_errors:
         return reject("; ".join(mode_errors))
 
@@ -3348,8 +3388,17 @@ async def main_async(args: argparse.Namespace) -> int:  # noqa: PLR0911, PLR0915
         if not str(ble_cfg.get("serial") or "").strip():
             ble_cfg["serial"] = validator.session_device_serial
     validation_cfg = validator.config["bringup"]["validation"]
+    if ask_hr and validator.session_kind != "human":
+        return reject("--ask-hr needs a human manifest: nobody wears a strap on the bench")
+    if ask_hr and validation_cfg.get("manual_hr_bpm") is not None:
+        return reject(
+            "--ask-hr asks for the strap's mean when the recording ends: remove manual_hr_bpm from "
+            "the session overrides, it was read during another recording"
+        )
+    validator.ask_hr = ask_hr
     needs_human_reference = bool(
-        validation_cfg.get("manual_hr_bpm") is not None
+        ask_hr
+        or validation_cfg.get("manual_hr_bpm") is not None
         or validation_cfg.get("ground_truth_ecg_path") is not None
     )
     signer = str(getattr(args, "verified_by", None) or "").strip()
@@ -3547,6 +3596,14 @@ def main() -> int:
         help=(
             "hash-bound calibration bundle exported with factory_calibrate.py --export "
             "(use this when the band was calibrated on another PC)"
+        ),
+    )
+    parser.add_argument(
+        "--ask-hr",
+        action="store_true",
+        help=(
+            "when the recording ends, ask for the chest strap's mean heart rate over the same "
+            "minutes (live, human manifest, requires --verified-by)"
         ),
     )
     parser.add_argument(

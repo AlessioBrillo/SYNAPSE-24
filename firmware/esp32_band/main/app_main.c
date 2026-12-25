@@ -14,6 +14,7 @@
 #include "freertos/task.h"
 #include "freertos/event_groups.h"
 #include "esp_system.h"
+#include "esp_heap_caps.h"
 #include "esp_task_wdt.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -563,6 +564,8 @@ void app_main(void)
             ESP_LOGI(TAG, "main stack: %u bytes never used of %u",
                      (unsigned)uxTaskGetStackHighWaterMark(NULL),
                      (unsigned)CONFIG_ESP_MAIN_TASK_STACK_SIZE);
+            ESP_LOGI(TAG, "internal heap: %u bytes free at the lowest point",
+                     (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
         }
 
         // Process BLE events

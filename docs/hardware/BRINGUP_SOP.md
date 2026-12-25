@@ -68,8 +68,9 @@ exist on the S3 (21 does, and is free).
 | MAX30101 + ICM-42688-P + INA219 SCL | **9** |
 | MAX30101 INT | 5 |
 | ICM-42688-P INT | 6 |
+| ICM-42688-P **CS** | **3V3** (it chooses the bus: high = I²C, low = SPI and nothing answers at 0x68) |
 | Battery divider (optional) | **4** (ADC1_CH3), not wired on the bench: the bench images report the battery as not available |
-| All VCC | 3V3 |
+| All VCC | 3V3 (the PPG board must make its own 5 V for the green LED: `PROCUREMENT.md`, "The green LED needs 5 V") |
 | All GND | GND |
 
 I²C addresses: 0x57 (PPG), 0x68 (IMU, **AD0 tied low**: there is no 0x69 image for this kit), 0x40 (INA219). The ECG
@@ -294,7 +295,9 @@ I (xxx) FACTORY: FACTORY RESULT: PASS (... checks)
 ```
 
 A MAX30102 mounted by mistake passes too: it has the same identity as the MAX30101, and its "green" channel is then
-ambient light. Look at the board: the green LED must be lit.
+ambient light. So does a board that cannot power its green LED: the test reads registers, not light. Check the light itself:
+the green LED must be lit now, and in the first recording with a still finger on the sensor the green column of the report
+(§3c) must give a heart rate that agrees with the strap.
 
 Every line is `[PASS]` or `[FAIL]` with the number that decided it, and the last line is the
 verdict. What a `[FAIL]` means: `init_*` the sensor did not initialise (read the lines above it);
@@ -343,7 +346,7 @@ uv run python scripts/validate_phase1_entry.py --live-hardware \
     --calibration-record data/calibration/<serial>.transport.json
 # Hand-measured rows belong to the same run and need a verifier:
 #   ... --bench-values data/bench/values.json --verified-by "<maintainer>"
-# Human references (stopwatch HR, reference R-peaks) live in an untracked
+# The reference R-peaks (RMSSD) live in an untracked
 # per-session overlay, never in the tracked config:
 #   ... --session-overrides data/sessions/2026-11-26/session_overrides.yaml
 ```
@@ -351,35 +354,33 @@ uv run python scripts/validate_phase1_entry.py --live-hardware \
 **Order of the first day on the body.** Stop at the first red step.
 
 1. Placement A, seated and still, 5 minutes, with the chest strap worn at the same time and read on its own app or watch.
-   Its mean heart rate over the same minutes is `manual_hr_bpm`; a stopwatch pulse count is the fallback. This one run writes
-   T06, T07 and T08:
+   This one run writes T06, T07 and T08:
 
    ```bash
    uv run python scripts/bench_suite.py heart-rate --live --manifest data/sessions/<date>/manifest.json \
-       --session-overrides data/sessions/<date>/session_overrides.yaml --verified-by "<maintainer>" \
+       --verified-by "<maintainer>" \
        --calibration-record data/calibration/<serial>.transport.json
    ```
 
-   The strap's mean is known only at the end, and the file is read at the start: record once to see it, write it, then run
-   again under the same conditions. Its report is `gate_report_heart_rate.json`, apart from the soak's.
+   When the recording ends the command prints its first and last minute and asks for the strap's mean **over those same
+   minutes**: read it on the strap's app and type it. A pulse counted during the run is the fallback. The band's own figure is
+   not shown before you answer. Only the RMSSD reference still comes from `--session-overrides` (below). Its report is `gate_report_heart_rate.json`, apart from the soak's.
 2. Measure how large the heartbeat is, and keep the output with the session:
 
    ```bash
    uv run python scripts/g1_measure.py ecg <capture.xdf>
    ```
 
-3. Placement A again, 10 minutes, this time recorded with **Averyn on Android** (consents `signal_quality` and
-   `raw_signals`). Export the account from Averyn and compare the report with the strap (§3c).
+3. Placement A again, 10 minutes, seated **outdoors**, this time recorded with **Averyn on Android** (consents
+   `signal_quality` and `raw_signals`; why outdoors: §3c). Export the account from Averyn and compare the report with the strap (§3c).
 4. Placement B, 5 minutes, same command as step 2. It passes nothing and fails nothing: write down beats found, `r_wave_uv`
    and `noise_uv`, and compare them with A. Those numbers decide where the electrodes of a band can go.
 
 The validator must report, in this order:
 1. streams resolved with the expected rates (ECG 500, PPG 50, green 50, ACC 50, GYRO 50),
-2. HR within MAE ≤ 2 bpm of a manual pulse count — put
-   `validation.manual_hr_bpm` (with `verified_by`) in this session's untracked,
-   allowlisted `--session-overrides` file (below); **never** in the tracked
-   `config/hardware_bringup.yaml`. Without it the gate is N/A and a live run
-   FAILS,
+2. HR within MAE ≤ 2 bpm of the strap's mean over the same minutes, asked when
+   the recording ends (`--ask-hr`, which `bench_suite.py heart-rate` always
+   passes). Without an answer the gate is N/A and a live run FAILS,
 3. RMSSD against the 5 ms MAE threshold on a NeuroKit2 reference from the same
    recording — `validation.ground_truth_ecg_path` in that same overlay points to
    an `.npz` with key `r_peaks`. The measured MAE, the threshold and the
@@ -414,22 +415,21 @@ Step 5 is the one people skip. A recording with a hole is worse than a
 recording that stopped, because the hole is silent. `ResearchStreamDecoder`
 counts it; do not override it.
 
-**Per-session references (`--session-overrides`).** Rows 2 and 3 above need a
-stopwatch count and a reference `.npz`. They are hand measurements, so they
-must not be edited into the tracked `config/hardware_bringup.yaml`. Put them in
+**Per-session references (`--session-overrides`).** Row 3 above needs a
+reference `.npz`. It is a hand measurement, so it
+must not be edited into the tracked `config/hardware_bringup.yaml`. Put it in
 `data/sessions/<date>/session_overrides.yaml` (gitignored) instead:
 
 ```yaml
 validation:
-  manual_hr_bpm: 68
   ground_truth_ecg_path: r_peaks.npz   # relative to this file
   verified_by: "A. Brillo"
 ```
 
-`manual_hr_bpm` requires the CLI `--verified-by`; without a manual pulse count
-`hr_accuracy` is N/A and a live run FAILS. A missing RMSSD reference is
+It requires the CLI `--verified-by`. `heart-rate` refuses a `manual_hr_bpm` written here: read before the run, it
+would belong to another recording. A missing RMSSD reference is
 reported as N/A and is **investigational**: it never blocks G1 and never
-becomes a free PASS. Only those three keys are accepted — an overlay that tries to change
+becomes a free PASS. Only the allowlisted keys are accepted — an overlay that tries to change
 a rate, a pin, a gate list or the contract is refused, not merged. The verifier
 is copied into the gate report and the append-only history.
 
@@ -457,6 +457,9 @@ Not part of Kit 2.0, which is one pod (decision D4): T10 is reported as N/A. The
 
 Averyn stores the raw band frames and does not analyse them yet. Until it calls the worker by itself, the bridge is manual:
 
+0. Record **outdoors, in view of the sky**. Averyn connects to the band only when its recording starts, and the recording starts at
+   the first satellite fix within 50 m: indoors it can wait for ever and store nothing. Count the ten minutes from the moment
+   the app shows that it is recording, not from the tap on Start.
 1. In Averyn, export your account and save the zip on this PC.
 2. ```bash
    uv run python scripts/averyn_report.py export.zip --out data/sessions/averyn
@@ -617,6 +620,8 @@ from the generated contract header
 | Symptom | Cause | Fix |
 |---|---|---|
 | `ESP_ERR_NOT_FOUND` on PPG PART_ID | I²C wiring or missing pull-ups | Verify GPIO 8/9, add 4.7 kΩ pull-ups. The boot log's `I2C scan` lines say whether anything answers and at which address (§1a) |
+| `nothing answers at 0x68`, the PPG at 0x57 is fine | The IMU's CS pin is low or floating: the chip is in SPI mode | Wire CS to 3V3 and power-cycle the board. At 0x69 instead: AD0 is high, tie it to GND |
+| Green LED dark, red LED lit (look inside the sensor window: the SEN-16474 also has a small red **power** LED elsewhere on the board, always on) | The PPG board has no 5 V for the green LED | Use the board in `PROCUREMENT.md` row 3; red and infrared stay valid |
 | `[FAIL]` in the factory test | See §1a for what each line means | Fix the line named; the number in it is the measurement that failed |
 | `[band-kit2]` missing from the boot log | Wrong build variant (stale image) | Rebuild with `--variant band-kit2` |
 | `INFO reads 0x000000` or `0xFFFFFF`, PPG/IMU fine | SPI wiring or an unpowered front end | Verify 3V3/GND and GPIO 11-14; swap MOSI and MISO if in doubt |

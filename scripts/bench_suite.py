@@ -24,6 +24,7 @@ import argparse
 import ast
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -70,14 +71,28 @@ DisReader = Callable[[str], str]
 
 
 def _subprocess_runner(command: list[str]) -> tuple[int, str]:
-    proc = subprocess.run(  # noqa: S603
+    """Run a command, show its output line by line as it comes (on stderr) and keep it.
+
+    Held back until the end, a six-hour soak was silent and a question could not be asked. The
+    child is unbuffered, or its own pipe would hold the lines back; what cannot be decoded is
+    escaped, so that no odd byte ends a long run.
+    """
+    lines: list[str] = []
+    with subprocess.Popen(  # noqa: S603
         command,
         cwd=ROOT,
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
         text=True,
-        check=False,
-    )
-    return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
+        errors="backslashreplace",
+        env={**os.environ, "PYTHONUNBUFFERED": "1"},
+    ) as proc:
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            lines.append(line)
+            sys.stderr.write(line)
+            sys.stderr.flush()
+    return proc.returncode, "".join(lines)
 
 
 def _read_dis_serial(address: str) -> str:
@@ -1072,7 +1087,6 @@ def heart_rate(args: argparse.Namespace, runner: Runner) -> dict[str, Any]:
         for flag, value in (
             ("--live", args.live),
             ("--manifest", args.manifest),
-            ("--session-overrides", args.session_overrides),
             ("--verified-by", args.verified_by),
             ("--calibration-record", args.calibration_record),
         )
@@ -1087,7 +1101,8 @@ def heart_rate(args: argparse.Namespace, runner: Runner) -> dict[str, Any]:
         rows = {name: _refusal_evidence(name, refusal, {}) for name in HEART_RATE_ROWS}
         return {"passed": False, "rows": rows}
 
-    command = _validator_command(args)
+    # The strap's mean is asked when the recording ends: it belongs to the minutes that are judged.
+    command = [*_validator_command(args), "--ask-hr"]
     previous = _read_report(args.gate_report)
     code, output = runner(command)
     source = _report_verdict(
