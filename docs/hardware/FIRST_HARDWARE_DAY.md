@@ -16,12 +16,13 @@ PROCUREMENT non ha righe d'acquisto per gli strumenti (multimetro, power meter, 
 | Cablaggio e INA219 (carico noto, §0 e §4a della SOP) | **Multimetro** con scala mA | 15-25 € | Sì, per verificare l'INA219 e i collegamenti |
 | Frequenza cardiaca di riferimento | **Fascia toracica BLE** con la sua app o un orologio (il telefono con Averyn è già impegnato con la band) | nel kit | Sì |
 | Rumore ECG (§4a.1) | Nulla: ingressi in corto con un filo | 0 € | No |
+| Collegare la scheda PPG (e spesso le altre) | **Saldatore, stagno, pin header 2,54 mm**: la SEN-16474 arriva con i fori vuoti e il pin INT non è sul connettore Qwiic. Salda prima del giorno 1 | da comprare, se manca (PROCUREMENT, riga 12) | Sì |
 | Oscilloscopio | Nessuna riga della tabella G1 lo richiede | n.d. | No |
 | Telefono **Android** | App **nRF Connect** per vedere i servizi BLE, e **Averyn** per la registrazione del punto 7. La versione iOS di Averyn non è mai stata compilata con questo codice | da comprare (PROCUREMENT, riga 11) | Solo per nRF Connect e Averyn: il banco sul PC va avanti senza |
 | PC | Radio BLE in ruolo *central*. Il blocco incontrato in MVP-1.7 riguarda solo il ruolo *periferico*; il PC come *central* con `bleak` non è stato provato con questo client | già ce l'hai | Da verificare (§2) |
 
 Note sulla lista di PROCUREMENT:
-- **ECG:** il MAX30001 era esaurito il 2026-12-23. Se lo è ancora quando ordini, prendi il **MAX30003**: stesso canale ECG, stessa immagine, manca solo la bio-impedenza.
+- **ECG:** il 2026-12-25 il MAX30001 era ordinabile con spedizione in 12–15 giorni, il MAX30003 in 7–10. Se il primo è di nuovo esaurito quando ordini, prendi il **MAX30003**: stesso canale ECG, stessa immagine, manca solo la bio-impedenza.
 - **IMU:** compra un breakout che dichiari TDK InvenSense. In giro ci sono cloni con altri registri: il driver accetta solo WHO_AM_I `0x47`. Il pin **CS** deve essere accessibile, perché va a 3V3.
 - **PPG:** prendi la **SparkFun SEN-16474**. Il LED verde vuole 4,5-5,5 V e il kit ha solo 3,3 V: quella scheda li genera da sé, una generica può lasciarlo spento. Deve comunque essere un MAX301**01**. Un MAX30102 ha la stessa identità e il firmware non può distinguerlo: il suo canale "verde" sarebbe luce ambiente.
 - ESP32-S3 **N8R8** (WROOM-1), **non** N16R8V.

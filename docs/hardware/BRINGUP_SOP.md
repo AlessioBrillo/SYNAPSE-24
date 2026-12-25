@@ -621,7 +621,7 @@ from the generated contract header
 |---|---|---|
 | `ESP_ERR_NOT_FOUND` on PPG PART_ID | I²C wiring or missing pull-ups | Verify GPIO 8/9, add 4.7 kΩ pull-ups. The boot log's `I2C scan` lines say whether anything answers and at which address (§1a) |
 | `nothing answers at 0x68`, the PPG at 0x57 is fine | The IMU's CS pin is low or floating: the chip is in SPI mode | Wire CS to 3V3 and power-cycle the board. At 0x69 instead: AD0 is high, tie it to GND |
-| Green LED dark, red LED lit | The PPG board has no 5 V for it | Use the board in `PROCUREMENT.md` row 3; red and infrared stay valid |
+| Green LED dark, red LED lit (look inside the sensor window: the SEN-16474 also has a small red **power** LED elsewhere on the board, always on) | The PPG board has no 5 V for the green LED | Use the board in `PROCUREMENT.md` row 3; red and infrared stay valid |
 | `[FAIL]` in the factory test | See §1a for what each line means | Fix the line named; the number in it is the measurement that failed |
 | `[band-kit2]` missing from the boot log | Wrong build variant (stale image) | Rebuild with `--variant band-kit2` |
 | `INFO reads 0x000000` or `0xFFFFFF`, PPG/IMU fine | SPI wiring or an unpowered front end | Verify 3V3/GND and GPIO 11-14; swap MOSI and MISO if in doubt |

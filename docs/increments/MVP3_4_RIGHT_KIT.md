@@ -11,8 +11,8 @@ drivers held up on reading. What was wrong sat **between** the parts: supply, wi
 
 | # | Defect | Evidence | Change |
 |---|---|---|---|
-| D1 | The green LED of the MAX30101 needs 4.5–5.5 V; the wiring gave 3.3 V to everything, and the factory test reads registers, not light | Datasheet extracts, `BRINGUP_SOP.md` §0 | The board to buy is named (SparkFun SEN-16474, 5 V step-up on board); the light is checked by eye and with a finger |
-| D2 | The CS pin of the ICM-42688-P was not in the wiring: low means SPI, and nothing answers at 0x68 | TDK pin table, read through a search | CS to 3V3 in the wiring; the symptom is in Troubleshooting |
+| D1 | The green LED of the MAX30101 needs 4.5–5.5 V; the wiring gave 3.3 V to everything, and the factory test reads registers, not light | MAX30101 datasheet and SparkFun schematic v12 (read 2026-12-25), `BRINGUP_SOP.md` §0 | The board to buy is named (SparkFun SEN-16474, 5 V step-up on board); the light is checked by eye and with a finger |
+| D2 | The CS pin of the ICM-42688-P was not in the wiring: low means SPI, and nothing answers at 0x68 | TDK datasheet DS-000347 rev. 1.2, table 9 | CS to 3V3 in the wiring; the symptom is in Troubleshooting |
 | D3 | A stream kept 128 samples (0.26 s of ECG) while the link is declared lost only after 4 s: a stall in between lost data and failed T13 and the soak on a healthy kit | Host C test | Every stream keeps 5 s |
 | D3b | After a full buffer one frame could span the hole: the samples after it got a time that was too early, and `dropped` travelled on a frame sent long before the hole (6 s, in the test) | Host C test | A frame ends at the hole, and the next one carries the count |
 | D4 | T07 compared the band with the strap's mean of **another** recording | `BRINGUP_SOP.md` §3 | One recording; the command asks for the strap's mean over the same minutes, without showing the band's figure |
@@ -42,14 +42,13 @@ Windows host, 2026-12-25. This is the local equivalent, not a server run: the Wo
 - Suite in fourteen blocks, plus the MIT-BIH baseline over 48 records on its own: **2000 passed, 21 skipped** (TensorFlow, real WESAD
   and MIT-BIH downloads, one unwritten test, Windows paths), coverage 85.3 %. SDK: 70 passed, 89 %. Onboarding scripts: 188 passed,
   80.1 % (the limit is 80).
-- One edit came after some blocks had run (the wait for the answer no longer counts as recording time): the tests of the bench and the
-  validator were run again on the final tree.
+- All of it was run again on the final code before the merge. Only documents changed after that, and the tests that read them were repeated.
 - Host C gate: 238 passed, **0 skipped**; parser group: 9 passed, 0 skipped.
 - ruff, mypy, contract, interface and baseline checks, the dry run and the Averyn pin (12 files): green.
 - **All seven firmware profiles compile** (ESP-IDF v5.5.5), on their existing build directories, not clean ones as in CI. Static RAM of
   `band-kit2`: 142,768 bytes of `.bss`, 24,464 more than before.
-- The question of `heart-rate` was rehearsed through the real `bench_suite.py` with a stand-in validator and a piped keyboard: a wrong
-  answer is asked again, the right one arrives. Not tried by hand in a terminal window.
+- The question of `heart-rate` was rehearsed through the real `bench_suite.py` with a stand-in validator, in a real Windows
+  console (ConPTY) driven by a script: a wrong answer is asked again, Backspace works, the right value reaches the evidence.
 
 ## Debt carried
 

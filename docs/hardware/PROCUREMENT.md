@@ -19,7 +19,7 @@ can use.
 | # | Part | Qty | Why this one |
 |---|---|---|---|
 | 1 | ESP32-S3 DevKitC-1 **N8R8** | 1 | Unchanged: PSRAM, I²C on GPIO 8/9, 26–37 are flash/PSRAM. One pod only (decision D4). |
-| 2 | **MAX30001** ECG + bio-impedance breakout (SPI), e.g. ProtoCentral | 1 | Replaces AD8232. 18-bit ECG with hardware sampling clock and FIFO (no software ADC jitter, no ADC1 clash with the battery), hardware R-R detector, bio-impedance (respiration) channel, lead-off, 85 µW for ECG at 1.1 V (seller's figure). **The ProtoCentral breakout was out of stock on 2026-12-23**: see "ECG board availability" below before ordering. |
+| 2 | **MAX30001** ECG + bio-impedance breakout (SPI), e.g. ProtoCentral | 1 | Replaces AD8232. 18-bit ECG with hardware sampling clock and FIFO (no software ADC jitter, no ADC1 clash with the battery), hardware R-R detector, bio-impedance (respiration) channel, lead-off, 85 µW for ECG at 1.1 V (seller's figure). **The ProtoCentral breakout was on backorder on 2026-12-25**: see "ECG board availability" below before ordering. |
 | 3 | **SparkFun SEN-16474** (MAX30101, Qwiic, I²C) | 1 | Replaces MAX30102. Adds the green LED, the wavelength that works best on a wrist; red/IR kept for SpO₂ research. **This exact board**, about $34: it is powered from 3.3 V and makes the LED supply itself (see "The green LED needs 5 V" below). |
 | 4 | **ICM-42688-P** breakout (I²C), with **CS on a pin** (or already pulled up) | 1 | CS chooses the bus: it must be high for I²C (`BRINGUP_SOP.md` §0). Replaces the end-of-life ICM-20948. Hardware FIFO and ODR, lower power. No magnetometer by decision D3. |
 | 5 | INA219 breakout | 1 | Unchanged (T09). |
@@ -29,10 +29,11 @@ can use.
 | 9 | LiPo 500 mAh and 2000 mAh with protection, 2 charger boards, 1 buck-boost 3.3 V | as rows 8, 12, 13, 18 below, **one pod** | Unchanged items. |
 | 10 | USB BLE adapter (dongle) | 1 | Unchanged: GATT notifications were never proven with the PC radio. |
 | 11 | **Android phone**, Android 13 or later, a Pixel or a Samsung; a used one is fine | 1 | None is available (2026-12-25). It blocks only the Averyn steps and nRF Connect, not the bench on the PC. Averyn on iOS was never compiled with this code. |
+| 12 | **Soldering iron, solder, 2.54 mm pin headers** (skip what you own) | 1 | The SEN-16474 comes with empty holes, and its INT signal is only on a hole, not on the Qwiic connector. Other breakouts often ship with loose headers too. A header pushed in without solder makes intermittent contact. |
 
 **Dropped from the old kit:** the second DevKit and its sensors (rows 10, 17), the third IMU, the AD8232 and MAX30102.
-**ECG board availability (seller pages read on 2026-12-23, re-check before paying).** ProtoCentral MAX30001 (PC-MED-0307):
-out of stock. ProtoCentral MAX30003 (PC-MED-0306): on backorder, 7–10 days. Both carry a 1.8 V regulator and level
+**ECG board availability (seller pages read on 2026-12-25, re-check before paying).** ProtoCentral MAX30001 (PC-MED-0307):
+on backorder, ships in 12–15 days (it was out of stock on 2026-12-23). ProtoCentral MAX30003 (PC-MED-0306): on backorder, 7–10 days. Both carry a 1.8 V regulator and level
 translators and take a 3.3 V supply. **Rule:** buy the MAX30001 if it is back in stock when you order; otherwise buy the
 MAX30003 for the first bench day. It is the ECG-only sibling (18-bit ADC, R-R detector): the ECG chain is still exercised
 and only bio-impedance waits. Do not hold the bench day for bio-impedance. Everything else on the list can be ordered
@@ -42,13 +43,13 @@ never run on a chip).
 **The green LED needs 5 V.** The MAX30101 guarantees its green LED only with 4.5–5.5 V on the LED supply; red and infrared work
 from 3.1 V. The kit has a single 3.3 V rail, so a breakout without its own step-up converter leaves the green LED dark or weak,
 and the factory test cannot tell (it reads registers, not light). The SEN-16474 has a 1.8 V regulator and a 5 V step-up on board.
-Source: extracts of the MAX30101 datasheet and the seller's page, read on 2026-12-25; the datasheet itself could not be downloaded
-from this host.
+Sources, read on 2026-12-25: MAX30101 datasheet, Electrical Characteristics, "LED Supply Voltage"; SparkFun schematic v12 (PAM2401
+converter, 3.3 V in, 5 V out to the LED pin). Both are linked from the seller's page.
 
 **Beware of ICM-42688-P clones.** At least one distributor serves, under this name, the datasheet of a part with another
 register map. The driver accepts only WHO_AM_I `0x47`. Buy a breakout that names TDK InvenSense as the maker.
 
-Estimate **~€150–190** without the phone (prices indicative, as in Caveats). A multimeter with an mA range is still required.
+Estimate **~€150–190** without the phone and the soldering gear (prices indicative, as in Caveats). A multimeter with an mA range is still required.
 
 ---
 
@@ -126,7 +127,7 @@ shipping is ~€5–7 per item, 2–4 weeks lead time).
 
 ### Not needed yet (deliberately excluded)
 
-TMP117, MAX-M10S GPS, soldering gear, oscilloscope (optional: no G1 row needs one), a
+TMP117, MAX-M10S GPS, oscilloscope (optional: no G1 row needs one), a
 Raspberry Pi. **A multimeter with an mA range is required** (wiring checks and the INA219
 known-load check, `BRINGUP_SOP.md` §4a); a bench PSU is replaceable by a USB power meter,
 and a signal generator is only needed for the optional ECG gain calibration.
