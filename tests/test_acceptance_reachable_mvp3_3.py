@@ -25,7 +25,7 @@ NEEDS_A_PERSON = {"hr_accuracy", "ppg_sqi", "ppg_map", "rmssd_accuracy"}
 def _healthy_kit(command: list[str]) -> tuple[int, str]:
     """The validator's stand-in: its real gate profiles over a kit where only a pulse can be missing.
 
-    Heart rate needs a person sitting still AND the reference on the command line. The six-hour run
+    Heart rate needs a person sitting still AND the question about the strap at the end. The six-hour run
     is worn too, and moves: its pulse gates fail, as they would.
     """
 
@@ -42,7 +42,7 @@ def _healthy_kit(command: list[str]) -> tuple[int, str]:
     gates = []
     for name in sorted(names | {"rmssd_accuracy"}):
         passed = name not in NEEDS_A_PERSON or (
-            pulse and (name != "hr_accuracy" or option("--session-overrides") is not None)
+            pulse and (name != "hr_accuracy" or "--ask-hr" in command)
         )
         gates.append(validator._gate(name, passed, 0, 0, ""))
     duration = int(str(option("--duration")))
@@ -95,7 +95,7 @@ def _run(bench: dict[str, Path], command: str, kind: str, *extra: str) -> int:
     )
 
 
-REFERENCE = ("--session-overrides", "session_overrides.yaml", "--verified-by", "maintainer")
+REFERENCE = ("--verified-by", "maintainer")
 
 
 @pytest.mark.parametrize("soak_kind", ["human", "bench"])
@@ -118,7 +118,7 @@ def test_without_the_heart_rate_run_g1_stays_red(bench: dict[str, Path]) -> None
 
 
 def test_heart_rate_refuses_a_run_it_cannot_judge(bench: dict[str, Path]) -> None:
-    assert _run(bench, "heart-rate", "human") == 1  # no reference, no signature
+    assert _run(bench, "heart-rate", "human") == 1  # no signature
     assert _run(bench, "heart-rate", "bench", *REFERENCE) == 1  # nobody was measured
     assert _run(bench, "heart-rate", "human", *REFERENCE, "--duration", "60") == 1  # too short
     rows = [json.loads(p.read_text()) for p in bench["evidence"].glob("T07_*.json")]

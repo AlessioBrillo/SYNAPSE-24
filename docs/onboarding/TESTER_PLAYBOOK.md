@@ -221,7 +221,7 @@ Ogni test ha un ID. Quando lo esegui, salva l'esito in `evidence/<ID>.json`. T05
 | T04 | Configurazione flashed | `validate_phase1_entry.py --live-hardware …` | Ogni campo uguale al contratto; un campo mancante è FAIL |
 | T05 | Streaming 60 s | `bench_suite.py stream --live --manifest <bench.json> --calibration-record <seriale>.transport.json` | Report fresco legato al seriale del manifest e all'hash dell'artifact, zero frame persi, XDF valido; senza bundle di calibrazione la riga è FAIL; se passi `--bench-values`, serve anche `--verified-by` |
 | T06 | Qualità PPG | Stesso run di T07 (sul tavolo non c'è polso: il valore è riportato, non giudicato) | SQI ≥ 0,3 e MAP ≤ 0,5 per oltre 30 s |
-| T07 | Frequenza cardiaca | `bench_suite.py heart-rate --live --manifest <umano.json> --session-overrides <file.yaml> --verified-by "<nome>" --calibration-record <seriale>.transport.json`: 5 minuti con manifest **umano**, elettrodi sui due polsi + media della fascia toracica (o conteggio del polso) | Errore medio ≤ 2 bpm |
+| T07 | Frequenza cardiaca | `bench_suite.py heart-rate --live --manifest <umano.json> --verified-by "<nome>" --calibration-record <seriale>.transport.json`: 5 minuti con manifest **umano**, elettrodi sui due polsi; alla fine il comando chiede la media della fascia toracica (o il conteggio del polso) negli stessi minuti | Errore medio ≤ 2 bpm |
 | T08 | RMSSD | Confronto con reference NeuroKit2 | **INVESTIGATIONAL** (MVP-2.14): il report conserva il valore misurato, la soglia di 5 ms e lo stato FAIL/PASS; un FAIL è investigativo e **non blocca G1**. `hr_accuracy` resta obbligatorio |
 | T09 | Potenza INA219 | `g1_measure.py ina219 --voltage-v <V> --resistance-ohm <R> --current-with-load-ma <I₁> --current-without-load-ma <I₀> --verified-by "<nome>"` | Lo strumento calcola `1000 × V / R` mA e verifica che `I₁ − I₀` sia entro ±5 %; scrive `evidence/T09_*.json` firmato. `--bench-values` non si usa qui |
 | T10 | Sync a due pod | Non si esegue: il Kit 2.0 ha un solo pod | `g1_acceptance.py` la riporta come N/A e non blocca. Procedura in `SMOKE_KIT_V1.md` |
@@ -256,25 +256,24 @@ Le quattro righe manuali di T01 (con i valori misurati) e le righe misurate a ma
 ```
 
    Il `subject_id` è sempre un codice `S###`: **nessun nome vero nei dati**, né qui, né in `source_id`, né nelle issue.
-   Per T07/T08 prepara anche l'overlay di sessione (fuori da Git, `data/sessions/<data>/session_overrides.yaml`):
+   Solo per T08 (RMSSD, investigativo) prepara anche l'overlay di sessione (fuori da Git, `data/sessions/<data>/session_overrides.yaml`):
 
    ```yaml
    validation:
-     manual_hr_bpm: 68        # media della fascia toracica o conteggio del polso, firmata
      ground_truth_ecg_path: r_peaks.npz   # percorso relativo a questo file
      verified_by: "nome verificatore"
    ```
 
-   Non modificare `config/hardware_bringup.yaml`: è tracciato da Git e il tuo ruolo non lo consente. L'overlay accetta **solo** queste tre chiavi; un tentativo di cambiare rate, pin o gate viene rifiutato.
+   Non modificare `config/hardware_bringup.yaml`: è tracciato da Git e il tuo ruolo non lo consente. L'overlay non accetta rate, pin o gate, e `heart-rate` rifiuta un `manual_hr_bpm` scritto lì: verrebbe da un'altra registrazione.
 3. Collega i **due** elettrodi: ECGN al polso destro, ECGP al polso sinistro. Pelle pulita e asciutta. L'avambraccio singolo è un esperimento a parte (`BRINGUP_SOP.md` §3, passo 4), non questa prova.
 4. **Stacca l'USB.**
 5. Avvia:
 
 ```powershell
-uv run python scripts/bench_suite.py heart-rate --live --manifest data/sessions/<data>/manifest.json --session-overrides data/sessions/<data>/session_overrides.yaml --verified-by "<verificatore>" --calibration-record data/calibration/<seriale>.transport.json
+uv run python scripts/bench_suite.py heart-rate --live --manifest data/sessions/<data>/manifest.json --verified-by "<verificatore>" --calibration-record data/calibration/<seriale>.transport.json
 ```
 
-   Scrive T06, T07 e T08 in una volta. La media della fascia si conosce solo alla fine, ma il file si legge all'inizio: fai una prima registrazione per leggerla, scrivila, poi ripeti nelle stesse condizioni.
+   Scrive T06, T07 e T08 in una volta. Alla fine stampa l'ora di inizio e di fine e chiede la media della fascia **in quei minuti**: leggila sulla sua app e scrivila. Per T08 aggiungi `--session-overrides <file.yaml>`.
 
 6. Alla fine controlla:
    - il file XDF esiste e ha `sha256`;

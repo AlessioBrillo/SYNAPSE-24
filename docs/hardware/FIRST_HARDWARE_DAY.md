@@ -17,13 +17,13 @@ PROCUREMENT non ha righe d'acquisto per gli strumenti (multimetro, power meter, 
 | Frequenza cardiaca di riferimento | **Fascia toracica BLE** con la sua app o un orologio (il telefono con Averyn è già impegnato con la band) | nel kit | Sì |
 | Rumore ECG (§4a.1) | Nulla: ingressi in corto con un filo | 0 € | No |
 | Oscilloscopio | Nessuna riga della tabella G1 lo richiede | n.d. | No |
-| Telefono **Android** | App **nRF Connect** per vedere i servizi BLE, e **Averyn** per la registrazione del punto 7. La versione iOS di Averyn non è mai stata compilata con questo codice | gratis | Sì |
+| Telefono **Android** | App **nRF Connect** per vedere i servizi BLE, e **Averyn** per la registrazione del punto 7. La versione iOS di Averyn non è mai stata compilata con questo codice | da comprare (PROCUREMENT, riga 11) | Solo per nRF Connect e Averyn: il banco sul PC va avanti senza |
 | PC | Radio BLE in ruolo *central*. Il blocco incontrato in MVP-1.7 riguarda solo il ruolo *periferico*; il PC come *central* con `bleak` non è stato provato con questo client | già ce l'hai | Da verificare (§2) |
 
 Note sulla lista di PROCUREMENT:
 - **ECG:** il MAX30001 era esaurito il 2026-12-23. Se lo è ancora quando ordini, prendi il **MAX30003**: stesso canale ECG, stessa immagine, manca solo la bio-impedenza.
-- **IMU:** compra un breakout che dichiari TDK InvenSense. In giro ci sono cloni con altri registri: il driver accetta solo WHO_AM_I `0x47`.
-- **PPG:** deve essere un MAX301**01**. Un MAX30102 ha la stessa identità e il firmware non può distinguerlo: il suo canale "verde" sarebbe luce ambiente.
+- **IMU:** compra un breakout che dichiari TDK InvenSense. In giro ci sono cloni con altri registri: il driver accetta solo WHO_AM_I `0x47`. Il pin **CS** deve essere accessibile, perché va a 3V3.
+- **PPG:** prendi la **SparkFun SEN-16474**. Il LED verde vuole 4,5-5,5 V e il kit ha solo 3,3 V: quella scheda li genera da sé, una generica può lasciarlo spento. Deve comunque essere un MAX301**01**. Un MAX30102 ha la stessa identità e il firmware non può distinguerlo: il suo canale "verde" sarebbe luce ambiente.
 - ESP32-S3 **N8R8** (WROOM-1), **non** N16R8V.
 - **Regolatore buck-boost 3,3 V**: senza, la band non può stare a batteria in modo corretto (4,2 V sul pin 3V3 sono fuori specifica).
 
@@ -34,13 +34,24 @@ Note sulla lista di PROCUREMENT:
 3. **Radio del PC (verificata 2026-11-12).** Una scansione di sola lettura: `uv run python -c "import asyncio, bleak; print(asyncio.run(bleak.BleakScanner.discover(5)))"`. Ha elencato un dispositivo BLE vicino: il PC fa da *central*. Non prova ancora la connessione e le notifiche GATT con la band (serve la scheda o un dongle per la band virtuale).
 4. **Il gate senza hardware** (già verde, da rieseguire dopo ogni modifica): `uv run python scripts/validate_phase1_entry.py --config config/hardware_bringup.yaml --dry-run` e `uv run pytest tests/test_sop_end_to_end.py tests/test_averyn_report.py`. Il SOP completo viene eseguito qui su dati sintetici: se non gira qui, non girerà sul banco.
 
+## 2b. Prepara Averyn prima del pacco
+
+Serve il telefono, non la band. Si prova tutto con la **sola fascia toracica**: se qualcosa non va, non è colpa della band. I dettagli sono in `docs/deployment/self-hosting.md` del repository Averyn. Questi passi sono stati letti nel codice e nei documenti di Averyn, non eseguiti.
+
+1. **Server raggiungibile dal telefono**, sulla stessa rete Wi-Fi. In `infrastructure/compose`: `sh init-env.sh`, poi in `.env` `IDP_HOST=<ip-del-pc>.nip.io` e `AVERYN_BIND=0.0.0.0` **prima** del primo avvio (cambiare `IDP_HOST` dopo obbliga a cancellare i dati), poi `docker compose --env-file .env up -d --build`. Se `AVERYN_CONSENT_SCOPES` è impostato, deve contenere `signal_quality` e `raw_signals`.
+2. **Utente** creato nella console dell'identity provider e accesso dal telefono.
+3. **Consensi** `signal_quality` e `raw_signals` dati dalla pagina *Account* del sito. Senza `raw_signals` la registrazione riesce ma non contiene nessun segnale grezzo.
+4. **Registrazione di 10 minuti all'aperto** con la fascia. Averyn si collega al sensore solo quando la registrazione parte davvero, cioè al primo segnale GPS entro 50 metri: in casa può restare in attesa e non salvare nulla. Conta i minuti da quando l'app dice che sta registrando.
+5. **Caricamento** a casa, sul Wi-Fi: i segnali grezzi non partono con i dati mobili, se non lo permetti nelle impostazioni.
+6. **Esportazione** dell'account e zip salvata su questo PC. Con la sola fascia `averyn_report.py` risponde che non c'è nessuna registrazione grezza della band: a questo punto è giusto così.
+
 ## 3. Il giorno in cui arriva il pacco
 
 **Se manca ancora la scheda ECG, non aspettare: tempo A.** Con scheda, PPG, IMU e INA219 si prova tutto il resto. Fai i punti 1-5; poi, a batteria e con l'USB scollegato, il carico noto (T09), 60 secondi e 30 minuti di stream, e 10 minuti con Averyn (punto 7) con un dito fermo sul PPG e la fascia toracica: il report confronta la luce infrarossa e la verde con la fascia. In questo tempo `init_ecg`, `selftest_ecg`, `stream_ecg`, `FACTORY RESULT` e la frequenza ECG sono **rossi, ed è atteso**: prova radio, PC, telefono e Averyn, non chiude T05, T11 o T13. Conta che non ci siano perdite negli altri stream e nessun altro rosso.
 
 **Tempo B, con l'ECG montato:** ricomincia dal punto 1. Segui `BRINGUP_SOP.md` nell'ordine e **fermati al primo punto rosso**. I dettagli in più:
 
-1. **§0 Cablaggio.** Col multimetro, prima di dare corrente: nessun corto tra 3V3 e GND; SPI dell'ECG su 12/11/13/14 (SCLK/MOSI/MISO/CS); I²C su SDA 8 e SCL 9; INT PPG 5 e INT IMU 6; **AD0 dell'IMU a massa** (0x68). Non usare GPIO 26-37 (flash SPI e PSRAM ottale). Con SDA a riposo il bus deve leggere ~3,3 V: ~1,8 V significa che un breakout tira le pull-up al suo 1,8 V. Cavo sulla porta **UART** della DevKit.
+1. **§0 Cablaggio.** Col multimetro, prima di dare corrente: nessun corto tra 3V3 e GND; SPI dell'ECG su 12/11/13/14 (SCLK/MOSI/MISO/CS); I²C su SDA 8 e SCL 9; INT PPG 5 e INT IMU 6; **AD0 dell'IMU a massa** (0x68) e **CS dell'IMU a 3V3** (basso = SPI: a 0x68 non risponde nessuno). Non usare GPIO 26-37 (flash SPI e PSRAM ottale). Con SDA a riposo il bus deve leggere ~3,3 V: ~1,8 V significa che un breakout tira le pull-up al suo 1,8 V. Cavo sulla porta **UART** della DevKit.
 2. **§1 Flash.** `uv run python scripts/build_and_flash_firmware.py --variant band-kit2 --port COM3 --clean --monitor`. Nel log deve comparire `[band-kit2]`. Appena il monitor si apre premi **Ctrl+T, poi Ctrl+L**: da lì il log finisce anche in un file `log.<nome>.<data>.txt` in `firmware/esp32_band/`. Premi EN sulla scheda per registrare un avvio completo, esci con Ctrl+] e passa subito il file a T03 (`bench_suite.py sensors --log <file>`): dopo cinque minuti non vale più.
 3. **§1a Test di fabbrica**, con la band ferma sul tavolo e senza elettrodi: parte da solo, dura circa 13 s e deve finire con `FACTORY RESULT: PASS`, comprese le righe `selftest_ecg`, `selftest_ppg` e `selftest_imu`. Guarda anche la scheda PPG: **il LED verde deve essere acceso**. La riga `selftest_power_monitor` dice `battery not connected`: via USB, con la batteria scollegata, è giusto così. I valori d'esempio nella SOP sono illustrativi.
 4. **§2 nRF Connect.** Il servizio `A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C70` con otto caratteristiche. `MAG` resta muta: questo kit non ha il magnetometro.
@@ -57,10 +68,10 @@ Note sulla lista di PROCUREMENT:
    Non c'è un gain da misurare. `--uncertainty` resta obbligatorio: è quella del multimetro. Il bias IMU si calcola con `scripts/calibrate_imu.py` su 10 s di band ferma e si passa con `--imu-json`.
 6. **§4a, fuori dal corpo ma a batteria, con l'USB scollegato** (con l'USB la corrente non passa dall'INA219 e la prova fallisce). Rumore con ECGP ed ECGN in corto (T14, ≤ 30 µV) e INA219 con un carico noto (T09). Poi `bench_suite.py stream` per 60 s (T05) e `drops-window` per 30 minuti (T13), senza perdite. Con un manifest `bench` i gate di HR sono N/A e la qualità PPG è solo riportata, perché sul tavolo non c'è polso: è atteso.
 7. **§3, sul corpo, a batteria e con l'USB scollegato.** Manifest con pseudonimo `S001` e consenso; senza `--manifest` il registratore non parte. In quest'ordine:
-   - elettrodi sui **due polsi**, 5 minuti seduto e fermo con la fascia toracica, con `bench_suite.py heart-rate` (T06 e T07, comando in `BRINGUP_SOP.md` §3): la media della fascia va in `manual_hr_bpm`, scarto ≤ 2 bpm;
-   - ancora sui due polsi, 10 minuti registrati con **Averyn**, poi export e `uv run python scripts/averyn_report.py export.zip --out data/sessions/averyn` (§3c): HR da ECG, infrarosso e verde fianco a fianco;
+   - elettrodi sui **due polsi**, 5 minuti seduto e fermo con la fascia toracica, con `bench_suite.py heart-rate` (T06 e T07, comando in `BRINGUP_SOP.md` §3): alla fine il comando chiede la media della fascia **negli stessi minuti**, scarto ≤ 2 bpm;
+   - ancora sui due polsi, 10 minuti **seduto all'aperto** registrati con **Averyn** (§2b, passo 4), poi export e `uv run python scripts/averyn_report.py export.zip --out data/sessions/averyn` (§3c): HR da ECG, infrarosso e verde fianco a fianco;
    - elettrodi sull'**avambraccio**, 5 minuti, e `uv run python scripts/g1_measure.py ecg <capture.xdf>`: è una misura, non un esame. Non trovare battiti qui è un risultato, non un guasto.
-8. **Riferimenti umani.** Vanno in `--session-overrides`, mai in un file tracciato, e la firma viene da `--verified-by` in riga di comando. Le correnti misurate a mano (righe 1 e 2 di PROCUREMENT) vanno in `--bench-values`. `gate_report.json` non si scrive mai a mano; `--gate-report <percorso>` tiene un report per ogni tentativo.
+8. **Riferimenti umani.** La media della fascia si scrive quando il comando la chiede; il riferimento RMSSD va in `--session-overrides`, mai in un file tracciato. La firma viene da `--verified-by` in riga di comando. Le correnti misurate a mano (righe 1 e 2 di PROCUREMENT) vanno in `--bench-values`. `gate_report.json` non si scrive mai a mano; `--gate-report <percorso>` tiene un report per ogni tentativo.
 9. **Cosa leggere nel log (mai provato su una scheda: può smentirci).**
    - **ECG:** `INFO reads ...` = SPI o alimentazione; `the PLL does not lock` = manca il clock a 32,768 kHz; `FIFO reset` ripetuto = letture in ritardo o un filo dati bloccato.
    - **Un sensore che smette di rispondere:** `<sensore>: 50 reads in a row failed ...` una volta sola, e `<sensore> answers again` quando torna. Scollegare SDA per 2 secondi e ricollegarlo è il modo più rapido per vederlo.
@@ -70,7 +81,7 @@ Note sulla lista di PROCUREMENT:
    - **Shell di calibrazione:** dopo `SYNAPSE calibration shell ready` scrivi `help`: deve rispondere.
    - **Nessuna perdita al boot:** il primo Status dopo la connessione ha `ring_overflow = 0`.
    - **`link_start`:** stacca e riconnetti da nRF Connect: il primo frame di ogni stream ha `sequence = 0` e il bit 2 di `flags` alto.
-   - **Stack del main:** dopo 30 s, `main stack: N bytes never used of 8192`. Sotto ~1000 va alzato.
+   - **Stack del main:** dopo 30 s, `main stack: N bytes never used of 8192`. Sotto ~1000 va alzato. Subito sotto, `internal heap: N bytes free at the lowest point`: annotalo, i buffer radio di MVP-3.4 occupano circa 24 kB in più.
    - **Watchdog:** al banco segnala soltanto (`Task watchdog got triggered`), dopo 30 s.
 10. **Soak (6 ore, a batteria),** in un altro giorno: `uv run python scripts/bench_suite.py soak --live --manifest data/sessions/<data>/manifest.json --duration 21600 --calibration-record <serial>.transport.json`. Si fa con la cella da 2000 mAh, addosso o sul tavolo: il soak giudica integrità, durata, potenza e configurazione, non il battito. Alla fine il PC controlla il file per qualche minuto: non chiudere la finestra.
 11. **Verdetto:** `uv run python scripts/g1_acceptance.py`.

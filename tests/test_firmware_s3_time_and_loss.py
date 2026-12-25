@@ -251,9 +251,17 @@ def test_every_stream_stays_inside_its_byte_budget() -> None:
 
 def test_a_flush_never_needs_more_than_the_ring_holds() -> None:
     header = _text(BAND / "ble" / "ble_research_service.h")
-    depth = int(re.search(r"SYNAPSE_RESEARCH_RING_DEPTH (\d+)u", header).group(1))  # type: ignore[union-attr]
+    hold_s = int(re.search(r"SYNAPSE_RESEARCH_HOLD_S (\d+)u", header).group(1))  # type: ignore[union-attr]
+    # a radio that stands still costs no data until the link itself is declared lost
+    assert hold_s * 1000 > HW["ble"]["supervision_timeout_ms"]
+    rates = HW["pods"][0]["sampling_rate"]
+    assert f"ECG_DEPTH ({rates['ecg']}u * SYNAPSE_RESEARCH_HOLD_S)" in header
+    assert rates["ppg"] == rates["imu"]
+    assert f"SLOW_DEPTH ({rates['ppg']}u * SYNAPSE_RESEARCH_HOLD_S)" in header
     for name, spec in _stream_table().items():
-        assert spec["flush_at"] * 2 <= depth, f"{name}: no slack left in the ring for a refusal"
+        depth = hold_s * (rates["ecg"] if name == "ecg" else rates["ppg"])
+        if name != "power":  # one sample, never queued
+            assert spec["flush_at"] * 2 <= depth, f"{name}: no slack left for a refusal"
     # the largest frame still fits one notification at the full MTU
     for name, spec in _stream_table().items():
         size = HW["raw_frame"]["header_bytes"] + spec["flush_at"] * spec["channels"] * spec["bytes"]

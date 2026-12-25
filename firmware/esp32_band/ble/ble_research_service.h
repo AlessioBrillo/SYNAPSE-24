@@ -56,13 +56,14 @@ extern "C" {
 #define SYNAPSE_SYNC_REQUEST_SIZE 12u
 #define SYNAPSE_SYNC_RESPONSE_SIZE 20u
 
-/** Ring depth per stream, in samples. Sized so the SLOWEST stream's flush
- *  threshold fits: ECG flushes at 64 samples (128 ms at 500 Hz), so a 32-deep
- *  ring overflowed before the frame ever left the pod and the samples vanished.
- *  128 keeps ~256 ms of ECG buffer. Cost: 8 stream slots x 128 samples x 3 channels x 4 B
- *  (rings) + 8 x 128 x 4 B (stamps) = ~16 kB of internal RAM. */
-#define SYNAPSE_RESEARCH_RING_DEPTH 128u
-#define SYNAPSE_RESEARCH_MAX_CHANNELS 3u
+/** How long a stream keeps its samples while the link takes nothing. The link is declared lost
+ *  after 4 s (supervision_timeout_ms in config/hardware.yaml): a radio that stands still for less than
+ *  that must cost no data, so every ring outlasts it. The rates are the contract's, so a build that
+ *  samples faster holds proportionally less. Cost: about 41 kB of internal RAM
+ *  (tests/test_firmware_s3_time_and_loss.py holds the numbers to the contract). */
+#define SYNAPSE_RESEARCH_HOLD_S 5u
+#define SYNAPSE_RESEARCH_ECG_DEPTH (500u * SYNAPSE_RESEARCH_HOLD_S)
+#define SYNAPSE_RESEARCH_SLOW_DEPTH (50u * SYNAPSE_RESEARCH_HOLD_S) /**< PPG and IMU streams */
 
 /** Frames flush_stream may emit in one submit tick. The loop drains the ring
  *  frame by frame, sized by the negotiated MTU: at MTU 23 an ECG flush of 50
@@ -101,19 +102,20 @@ typedef struct {
     uint16_t sequence;      /**< wrapping 16-bit frame sequence             */
     uint16_t pending;       /**< buffered samples not yet framed            */
     uint16_t flush_at;      /**< emit a frame once pending reaches this     */
-    uint16_t dropped_pending; /**< samples lost since the last transmitted   *
-                               *  frame; travels in the frame header's        *
-                               *  `dropped` byte (saturated at 255)          */
-    int32_t ring[SYNAPSE_RESEARCH_RING_DEPTH * SYNAPSE_RESEARCH_MAX_CHANNELS];
+    uint16_t dropped_pending; /**< samples lost since the last BUFFERED one: the *
+                               *  next sample takes them into lost_ring         */
+    uint16_t capacity;      /**< samples the three rings below hold          */
+    int32_t *ring;          /**< capacity x channels values                  */
     /* Low 32 bits of the device timestamp of EACH buffered sample, in the
      * same order as `ring`. The frame stamp is ts_ring[0]; flushing n of m
      * samples advances to ts_ring[n] next, so a partial flush never has to
      * *reconstruct* a timestamp by multiplying a rate back: spacing changes
      * with queue-at-BLE jitter, per-sample stamps do not. */
-    uint32_t ts_ring[SYNAPSE_RESEARCH_RING_DEPTH];
-    int64_t first_ts_us;    /**< low-epoch device timestamp of the oldest
-                              *  buffered sample; encode() takes the exact
-                              *  per-frame stamp from ts_ring[0]           */
+    uint32_t *ts_ring;
+    /* Samples lost just before each buffered one (saturated at 255). A frame never spans such a
+     * hole: the host spaces the samples of a frame by the stream period, so everything after the
+     * hole would get a time that is too early. */
+    uint8_t *lost_ring;
     uint32_t last_flushed_ts_low; /**< low 32 bits of the previous frame's    *
                                   *  first timestamp: the wrap witness        */
     bool has_flushed;       /**< at least one frame emitted for this stream  */

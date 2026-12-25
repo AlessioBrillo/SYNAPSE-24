@@ -3,7 +3,7 @@
  * @brief Synapse Research Service implementation (NimBLE, ESP-IDF 5.x).
  *
  * Design notes:
- *  - No allocation on the hot path: every stream owns a fixed int32 ring.
+ *  - No allocation on the hot path: every stream owns fixed rings.
  *  - `submit()` never blocks. If a notification cannot be sent it is counted in
  *    `dropped_frames`, so the host can detect the hole instead of guessing.
  *  - Frames are encoded by firmware/common/ble/synapse_raw_frame.c, whose
@@ -230,6 +230,22 @@ static const struct ble_gatt_svc_def research_svcs[] = {
 // Stream bookkeeping
 // ---------------------------------------------------------------------------
 
+/* The rings of one stream, and the fields that describe them. */
+#define STREAM_RINGS(name, depth, channels)          \
+    static int32_t name##_ring[(depth) * (channels)]; \
+    static uint32_t name##_ts[(depth)];               \
+    static uint8_t name##_lost[(depth)]
+#define USE_RINGS(name) \
+    .capacity = sizeof(name##_lost), .ring = name##_ring, .ts_ring = name##_ts, .lost_ring = name##_lost
+
+STREAM_RINGS(s_ecg, SYNAPSE_RESEARCH_ECG_DEPTH, 1);
+STREAM_RINGS(s_ppg, SYNAPSE_RESEARCH_SLOW_DEPTH, 2);
+STREAM_RINGS(s_acc, SYNAPSE_RESEARCH_SLOW_DEPTH, 3);
+STREAM_RINGS(s_gyro, SYNAPSE_RESEARCH_SLOW_DEPTH, 3);
+STREAM_RINGS(s_mag, SYNAPSE_RESEARCH_SLOW_DEPTH, 3);
+STREAM_RINGS(s_power, 1, 4);
+STREAM_RINGS(s_green, SYNAPSE_RESEARCH_SLOW_DEPTH, 1);
+
 static void init_stream_table(synapse_research_t *r)
 {
     // Rates and units follow config/hardware.yaml and the ICM-20948 driver
@@ -243,6 +259,7 @@ static void init_stream_table(synapse_research_t *r)
         .channels = 1,
         .unit_scale = SYNAPSE_RESEARCH_UNIT_UV,
         .flush_at = 64,
+        USE_RINGS(s_ecg),
     };
     // PPG 50 Hz, 2 ch (red + IR), raw ADC codes -> a frame every 320 ms (438 B/s, budget 450).
     r->streams[STREAM_PPG] = (synapse_research_stream_t){
@@ -251,6 +268,7 @@ static void init_stream_table(synapse_research_t *r)
         .channels = 2,
         .unit_scale = SYNAPSE_RESEARCH_UNIT_COUNT,
         .flush_at = 16,
+        USE_RINGS(s_ppg),
     };
     // IMU 50 Hz, 3 ch per sub-stream -> a frame every 640 ms (319 B/s each, budget 320).
     r->streams[STREAM_ACC] = (synapse_research_stream_t){
@@ -259,6 +277,7 @@ static void init_stream_table(synapse_research_t *r)
         .channels = 3,
         .unit_scale = SYNAPSE_RESEARCH_UNIT_MG,
         .flush_at = 32,
+        USE_RINGS(s_acc),
     };
     r->streams[STREAM_GYRO] = (synapse_research_stream_t){
         .stream_id = SYNAPSE_RAW_STREAM_GYRO,
@@ -266,6 +285,7 @@ static void init_stream_table(synapse_research_t *r)
         .channels = 3,
         .unit_scale = SYNAPSE_RESEARCH_UNIT_MRAD_S,
         .flush_at = 32,
+        USE_RINGS(s_gyro),
     };
     r->streams[STREAM_MAG] = (synapse_research_stream_t){
         .stream_id = SYNAPSE_RAW_STREAM_MAG,
@@ -273,6 +293,7 @@ static void init_stream_table(synapse_research_t *r)
         .channels = 3,
         .unit_scale = SYNAPSE_RESEARCH_UNIT_CUT,
         .flush_at = 32,
+        USE_RINGS(s_mag),
     };
     // Power telemetry 1 Hz, 4 channels (voltage_mv, current_ma, power_mw,
     // battery_pct): one sample per frame, no buffering.
@@ -282,6 +303,7 @@ static void init_stream_table(synapse_research_t *r)
         .channels = 4,
         .unit_scale = SYNAPSE_RESEARCH_UNIT_MILLI,
         .flush_at = 1,
+        USE_RINGS(s_power),
     };
     // Green PPG 50 Hz, 1 ch -> a frame every 640 ms (219 B/s, budget 230).
     r->streams[STREAM_PPG_GREEN] = (synapse_research_stream_t){
@@ -290,6 +312,7 @@ static void init_stream_table(synapse_research_t *r)
         .channels = 1,
         .unit_scale = SYNAPSE_RESEARCH_UNIT_COUNT,
         .flush_at = 32,
+        USE_RINGS(s_green),
     };
     r->stream_count = STREAM_COUNT;
 }
@@ -319,10 +342,9 @@ static int32_t quantise_s16(float value, float scale)
 /**
  * @brief Account @p samples lost for @p stream.
  *
- * The loss is carried by the next frame's `dropped` header byte (the byte
- * that used to be a reserved field), so the host learns the magnitude of the
- * hole its sequence-gap detection found. The counter saturates at the header
- * limit: a byte cannot express more than 255 lost samples.
+ * The next buffered sample takes the count with it (lost_ring) into the `dropped` header byte
+ * of the frame it opens, so the host learns how large the hole before that frame is. The counter
+ * saturates at the header limit: a byte cannot express more than 255 lost samples.
  */
 static void research_note_drop(synapse_research_stream_t *stream, uint16_t samples)
 {
@@ -353,27 +375,37 @@ static bool stream_accepts(const synapse_research_stream_t *stream)
 static void note_upstream_loss(synapse_research_t *r, synapse_research_stream_t *stream,
                                uint16_t lost);
 
-/** Append one 3-axis sample to its own stream, with its own bound.
- *  Returns true when the sample was lost to a full ring. */
-static bool imu_push(synapse_research_stream_t *s, int64_t now_us, float x, float y, float z,
-                     float unit)
+/**
+ * Buffer one sample (@p values: one per channel), @p lost of them having gone missing upstream just
+ * before it. Returns true when the sample itself was lost to a full ring: the host cannot see that
+ * in the sequence, so it is counted and travels in the `dropped` byte.
+ */
+static bool stream_push(synapse_research_t *r, synapse_research_stream_t *s, int64_t now_us,
+                        const int32_t *values, uint16_t lost)
 {
     if (!stream_accepts(s)) {
         return false;
     }
-    if (s->pending >= SYNAPSE_RESEARCH_RING_DEPTH) {
+    note_upstream_loss(r, s, lost);
+    if (s->pending >= s->capacity) {
         research_note_drop(s, 1u);
         return true;
     }
-    if (s->pending == 0) {
-        s->first_ts_us = now_us;
-    }
+    memcpy(&s->ring[(size_t)s->pending * s->channels], values, s->channels * sizeof(int32_t));
+    // The stamp travels with the sample: a partial flush frames the next block at its own stamp.
     s->ts_ring[s->pending] = (uint32_t)now_us;
-    s->ring[s->pending * 3 + 0] = quantise_s16(x, unit);
-    s->ring[s->pending * 3 + 1] = quantise_s16(y, unit);
-    s->ring[s->pending * 3 + 2] = quantise_s16(z, unit);
+    s->lost_ring[s->pending] = (uint8_t)s->dropped_pending;  // research_note_drop saturates it
+    s->dropped_pending = 0;
     s->pending++;
     return false;
+}
+
+/** Three axes in one unit. */
+static bool imu_push(synapse_research_t *r, synapse_research_stream_t *s, int64_t now_us, float x,
+                     float y, float z, float unit, uint16_t lost)
+{
+    const int32_t values[3] = {quantise_s16(x, unit), quantise_s16(y, unit), quantise_s16(z, unit)};
+    return stream_push(r, s, now_us, values, lost);
 }
 
 /**
@@ -483,6 +515,12 @@ static void flush_stream(synapse_research_t *r, synapse_research_stream_t *strea
             break;  // defensive: stream_mtu_values keeps this > 0
         }
         uint16_t samples = (stream->pending < frame_samples) ? stream->pending : frame_samples;
+        for (uint16_t i = 1; i < samples; i++) {
+            if (stream->lost_ring[i] != 0u) {
+                samples = i;  // a hole starts here: the samples after it open their own frame
+                break;
+            }
+        }
         uint16_t count = (uint16_t)(samples * channels);
 
         for (uint16_t i = 0; i < count; i++) {
@@ -511,13 +549,9 @@ static void flush_stream(synapse_research_t *r, synapse_research_stream_t *strea
             flags |= SYNAPSE_RAW_FLAG_LINK_START;
         }
 
-        /* Loss since the previous transmitted frame travels in this frame's
-         * `dropped` byte (the byte that used to be reserved): the host learns
-         * how much data it will never see, not only that something is missing. */
-        uint8_t dropped = (stream->dropped_pending > SYNAPSE_RAW_DROPPED_MAX)
-                              ? (uint8_t)SYNAPSE_RAW_DROPPED_MAX
-                              : (uint8_t)stream->dropped_pending;
-
+        /* What was lost just before this frame travels in its `dropped` byte: the host learns how
+         * much data it will never see, not only that something is missing. */
+        uint8_t dropped = stream->lost_ring[0];
         /* The sequence number advances only when the stack ACCEPTS the frame
          * (below). A refused attempt keeps its samples queued and retries with
          * the same number, so a hole in the host's sequence means a frame that
@@ -538,12 +572,13 @@ static void flush_stream(synapse_research_t *r, synapse_research_stream_t *strea
             s_notify_buf,
             sizeof(s_notify_buf));
 
+        uint16_t lost_with_frame = 0;
         if (rc != SYNAPSE_RAW_OK) {
             r->dropped_frames++;
             // Deterministic failure (the payload does not depend on the link):
             // report the samples as lost, then consume them so the ring keeps
             // flowing instead of retrying a frame that can never encode.
-            research_note_drop(stream, samples);
+            lost_with_frame = (uint16_t)(dropped + samples);
             ESP_LOGW(TAG, "encode failed for stream 0x%02x: %s", stream->stream_id,
                      synapse_raw_status_str(rc));
         } else {
@@ -573,27 +608,32 @@ static void flush_stream(synapse_research_t *r, synapse_research_stream_t *strea
                  * and the sequence number ride the next tick. */
                 break;
             } else {
-                /* Accepted by the stack: consume the sequence number, advance
-                 * the wrap witness and clear the loss byte — the loss it
-                 * carried has reached the host. */
+                /* Accepted by the stack: consume the sequence number and advance
+                 * the wrap witness. */
                 stream->sequence++;
                 stream->last_flushed_ts_low = ts_low;
                 stream->has_flushed = true;
-                stream->dropped_pending = 0;
             }
         }
 
         /* Consume exactly what the frame carried: values from `ring`, and the
          * per-sample stamps from `ts_ring`, so the NEXT frame's stamp is the
-         * stamp of its own oldest sample. The old code replied with
-         * `first_ts_us = r->last_sample_us`, which disagreed with both. */
+         * stamp of its own oldest sample. */
         uint16_t remaining = (uint16_t)(stream->pending - samples);
         if (remaining > 0u) {
             memmove(stream->ring, &stream->ring[count], (size_t)remaining * channels * sizeof(int32_t));
             memmove(stream->ts_ring, &stream->ts_ring[samples], (size_t)remaining * sizeof(uint32_t));
-            stream->first_ts_us = (int64_t)stream->ts_ring[0];
+            memmove(stream->lost_ring, &stream->lost_ring[samples], remaining);
         }
         stream->pending = remaining;
+        if (lost_with_frame != 0u) {
+            if (remaining > 0u) {
+                const uint32_t total = (uint32_t)stream->lost_ring[0] + lost_with_frame;
+                stream->lost_ring[0] = (uint8_t)(total > SYNAPSE_RAW_DROPPED_MAX ? SYNAPSE_RAW_DROPPED_MAX : total);
+            } else {
+                research_note_drop(stream, lost_with_frame);
+            }
+        }
     }
 }
 
@@ -686,91 +726,41 @@ void synapse_research_service_submit(const sensor_sample_t *sample)
 
     switch (sample->type) {
     case SENSOR_TYPE_ECG: {
-        synapse_research_stream_t *s = &s_research.streams[STREAM_ECG];
-        if (!stream_accepts(s)) {
-            break;
-        }
-        note_upstream_loss(&s_research, s, lost);
-        if (s->pending < SYNAPSE_RESEARCH_RING_DEPTH) {
-            if (s->pending == 0) {
-                s->first_ts_us = now_us;
-            }
-            // The stamp travels with the sample: a partial flush frames the
-            // next block at ts_ring[n] instead of reconstructing a stamp from
-            // the stream period (the old `first_ts_us = last_sample_us` did,
-            // and it contradicted the header's own contract).
-            s->ts_ring[s->pending] = (uint32_t)now_us;
-            s->ring[s->pending++] = quantise_s16(sample->data.ecg.voltage_mv,
-                                                 (float)SYNAPSE_RESEARCH_UNIT_UV);
-        } else {
-            // Ring full: a notification could not be emitted (BLE budget).
-            // The host's sequence-gap check will NOT see this, so count it
-            // for the bench diagnostics instead of losing it silently, and
-            // report its magnitude in the next frame's `dropped` byte.
+        const int32_t uv = quantise_s16(sample->data.ecg.voltage_mv, (float)SYNAPSE_RESEARCH_UNIT_UV);
+        if (stream_push(&s_research, &s_research.streams[STREAM_ECG], now_us, &uv, lost)) {
             s_research.ring_overflow++;
-            research_note_drop(s, 1u);
         }
         break;
     }
     case SENSOR_TYPE_PPG: {
 #if defined(CONFIG_SYNAPSE_KIT2)
-        // Its own stream with its own subscription: handled first, the red/IR path below may break out.
-        synapse_research_stream_t *g = &s_research.streams[STREAM_PPG_GREEN];
-        if (stream_accepts(g)) {
-            note_upstream_loss(&s_research, g, lost);
-            if (g->pending < SYNAPSE_RESEARCH_RING_DEPTH) {
-                if (g->pending == 0) {
-                    g->first_ts_us = now_us;
-                }
-                g->ts_ring[g->pending] = (uint32_t)now_us;
-                g->ring[g->pending++] = (int32_t)lroundf(sample->data.ppg.green);
-            } else {
-                s_research.ring_overflow++;
-                research_note_drop(g, 1u);
-            }
+        const int32_t green = (int32_t)lroundf(sample->data.ppg.green);
+        if (stream_push(&s_research, &s_research.streams[STREAM_PPG_GREEN], now_us, &green, lost)) {
+            s_research.ring_overflow++;
         }
 #endif
-        synapse_research_stream_t *s = &s_research.streams[STREAM_PPG];
-        if (!stream_accepts(s)) {
-            break;
-        }
-        note_upstream_loss(&s_research, s, lost);
-        if (s->pending < SYNAPSE_RESEARCH_RING_DEPTH) {
-            if (s->pending == 0) {
-                s->first_ts_us = now_us;
-            }
-            s->ts_ring[s->pending] = (uint32_t)now_us;
-            s->ring[s->pending * 2 + 0] = (int32_t)lroundf(sample->data.ppg.red);
-            s->ring[s->pending * 2 + 1] = (int32_t)lroundf(sample->data.ppg.ir);
-            s->pending++;
-        } else {
+        const int32_t red_ir[2] = {(int32_t)lroundf(sample->data.ppg.red),
+                                   (int32_t)lroundf(sample->data.ppg.ir)};
+        if (stream_push(&s_research, &s_research.streams[STREAM_PPG], now_us, red_ir, lost)) {
             s_research.ring_overflow++;
-            research_note_drop(s, 1u);
         }
         break;
     }
     case SENSOR_TYPE_IMU: {
-        // The three IMU streams are subscribed independently, so each one keeps its
-        // own fill count: bounding only the accelerometer let gyro/mag run past
-        // their rings whenever a host took acc alone. ICM-20948 driver reports
-        // g / rad/s / uT (see imu_icm20948.cpp).
+        // The three IMU streams are subscribed independently, so each one keeps its own fill count.
+        // The drivers report g / rad/s / uT (see imu_icm20948.cpp).
         // `|` and not `||`: all three streams must be pushed. One IMU sample is one
         // loss for the shared counter however many of its streams overflowed.
-        note_upstream_loss(&s_research, &s_research.streams[STREAM_ACC], lost);
-        note_upstream_loss(&s_research, &s_research.streams[STREAM_GYRO], lost);
+        bool overflowed = imu_push(&s_research, &s_research.streams[STREAM_ACC], now_us,
+                                   sample->data.imu.ax, sample->data.imu.ay, sample->data.imu.az,
+                                   (float)SYNAPSE_RESEARCH_UNIT_MG, lost);
+        overflowed |= imu_push(&s_research, &s_research.streams[STREAM_GYRO], now_us,
+                               sample->data.imu.gx, sample->data.imu.gy, sample->data.imu.gz,
+                               (float)SYNAPSE_RESEARCH_UNIT_MRAD_S, lost);
 #if !defined(CONFIG_SYNAPSE_KIT2)  // the ICM-42688-P has no magnetometer: silence, never zeros
-        note_upstream_loss(&s_research, &s_research.streams[STREAM_MAG], lost);
-#endif
-        bool overflowed = imu_push(&s_research.streams[STREAM_ACC], now_us, sample->data.imu.ax,
-                             sample->data.imu.ay, sample->data.imu.az,
-                             (float)SYNAPSE_RESEARCH_UNIT_MG);
-        overflowed |= imu_push(&s_research.streams[STREAM_GYRO], now_us, sample->data.imu.gx,
-                         sample->data.imu.gy, sample->data.imu.gz,
-                         (float)SYNAPSE_RESEARCH_UNIT_MRAD_S);
-#if !defined(CONFIG_SYNAPSE_KIT2)
-        overflowed |= imu_push(&s_research.streams[STREAM_MAG], now_us, sample->data.imu.mx,
-                         sample->data.imu.my, sample->data.imu.mz,
-                         (float)SYNAPSE_RESEARCH_UNIT_CUT);
+        overflowed |= imu_push(&s_research, &s_research.streams[STREAM_MAG], now_us,
+                               sample->data.imu.mx, sample->data.imu.my, sample->data.imu.mz,
+                               (float)SYNAPSE_RESEARCH_UNIT_CUT, lost);
 #endif
         if (overflowed) {
             s_research.ring_overflow++;
@@ -811,13 +801,11 @@ void synapse_research_service_submit_power(float voltage_mv, float current_ma, f
         return;
     }
     int64_t now_us = esp_timer_get_time();
-    s->first_ts_us = now_us;
     s->ts_ring[0] = (uint32_t)now_us;
     // Four channels in one frame: voltage_mv, current_ma, power_mw,
     // battery_pct. Power is derived here rather than sent separately so the
     // host's energy accounting is one multiplication, not three fields to
-    // reconcile. The ring carries up to RING_DEPTH * 3 int32 values, and a
-    // single 4-channel sample fits well inside that.
+    // reconcile. The ring of this stream holds exactly one such sample.
     float power_mw = voltage_mv * current_ma / 1000.0f;
     s->ring[0] = quantise_s16(voltage_mv, (float)SYNAPSE_RESEARCH_UNIT_MILLI);
     s->ring[1] = quantise_s16(current_ma, (float)SYNAPSE_RESEARCH_UNIT_MILLI);
