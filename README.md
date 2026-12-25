@@ -108,7 +108,8 @@ pip install -e ".[dev]"
 ### Run Full Pipeline
 
 ```bash
-# 1. Ingest and process WESAD + MIT-BIH (downloads ~2GB on first run)
+# 1. Ingest and process WESAD + MIT-BIH (first run: 2.25 GB download, 14 GB on disk;
+#    WESAD is for scientific, non-commercial use only)
 uv run python scripts/ingest_datasets.py --dataset both
 
 # 2. Validate against published baselines
@@ -414,11 +415,9 @@ software layer stays re-provable at any time via the CI gate
 - [ ] Power budget physics validated for 24h T0 + 10h T1
 - [ ] Full test suite: lint, typecheck, 80%+ coverage, all tests pass
 
-> Note: the WESAD/Sleep-EDF baseline run is not reproducible on this host
-> (dataset integrity fails — see docs/hardware/READINESS_GATE.md "Known
-> failures"). The headline claim is gated by tools/check_baseline_claim.py
-> against docs/baselines/phase0_results.json; populate that artifact with a
-> verified run before treating the WESAD ≥80% claim as confirmed here.
+> Measured on 2026-12-24 with real data: WESAD 0.655 against a 0.80 target (missed), MIT-BIH closure records Se 0.9993 / PPV 0.9998 / RMSSD MAE 1.97 ms, Sleep-EDF median kappa 0.684.
+> The artifact stays `partial` because WESAD misses its target; details in
+> docs/hardware/READINESS_GATE.md, checked by tools/check_baseline_claim.py.
 
 ## Hardware Readiness (pre-purchase)
 

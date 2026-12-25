@@ -13,7 +13,7 @@ step is the smoke kit (G1).
 
 Phase 0 (software + public data) was **not** genuinely complete: 440+ tests
 green and the MIT-BIH baseline gate closed, but the WESAD baseline is
-⚠️ PARTIAL (local data missing, issue #45 — `docs/hardware/STATUS.md` is the
+⚠️ PARTIAL (measured below its target, issue #45 — `docs/hardware/STATUS.md` is the
 authoritative state); LSL/XDF and clock-sync models were validated on synthetic
 and replayed data. The gap was everything on the other side of the wire:
 
@@ -145,15 +145,33 @@ This does not touch the G1 critical path (the raw streaming path), but it
 contradicts any "Phase 0 COMPLETE / WESAD ≥80%" claim: the authoritative state
 is ⚠️ PARTIAL (`docs/hardware/STATUS.md`), not a closed WESAD baseline.
 
-**Update 2026-11-12.** The fail-closed half is done: `validate_baseline.py`
-calls `require_verified_datasets` and exits 2 on unverified input
-(`tests/test_validate_baseline_fail_closed.py`). The data half is not:
-`data/wesad/` is empty, because the UCI mirrors in `download_wesad` do not
-serve the zip automatically and `WESAD_CHECKSUMS` still holds placeholders.
-Manual fix: accept the licence at <https://archive.ics.uci.edu/dataset/465/wesad>,
-download the zip and extract it so that `data/wesad/WESAD/S2/S2.pkl` exists
-(that file is what `verify_all_datasets` checks), then record the zip's SHA-256
-in `WESAD_CHECKSUMS`.
+**Update 2026-12-24 (issue #45): measured on real data.** UCI does not host WESAD: its zip holds
+a link to the authors' server (University of Siegen). `scripts/download_datasets.py --datasets
+wesad` now fetches it from there, checks a pinned SHA-256 and extracts the 15 subjects. The authors
+publish no hash, so ours protects later downloads, not the first one. Terms: scientific,
+non-commercial use, with credit to Schmidt et al., ICMI 2018.
+
+Nothing had ever run on the real files: the reader asked for a wrist channel by the wrong name and
+the segment step crashed on every subject. The 80 % seen until now came only from surrogate data.
+
+| Baseline | Measured | Target | Met |
+|---|---|---|---|
+| WESAD, 3 classes, 15 subjects, 5 folds by subject | 0.655 (folds 0.56 to 0.76) | 0.80 | no |
+| WESAD, int8 simulation | 0.617, 1.3 points lost to int8 | at most 3 points lost | yes, on a weak model |
+| MIT-BIH, closure records 100 and 119 | Se 0.9993, PPV 0.9998, RMSSD MAE 1.97 ms | 0.996, 0.996, 5 ms | yes |
+| MIT-BIH, all 48 records | Se 0.974, PPV 0.973, RMSSD MAE 77.6 ms | not a gate | - |
+| Sleep-EDF, 5 pre-registered subjects | median kappa 0.684, minimum 0.472 | 0.65 | yes |
+
+How to read the WESAD number: always answering "baseline" scores 0.584. Amusement is recognised in
+4 windows of 74; stress against the rest is right 84 % of the time, where always "not stress"
+scores 75 %. The model sees heart-rate variability and three PPG quality figures, no skin
+conductance, and the PPG perfusion index is meaningless on the wristband's DC-free signal.
+The PPG quality gate drops 71 of the 520 three-class windows; without it the score is 0.650.
+
+How it was run: WESAD one subject per process, without writing the XDF (the result of S3 was
+identical to the full path), then `validate_baseline.py --dataset wesad --use-cache`. Sleep-EDF was
+scored from the EDF files, as the closure test does: the XDF route did not finish in 9 minutes on
+a PC short of memory. The tests on real WESAD are opt-in (`SYNAPSE_REAL_WESAD=1`).
 
 ### MVP live-path closure (what was added after G0)
 

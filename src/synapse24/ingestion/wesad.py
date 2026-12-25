@@ -1,17 +1,15 @@
 """WESAD dataset ingestion and preprocessing pipeline with LSL/XDF export.
 
-Supports multiple data sources:
-- Original WESAD (UCI/author mirrors) - if available
-- ISPAAD (Zenodo) - alternative multimodal stress dataset with EDA, BVP, ACC
-- Local cached data - if already downloaded
+Source: the authors' archive (University of Siegen), pinned by SHA-256, or a local copy of it.
 """
 
 from __future__ import annotations
 
-import contextlib
+import hashlib
 import json
 import logging
 import pickle
+import shutil
 import zipfile
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -38,82 +36,82 @@ from synapse24.utils import (
     write_xdf,
 )
 
-# Original WESAD URLs (often unavailable)
-WESAD_URLS = [
-    "https://archive.ics.uci.edu/dataset/465/wesad.zip",
-    "https://archive.ics.uci.edu/static/public/465/wesad.zip",
-]
-# ISPAAD from Zenodo - alternative with similar modalities (EDA, BVP/PPG, ACC)
-ISPAAD_ZENODO_URL = "https://zenodo.org/records/16842625/files/eda.csv, https://zenodo.org/records/16842625/files/bvp.csv, https://zenodo.org/records/16842625/files/acc.csv"
+# The authors' server, linked from https://ubi29.informatik.uni-siegen.de/usi/data_wesad.html.
+# UCI only holds a 261-byte zip with a link to it.
+WESAD_URL = "https://uni-siegen.sciebo.de/s/HGdUkoNlW1Ub0Gx/download"
+# The authors publish no hash: this one was computed on the first download (2026-12-24).
+WESAD_SHA256 = "5e15d2606adf16d819ba535c1786d92e94bae5ff5392f7ae01fb63f9938fd71c"
+WESAD_TERMS = "WESAD: scientific, non-commercial use only; credit Schmidt et al., ICMI 2018."
 WESAD_SUBJECTS = [f"S{i}" for i in range(2, 18) if i != 12]  # S12 missing
 
 logger = logging.getLogger(__name__)
 
 
-def download_wesad(data_dir: Path) -> Path | None:
-    """Download and extract WESAD dataset from available mirrors.
+def is_wesad_complete(extract_dir: Path) -> bool:
+    """Every subject of the benchmark is there; a subset must never be scored as WESAD."""
+    return all((extract_dir / sid / f"{sid}.pkl").is_file() for sid in WESAD_SUBJECTS)
 
-    Returns Path to extracted data directory, or None if all mirrors fail.
+
+def download_wesad(data_dir: Path) -> Path | None:
+    """Return ``data_dir/WESAD``, downloading the archive if needed; None on failure.
+
+    An archive already at ``data_dir/WESAD.zip`` is used when its SHA-256 matches.
+    Only the subject pickles are extracted (14 of the 17.6 GB).
     """
     data_dir = Path(data_dir)
     data_dir.mkdir(parents=True, exist_ok=True)
 
     extract_dir = data_dir / "WESAD"
-    if extract_dir.exists() and any(extract_dir.iterdir()):
+    if is_wesad_complete(extract_dir):
         logger.info("WESAD already cached at %s", extract_dir)
         return extract_dir
 
-    # Try each mirror
-    for url in WESAD_URLS:
-        zip_path = data_dir / "WESAD.zip"
-        try:
-            logger.info("Trying WESAD mirror: %s", url)
-            response = requests.get(url, stream=True, timeout=30)
-            if response.status_code == 200:
-                content_type = response.headers.get("content-type", "")
-                if "zip" in content_type or "octet-stream" in content_type:
-                    total_size = int(response.headers.get("content-length", 0))
-                    with (
-                        open(zip_path, "wb") as f,
-                        tqdm(total=total_size, unit="B", unit_scale=True, desc="WESAD") as pbar,
-                    ):
-                        for chunk in response.iter_content(chunk_size=8192):
-                            f.write(chunk)
-                            pbar.update(len(chunk))
+    logger.warning(WESAD_TERMS)
+    zip_path = data_dir / "WESAD.zip"
+    try:
+        downloaded = not zip_path.exists()
+        if downloaded:
+            _download_archive(zip_path)
+        with open(zip_path, "rb") as f:
+            digest = hashlib.file_digest(f, "sha256").hexdigest()
+        if digest != WESAD_SHA256:
+            # Unpickling runs code, so an unknown archive is never opened.
+            logger.error("%s: SHA-256 %s, expected %s: refused", zip_path, digest, WESAD_SHA256)
+            if downloaded:
+                zip_path.unlink()
+            return None
+        with zipfile.ZipFile(zip_path) as zf:
+            for sid in WESAD_SUBJECTS:
+                target = extract_dir / sid / f"{sid}.pkl"
+                target.parent.mkdir(parents=True, exist_ok=True)
+                partial = target.with_suffix(".partial")
+                with zf.open(f"WESAD/{sid}/{sid}.pkl") as src, open(partial, "wb") as dst:
+                    shutil.copyfileobj(src, dst, 1024 * 1024)
+                partial.replace(target)
+    except (requests.RequestException, OSError, zipfile.BadZipFile, KeyError):
+        logger.exception("WESAD is not available from %s", WESAD_URL)
+        return None
+    zip_path.unlink()
+    return extract_dir
 
-                    # Integrity gate: mirrors may return HTTP 200 with an HTML
-                    # error page. Never extract (or keep) a non-zip payload —
-                    # a poison WESAD.zip would otherwise linger as a false cache.
-                    if not zipfile.is_zipfile(zip_path):
-                        logger.warning(
-                            "Mirror returned non-zip body despite content-type "
-                            "'%s'; discarding poison file.",
-                            content_type,
-                        )
-                        zip_path.unlink(missing_ok=True)
-                        continue
 
-                    with zipfile.ZipFile(zip_path, "r") as zf:
-                        zf.extractall(data_dir)
-                    zip_path.unlink()
-                    logger.info("WESAD downloaded and extracted to %s", extract_dir)
-                    return extract_dir
-                logger.warning("Mirror returned non-zip content: %s", content_type)
-            else:
-                logger.warning("Mirror returned status %s", response.status_code)
-        except Exception as e:
-            logger.warning("Mirror failed: %s", e)
-            # Never leave a partial/corrupt archive behind as a false cache.
-            if zip_path.exists():
-                with contextlib.suppress(OSError):
-                    # Confirm corruption before deleting (keep valid resumes).
-                    if not zipfile.is_zipfile(zip_path):
-                        zip_path.unlink()
-
-    logger.warning("All WESAD mirrors failed. Dataset will be skipped.")
-    logger.warning("To use WESAD, manually download from https://archive.ics.uci.edu/dataset/465")
-    logger.warning("  and place in data/wesad/WESAD/")
-    return None
+def _download_archive(zip_path: Path) -> None:
+    """Stream the archive to ``zip_path``; an interrupted download leaves no file there."""
+    partial = zip_path.with_suffix(".partial")
+    try:
+        with requests.get(WESAD_URL, stream=True, timeout=60) as response:
+            response.raise_for_status()
+            total = int(response.headers.get("content-length", 0))
+            with (
+                open(partial, "wb") as f,
+                tqdm(total=total, unit="B", unit_scale=True, desc="WESAD") as pbar,
+            ):
+                for chunk in response.iter_content(chunk_size=1024 * 1024):
+                    f.write(chunk)
+                    pbar.update(len(chunk))
+        partial.replace(zip_path)
+    finally:
+        partial.unlink(missing_ok=True)
 
 
 def load_wesad_subject(subject_dir: Path) -> dict[str, Any]:
@@ -167,7 +165,7 @@ def extract_wrist_signals(data: dict[str, Any]) -> dict[str, npt.NDArray[np.floa
     return {
         "bvp": wrist["BVP"].flatten(),
         "eda": wrist["EDA"].flatten(),
-        "temp": wrist["Temp"].flatten(),
+        "temp": wrist["TEMP"].flatten(),
         "acc_x": wrist["ACC"][:, 0],
         "acc_y": wrist["ACC"][:, 1],
         "acc_z": wrist["ACC"][:, 2],
@@ -465,21 +463,21 @@ def _compute_segment_qualities(
     chest_labels = chest["labels"]
     assert isinstance(chest_labels, np.ndarray)
     chest_labels_int: npt.NDArray[np.int64] = chest_labels.astype(np.int64, copy=False)
+    # Only the BVP-rate signals: the other wrist channels run at 32 and 4 Hz.
+    wrist_labels = resample_labels(chest_labels_int, fs_chest, fs_wrist_bvp)
+    n = min(len(wrist_labels), len(wrist["bvp"]))
+    wrist_labels = wrist_labels[:n]
+    wrist_bvp_rate = {"bvp": wrist["bvp"][:n], "acc": wrist_acc_mag[:n]}
     for label_val, label_name in label_names.items():
         chest_seg = segment_by_label(chest, chest_labels_int, label_val)
         if len(chest_seg["ecg"]) > fs_chest * 10:
             seg_ecg = compute_ecg_quality(
                 chest_seg["ecg"].astype(np.float64), fs_chest, thresholds=thresholds
             )
-            wrist_seg = segment_by_label(
-                wrist,
-                resample_labels(chest_labels_int, fs_chest, fs_wrist_bvp),
-                label_val,
-            )
+            wrist_seg = segment_by_label(wrist_bvp_rate, wrist_labels, label_val)
             if len(wrist_seg["bvp"]) > fs_wrist_bvp * 10:
-                wrist_acc_seg = resample(wrist_acc_mag, len(wrist_seg["bvp"]))
                 seg_ppg = compute_ppg_quality(
-                    wrist_seg["bvp"], fs_wrist_bvp, wrist_acc_seg, thresholds=thresholds
+                    wrist_seg["bvp"], fs_wrist_bvp, wrist_seg["acc"], thresholds=thresholds
                 )
                 segment_qualities[label_name] = {
                     "duration_s": len(chest_seg["ecg"]) / fs_chest,

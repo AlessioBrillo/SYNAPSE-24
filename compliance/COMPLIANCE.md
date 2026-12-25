@@ -12,7 +12,7 @@ Acquisition, signal-quality scoring and on-device triage of physiological signal
 |----------|-------|
 | Automated tests with an 80% line+branch coverage gate | `tests/`, `.woodpecker/ci.yml` (authoritative gate) |
 | Lint, format and strict type checks in CI | `.woodpecker/ci.yml` |
-| Baseline-validation tooling against public benchmarks (WESAD, MIT-BIH, Sleep-EDF) — **results are partial**, not a closed gate: MIT-BIH integral passes locally, WESAD data is missing (issue #45), so check `docs/hardware/STATUS.md` before claiming a closed baseline | `scripts/validate_baseline.py`, `tests/test_*_closure*.py` |
+| Baseline-validation tooling against public benchmarks (WESAD, MIT-BIH, Sleep-EDF) — **results are partial**, not a closed gate: MIT-BIH closure records and Sleep-EDF meet their targets, WESAD does not (0.655 against 0.80, measured 2026-12-24), so check `docs/hardware/STATUS.md` before claiming a closed baseline | `scripts/validate_baseline.py`, `tests/test_*_closure*.py` |
 | Clock-sync and tier-promotion validation | `scripts/validate_sync.py`, `tests/test_clock_sync.py`, `tests/test_tier_promotion_cycle.py` |
 | Reproducible dependency lock | `uv.lock` |
 | Software bill of materials | [docs/sbom.spdx.json](../docs/sbom.spdx.json) |

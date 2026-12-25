@@ -5,8 +5,8 @@ Architecture.md §51-53 + Roadmap.md §4 (Schmidt et al. ICMI 2018: 80%
 3-class stress classifier on 60s native-rate fusion windows
 (FUSION_WINDOW_CONFIG, overlap_s=0, purity>=0.9, GroupKFold by subject).
 
-Root cause locked by these tests: UCI WESAD mirrors are dead, so CI can
-never download real WESAD. The pipeline must therefore be provable on a
+Root cause locked by these tests: real WESAD is 2.25 GB under non-commercial
+terms, so the gate never downloads it. The pipeline must therefore be provable on a
 deterministic, explicitly-flagged surrogate that emits the EXACT
 quality_metadata dict shape consumed by fusion_window_quality_to_features(),
 while the real-data path stays intact and skip-guarded when
@@ -17,6 +17,7 @@ misreported as real physiology (surrogate flag required end-to-end).
 from __future__ import annotations
 
 import importlib.util
+import os
 from pathlib import Path
 
 import pytest
@@ -49,9 +50,10 @@ try:
 except ImportError:
     _SURROGATE_IMPORTABLE = False
 
+# Opt-in: the 15 pickles take minutes and 1 GB of RAM each, too much for every gate run.
 requires_real_wesad = pytest.mark.skipif(
-    not (WESAD_DIR.exists() and any(WESAD_DIR.glob("S*/S*.pkl"))),
-    reason="Canonical WESAD not cached (manual download required)",
+    os.environ.get("SYNAPSE_REAL_WESAD") != "1",
+    reason="real WESAD is opt-in: SYNAPSE_REAL_WESAD=1, after scripts/download_datasets.py",
 )
 
 
@@ -151,25 +153,26 @@ class TestRealWesadClosure:
     """Real-data closure: runs only when canonical WESAD is manually cached."""
 
     @requires_real_wesad
-    def test_real_wesad_3class_gate(self) -> None:
-        from synapse24.ingestion.wesad import WESAD_SUBJECTS, extract_wesad_window_features
+    @pytest.mark.xfail(
+        strict=True,
+        raises=AssertionError,
+        reason="measured 2026-12-24 on the 15 real subjects: 65.5 %, target 80 %",
+    )
+    def test_real_wesad_3class_gate(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        from synapse24.ingestion.wesad import WESAD_SUBJECTS
 
-        module = self._load_validation_module("validate_baseline_real")
+        module = TestSurrogateClosureGate()._load_validation_module("validate_baseline_real")
 
         from synapse24.ingestion.wesad import process_wesad_subject
 
+        # The XDF (320 MB per subject) is not part of the score.
+        monkeypatch.setattr("synapse24.ingestion.wesad.write_xdf", lambda *_: None)
         results = []
         for sid in WESAD_SUBJECTS:
-            subject_dir = WESAD_DIR / sid
-            if not subject_dir.exists():
-                continue
-            try:
-                r = process_wesad_subject(sid, WESAD_DIR, WESAD_DIR / ".." / "processed")
-            except Exception:
-                continue
+            r = process_wesad_subject(sid, WESAD_DIR, tmp_path)
             if r.get("surrogate"):
                 continue
-            if extract_wesad_window_features(r) is not None:
+            if module.extract_wesad_window_features(r) is not None:
                 results.append(r)
         assert len(results) >= MIN_SUBJECTS_FOR_CLOSURE, (
             f"Need >={MIN_SUBJECTS_FOR_CLOSURE} real subjects for a GroupKFold gate"
@@ -177,3 +180,4 @@ class TestRealWesadClosure:
         out = module.validate_wesad_stress_classification(results)
         assert out["feature_source"] == "fusion_windows_60s"
         assert out.get("surrogate", False) is False
+        assert out["accuracy"] >= WESAD_TARGET_ACCURACY

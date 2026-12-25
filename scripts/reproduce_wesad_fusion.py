@@ -8,7 +8,7 @@ Behavior:
 - If canonical real WESAD is cached (data/wesad/WESAD/S*/S*.pkl), process
   it via process_wesad_subject() and gate on REAL physiology
   (surrogate=False).
-- Otherwise (UCI mirrors are dead in CI), fall back to the deterministic
+- Otherwise (the gate does not download it), fall back to the deterministic
   seeded surrogate (surrogate=True) so the pipeline — windows → 11 feats
   → GroupKFold → XDF zero-drop — stays provable end-to-end. The report
   ALWAYS carries the surrogate flag; a surrogate pass is never reported
@@ -90,8 +90,8 @@ def main() -> int:
         provenance = "real"
     else:
         print("Canonical WESAD not cached — using deterministic surrogate (seed 42).")
-        print("To gate on real physiology, manually download from")
-        print("https://archive.ics.uci.edu/dataset/465 and place in data/wesad/WESAD/")
+        print("To gate on real physiology, first run")
+        print("scripts/download_datasets.py --datasets wesad (2.25 GB, non-commercial terms)")
         results = generate_surrogate_subject_results(
             n_subjects=args.n_subjects,
             windows_per_class=args.windows_per_class,

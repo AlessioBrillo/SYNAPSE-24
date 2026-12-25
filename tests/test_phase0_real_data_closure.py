@@ -1,4 +1,4 @@
-"""Phase 0 real-data closure: MIT-BIH all-QRS reference + WESAD poison guard.
+"""Phase 0 real-data closure: MIT-BIH all-QRS reference.
 
 Architecture.md Tier 1 strict gates on the MIT-BIH clinical gold standard
 (Moody & Mark 2001): R-peak Se >= 0.996, PPV >= 0.996, RMSSD MAE < 5 ms.
@@ -10,9 +10,6 @@ Root causes locked by these tests (verified on cached data/mitbih):
   real premature ventricular complexes (record 119: 444 V beats) and
   inflated RMSSD MAE by orders of magnitude (gaps where beats were
   excluded). The reference must be ALL QRS complexes.
-- A failed UCI mirror returned HTTP 200 with an HTML error page saved as
-  data/wesad/WESAD.zip (poison cache). The downloader must validate zip
-  integrity and remove poison files instead of leaving them behind.
 - Stale pre-spec XDF artifacts (8-byte length prefix before the magic)
   fail pyxdf with "Invalid XDF file". The writer must emit magic first.
 
@@ -160,31 +157,3 @@ class TestXdfWriterFormat:
             ],
         )
         assert out.read_bytes()[:4] == b"XDF:"
-
-
-class TestWesadPoisonGuard:
-    """The downloader must never leave an HTML error page behind as .zip."""
-
-    def test_html_body_rejected_and_cleaned(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """HTTP 200 + zip content-type + HTML body -> None, no poison file."""
-        import synapse24.ingestion.wesad as wesad_mod
-
-        poison = b"<!DOCTYPE html><html><body>Access Denied</body></html>"
-
-        class _FakeResponse:
-            status_code = 200
-            headers = {"content-type": "application/zip", "content-length": str(len(poison))}
-
-            def iter_content(self, chunk_size: int = 8192):
-                yield poison
-
-        def _fake_get(*args: object, **kwargs: object) -> _FakeResponse:
-            return _FakeResponse()
-
-        monkeypatch.setattr(wesad_mod.requests, "get", _fake_get)
-        result = wesad_mod.download_wesad(tmp_path)
-        assert result is None
-        assert not (tmp_path / "WESAD.zip").exists()
-        assert not (tmp_path / "WESAD").exists()

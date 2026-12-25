@@ -47,8 +47,9 @@ SLEEP_EDF_SUBDIR = {"SC": "sleep-cassette", "ST": "sleep-telemetry"}
 _MIN_PSG_BYTES = 1_000_000
 _MIN_HYPNOGRAM_BYTES = 500
 
-# Closure subjects for the Phase 0 exit gate (healthy SC cohort, Fpz-Cz @100 Hz).
-CLOSURE_SUBJECTS = ("SC4001", "SC4101")
+# Closure subjects for the Phase 0 exit gate: 5 pre-registered healthy SC subjects, Fpz-Cz
+# @100 Hz. Fixed set: adding or removing subjects to move the gate is cherry-picking.
+CLOSURE_SUBJECTS = ("SC4001", "SC4002", "SC4101", "SC4111", "SC4121")
 
 EPOCH_DURATION_S = 30.0
 SLEEP_EDF_RECORDS = [
