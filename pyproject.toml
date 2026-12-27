@@ -65,6 +65,9 @@ dev = [
     # Pinned below 0.17: 0.17 dropped its Windows wheels, which breaks
     # `uv sync` on win32. 0.16 ships wheels for Linux, macOS and Windows.
     "ziglang>=0.16.0,<0.17",
+    # The virtual band on the virtual radio of an Android emulator (scripts/virtual_band_bumble.py).
+    "bumble>=0.0.236,<0.1",
+    "grpcio>=1.60",  # its android-netsim transport
     "pre-commit>=3.7.0,<4.0",
     "bleak>=0.22.0,<1.0",
     "esptool>=4.8.0,<5.0",
@@ -124,6 +127,9 @@ dev = [
     "bandit>=1.9.4",
     "pytest-json-report>=1.5.0",
     "ziglang>=0.16.0,<0.17",
+    # The virtual band on the virtual radio of an Android emulator (scripts/virtual_band_bumble.py).
+    "bumble>=0.0.236,<0.1",
+    "grpcio>=1.60",  # its android-netsim transport
     "fitdecode>=0.11.0,<1.0",
 ]
 hardware = [
