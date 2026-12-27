@@ -25,7 +25,9 @@ def _commands() -> list[str]:
 def test_the_core_build_uses_the_variable_esp_idf_reads() -> None:
     commands = _commands()
     core = [c for c in commands if "sdkconfig.defaults.core" in c and "idf.py build" in c]
-    assert len(core) == 4, "core, bench (core + factory shell), bench-ad0 (IMU at 0x69) and kit2"
+    assert len(core) == 5, (
+        "core, bench (core + factory shell), bench-ad0 (IMU at 0x69), kit2 and sim"
+    )
     assert any(
         c.strip().startswith('SDKCONFIG_DEFAULTS="sdkconfig.defaults.core;sdkconfig.defaults"')
         for c in core

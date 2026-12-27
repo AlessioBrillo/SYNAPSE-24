@@ -13,7 +13,7 @@ test was skipped or failed. The human-readable ``-rs`` output is forwarded
 unchanged so the reason for every skip stays visible in the CI log.
 
 Usage:
-    uv run python scripts/host_c_gate.py                 # the 14 host-C modules
+    uv run python scripts/host_c_gate.py                 # the 15 host-C modules
     uv run python scripts/host_c_gate.py --group parser  # per-unit JSON parser
 """
 
@@ -46,6 +46,7 @@ HOST_C_MODULES = (
     "tests/test_ina219_host.py",
     "tests/test_factory_calibrate_cli_host.py",
     "tests/test_firmware_kit2_host.py",
+    "tests/test_firmware_sim_host.py",
 )
 
 # The compiled per-unit configuration parser is a separate gate step, but it
@@ -175,7 +176,7 @@ def main(argv: list[str] | None = None) -> int:
         "--group",
         choices=sorted(GROUPS),
         default="host-c",
-        help="which pytest step to run (default: the 14 host-C modules)",
+        help="which pytest step to run (default: the 15 host-C modules)",
     )
     return run(parser.parse_args(argv).group)
 

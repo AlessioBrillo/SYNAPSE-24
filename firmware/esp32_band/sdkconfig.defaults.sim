@@ -1,0 +1,5 @@
+# band-sim: a DevKitC-1 alone. Kit 2.0 firmware with simulated sensors (75 bpm), on top of
+# core + bench + kit2. It tries the radio, the PC and the phone; it is never G1 evidence.
+CONFIG_SYNAPSE_BUILD_VARIANT="band-sim"
+CONFIG_SYNAPSE_SENSOR_SIM=y
+CONFIG_SYNAPSE_HARDWARE_VERSION="band-sim"

@@ -21,7 +21,7 @@ can use.
 | 1 | ESP32-S3 DevKitC-1 **N8R8** | 1 | Unchanged: PSRAM, I²C on GPIO 8/9, 26–37 are flash/PSRAM. One pod only (decision D4). |
 | 2 | **MAX30001** ECG + bio-impedance breakout (SPI), e.g. ProtoCentral | 1 | Replaces AD8232. 18-bit ECG with hardware sampling clock and FIFO (no software ADC jitter, no ADC1 clash with the battery), hardware R-R detector, bio-impedance (respiration) channel, lead-off, 85 µW for ECG at 1.1 V (seller's figure). **The ProtoCentral breakout was on backorder on 2026-12-25**: see "ECG board availability" below before ordering. |
 | 3 | **SparkFun SEN-16474** (MAX30101, Qwiic, I²C) | 1 | Replaces MAX30102. Adds the green LED, the wavelength that works best on a wrist; red/IR kept for SpO₂ research. **This exact board**, about $34: it is powered from 3.3 V and makes the LED supply itself (see "The green LED needs 5 V" below). |
-| 4 | **ICM-42688-P** breakout (I²C), with **CS on a pin** (or already pulled up) | 1 | CS chooses the bus: it must be high for I²C (`BRINGUP_SOP.md` §0). Replaces the end-of-life ICM-20948. Hardware FIFO and ODR, lower power. No magnetometer by decision D3. |
+| 4 | **ICM-42688-P** breakout (I²C), with **CS on a pin** (or already pulled up); see "Which IMU board" below | 1 | CS chooses the bus: it must be high for I²C (`BRINGUP_SOP.md` §0). Replaces the end-of-life ICM-20948. Hardware FIFO and ODR, lower power. No magnetometer by decision D3. |
 | 5 | INA219 breakout | 1 | Unchanged (T09). |
 | 6 | Ag/AgCl snap electrodes, 50-pack | 1 | Unchanged. Two per session (both wrists first, then a single forearm: `BRINGUP_SOP.md` §0). |
 | 7 | **Chest-strap HR reference (BLE, e.g. Polar H10)** | 1 | New: the ±2 bpm HR criterion of the bench day needs a reference that is not a stopwatch. |
@@ -30,6 +30,10 @@ can use.
 | 10 | USB BLE adapter (dongle) | 1 | Unchanged: GATT notifications were never proven with the PC radio. |
 | 11 | **Android phone**, Android 13 or later, a Pixel or a Samsung; a used one is fine | 1 | None is available (2026-12-25). It blocks only the Averyn steps and nRF Connect, not the bench on the PC. Averyn on iOS was never compiled with this code. |
 | 12 | **Soldering iron, solder, 2.54 mm pin headers** (skip what you own) | 1 | The SEN-16474 comes with empty holes, and its INT signal is only on a hole, not on the Qwiic connector. Other breakouts often ship with loose headers too. A header pushed in without solder makes intermittent contact. |
+
+**Two orders, not one.** *Now:* rows 1 (board), 10 (dongle), 11 (phone) and a USB data cable. With the board alone the image
+`band-sim` tries the radio, the memory, the PC, Averyn and the soak (`FIRST_HARDWARE_DAY.md` §2c). *At the same time, without waiting for
+it:* everything else. When the sensors arrive only the drivers, the wiring and the body are new.
 
 **Dropped from the old kit:** the second DevKit and its sensors (rows 10, 17), the third IMU, the AD8232 and MAX30102.
 **ECG board availability (seller pages read on 2026-12-25, re-check before paying).** ProtoCentral MAX30001 (PC-MED-0307):
@@ -40,6 +44,10 @@ and only bio-impedance waits. Do not hold the bench day for bio-impedance. Every
 independently, but the `band-kit2` image drives all of it (compiled and host-tested,
 never run on a chip).
 
+**Another seller for the MAX30001 (read on 2026-12-27).** The ProtoCentral shop lists it as out of stock, while its
+[Tindie page](https://www.tindie.com/products/protocentral/max30001-ecg-respirationbio-impedance-breakout/) shows it at $50 and
+available. Same rule: the first of the two chips that really ships.
+
 **The green LED needs 5 V.** The MAX30101 guarantees its green LED only with 4.5–5.5 V on the LED supply; red and infrared work
 from 3.1 V. The kit has a single 3.3 V rail, so a breakout without its own step-up converter leaves the green LED dark or weak,
 and the factory test cannot tell (it reads registers, not light). The SEN-16474 has a 1.8 V regulator and a 5 V step-up on board.
@@ -48,6 +56,12 @@ converter, 3.3 V in, 5 V out to the LED pin). Both are linked from the seller's 
 
 **Beware of ICM-42688-P clones.** At least one distributor serves, under this name, the datasheet of a part with another
 register map. The driver accepts only WHO_AM_I `0x47`. Buy a breakout that names TDK InvenSense as the maker.
+
+**Which IMU board.** Requirements: chip marked TDK InvenSense, CS on a pin (or tied high), 3.3 V supply and logic, holes at 2.54 mm for the
+breadboard. Candidates seen on 2026-12-27, **pinout and stock to be checked on the page before paying**:
+[I42688-A on Lectronz](https://lectronz.com/products/i42688-a-icm-42688-p-6-axis-imu-breakout-10-5-mm) (CS on a pin, I²C, 1.8–3.3 V) and
+[LogicalEdges on Tindie](https://www.tindie.com/products/led/icm-42688-p-ultra-low-power-imu-breakout/) (higher price: the chip is scarce).
+The MIKROE 6DOF IMU 14 Click is no longer in stock.
 
 Estimate **~€150–190** without the phone and the soldering gear (prices indicative, as in Caveats). A multimeter with an mA range is still required.
 

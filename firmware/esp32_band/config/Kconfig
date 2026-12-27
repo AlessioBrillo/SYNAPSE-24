@@ -172,6 +172,15 @@ config SYNAPSE_KIT2
         Which sensor drivers the band runs. Off: the G1 smoke kit (AD8232, MAX30102, ICM-20948).
         It is a property of the assembled rig: select it with the band-kit2 build profile.
 
+config SYNAPSE_SENSOR_SIM
+    bool "Simulated sensors: a board alone, 75 bpm (measures nothing)"
+    depends on SYNAPSE_KIT2 && !SYNAPSE_PRODUCT_MODE
+    default n
+    help
+        Replaces the Kit 2.0 drivers with a known signal, to try the radio, the PC and the phone
+        before the sensors arrive. Select it with the band-sim build profile: the bench tools refuse
+        that variant as G1 evidence. The INA219 is not simulated.
+
 config SYNAPSE_ECG_SPI_SCLK_GPIO
     int "ECG SPI SCLK GPIO (Kit 2.0)"
     depends on SYNAPSE_KIT2

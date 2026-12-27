@@ -430,9 +430,9 @@ def test_the_factory_test_runs_every_check_and_gives_one_verdict() -> None:
     code = _text(BAND / "sensors" / "synapse_factory.c")
     for needle in (
         "synapse_diag_i2c_scan(",
-        "ppg_max30102_self_test",
+        "PPG_DRV(self_test)",
         "IMU_DRV(self_test)",
-        "ecg_max3000x_self_test",
+        "ECG_DRV(self_test)",
         "temp_tmp117_self_test(",
         "ina219_self_test(",
         "st_count_ok(",

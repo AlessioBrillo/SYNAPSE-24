@@ -20,6 +20,11 @@ if(CONFIG_SYNAPSE_KIT2)
                                             "../../common/sensors/imu_icm42688.c")
 endif()
 
+# A board alone (band-sim): the same firmware with a known signal in place of the drivers.
+if(CONFIG_SYNAPSE_SENSOR_SIM)
+    target_sources(${COMPONENT_LIB} PRIVATE "../../common/sensors/sensor_sim.c")
+endif()
+
 # band-core build (smoke kit) omits the sensors that are not yet procured.
 # GPS/Temp were previously compiled unconditionally, which forced the bringup
 # rig to wait for the MAX-M10S. CONFIG_SYNAPSE_FEATURE_GPS/TEMPERATURE now

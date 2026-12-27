@@ -74,7 +74,9 @@ struct os_mbuf {
 };
 
 static struct os_mbuf g_mbuf_pool[4];
+#ifndef BENCH_MAX_FRAMES
 #define BENCH_MAX_FRAMES 512
+#endif
 
 static struct {
     uint16_t len;

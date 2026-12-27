@@ -27,6 +27,9 @@ as corrupted data rather than as a broken build.
 > (`--soak-rehearsal` does not need the recorder: it writes a marked
 > synthetic spool, and its output is never G1 evidence.)
 
+> **Only the board has arrived?** Do not wait: `FIRST_HARDWARE_DAY.md` §2c tries the radio, the PC, the phone and the soak with the
+> image `band-sim` (simulated sensors, 75 bpm). It closes no row of G1.
+
 ## Safety — read before touching an electrode
 
 This rig is a research prototype, **not a medical device**, and it is built from
@@ -460,7 +463,8 @@ Averyn stores the raw band frames and does not analyse them yet. Until it calls 
 0. Record **outdoors, in view of the sky**. Averyn connects to the band only when its recording starts, and the recording starts at
    the first satellite fix within 50 m: indoors it can wait for ever and store nothing. Count the ten minutes from the moment
    the app shows that it is recording, not from the tap on Start.
-1. In Averyn, export your account and save the zip on this PC.
+1. Export from Averyn and save the zip on this PC: the account export of the web site, or the zip the Android app writes from its
+   settings with everything recorded on the phone (no upload needed).
 2. ```bash
    uv run python scripts/averyn_report.py export.zip --out data/sessions/averyn
    ```

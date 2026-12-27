@@ -135,7 +135,7 @@ def test_the_scheduler_keeps_reading_while_the_driver_has_more_and_counts_a_full
     assert "int budget = 32;" in task  # bounded
     assert "if (!sensor_ring_buffer_push(&scheduler->buffers[config->type], &sample))" in task
     assert "dropped_samples[config->type]++" in task
-    assert ".has_more = ppg_max30102_has_more" in _text(BAND / "sensors" / "synapse_sensors.c")
+    assert ".has_more = PPG_DRV(has_more)" in _text(BAND / "sensors" / "synapse_sensors.c")
 
 
 def test_the_status_record_reports_the_losses_it_used_to_hide() -> None:
@@ -296,7 +296,7 @@ def test_the_scheduler_turns_a_driver_loss_into_a_sequence_hole() -> None:
     taken = task.index("config->take_lost(config->user_ctx)")
     numbered = task.index("sample.sequence = scheduler->sample_counts[config->type]++;")
     assert taken < numbered, "the loss must advance the counter BEFORE the survivor is numbered"
-    assert ".take_lost = ppg_max30102_take_lost" in _text(BAND / "sensors" / "synapse_sensors.c")
+    assert ".take_lost = PPG_DRV(take_lost)" in _text(BAND / "sensors" / "synapse_sensors.c")
 
 
 # --- MVP-1.9 W1: the IMU samples faster than it is polled, so no poll re-reads a sample ------------------

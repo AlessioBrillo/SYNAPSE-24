@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""HRV report from an Averyn account export: the manual bridge until Averyn calls the worker (L3).
+"""HRV report from an Averyn export (account or phone): the manual bridge until Averyn calls the worker (L3).
 
 Averyn stores the raw band frames and analyses none of them. This reads them out of the zip that
-"export my data" gives (``synapse/<activity id>.raw.bin``), runs the worker's own analysis on this
+"export my data" gives (``synapse/<activity id>.raw.bin``) or the one the phone writes
+(``synapse/<activity id>.synapse-raw.bin``), runs the worker's own analysis on this
 machine and writes, per activity, ``<activity id>.json`` and a readable ``<activity id>.md``.
 Nothing is sent anywhere. Use it on your own recordings; the output is health data, so an output
 folder that Git would track is refused.
@@ -37,7 +38,8 @@ from worker.hrv_worker import (  # noqa: E402
 )
 
 # The name becomes an output file name: only what an activity id can contain gets through.
-ENTRY = re.compile(r"synapse/([0-9A-Za-z-]{1,64})\.raw\.bin")
+# The export of the server says ".raw.bin", the zip made on the phone ".synapse-raw.bin".
+ENTRY = re.compile(r"synapse/([0-9A-Za-z-]{1,64})\.(?:synapse-)?raw\.bin")
 MAX_SIDECAR_BYTES = 64 * 1024 * 1024  # Averyn accepts 48 MiB per raw recording
 WINDOW_S = 30.0
 
@@ -174,7 +176,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("export", type=Path, help="the zip of an Averyn account export")
+    parser.add_argument(
+        "export",
+        type=Path,
+        help="the zip of an Averyn export: the account's, or the one made on the phone",
+    )
     parser.add_argument("--out", type=Path, required=True, help="folder for the reports")
     args = parser.parse_args(argv)
     if is_tracked_by_git(args.out):
