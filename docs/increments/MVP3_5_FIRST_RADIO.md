@@ -36,14 +36,16 @@ encryption and bonding (PDR-10) in the next increment.
 
 ## Gate
 
-**Not complete yet** (Windows host, 2026-12-28; local equivalent, no server run).
+Windows host, 2026-12-28. This is the local equivalent, not a server run: the Woodpecker server does not start for this repository.
 
-- Done: all eight firmware profiles compile (ESP-IDF v5.5.5; `band-sim` from an empty build directory, the others on existing ones);
-  ruff, contract, interface and baseline checks, the dry run and the Averyn pin (12 files); the MIT-BIH baseline (7 passed); suite
-  blocks 0 to 10, 12 and 15 of 16. Block 6 had one failure (a pinned count of profiles) and block 12 one (LabRecorder did not open its
-  streams within 60 s on a loaded PC): the first was corrected, and both files pass when run again.
-- To do before the merge: suite blocks 11 (timed out under load), 13 and 14, the total coverage, mypy, the SDK suite, the onboarding
-  scripts' coverage, the host C gate with zero skips and its parser group.
+- Suite in sixteen blocks, plus the MIT-BIH baseline over 48 records on its own: **2020 passed, 21 skipped** (TensorFlow, real dataset
+  downloads, one unwritten test, Windows paths), coverage 85.4 %. Two of the 2020 failed in their block and passed when run again: a pinned
+  count of profiles, corrected, and LabRecorder not opening its streams within 60 s on a loaded PC.
+- SDK: 70 passed, 89 %. Onboarding scripts: 188 passed, 80.2 % (the limit is 80).
+- Host C gate, now 15 modules: 243 passed, **0 skipped**; parser group: 9 passed, 0 skipped.
+- ruff, mypy, contract, interface and baseline checks, the dry run and the Averyn pin (12 files): green.
+- **All eight firmware profiles compile** (ESP-IDF v5.5.5): `band-sim` from an empty build directory, the others on their existing ones, not
+  clean as in CI.
 
 ## Debt carried
 
