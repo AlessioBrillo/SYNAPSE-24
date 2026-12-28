@@ -14,7 +14,7 @@ answer it, days or weeks before the ECG front end arrives. Until now that board 
 |---|---|---|---|
 | D1 | Without sensors the band streams nothing, so the radio, the PC and Averyn could only be tried together with every driver | `synapse_sensors.c`, `synapse_power.c` | Image **`band-sim`**: the Kit 2.0 firmware with a known signal (75 bpm, band at rest) in place of the three drivers (`sensor_sim.c`, chosen in `synapse_kit.h`) |
 | D2 | A simulated run could have closed rows of G1: the board, and so the serial, is the one of the real kit, and T06/T07 judge their own gates even when the run as a whole failed | `bench_suite.py` `heart_rate` | The gate `sensors_are_real` fails every live run of `band-sim`, also when the PC was told that a real kit is there; no evidence row, T04b or G1 verdict passes with it |
-| D3 | Averyn's new phone export names the raw file `<id>.synapse-raw.bin`; `averyn_report.py` knew only the server's `<id>.raw.bin` and said that there was no recording | Averyn #339, `AllExported.kt` | Both names are read. A report no longer needs the upload; the server is still needed for the account and the consents |
+| D3 | Averyn's new phone export names the raw file `<id>.synapse-raw.bin`; `averyn_report.py` knew only the server's `<id>.raw.bin` and said that there was no recording | Averyn #339, `AllExported.kt` | Both names are read. A report no longer needs the upload; since Averyn #344 the consents are given on the phone too, so no server is needed |
 | D4 | The IMU of the shopping list had no board named, and the usual one is out of stock | `PROCUREMENT.md` | Requirements and two candidates; two orders instead of one |
 
 The contract did not change: **Averyn needs no re-pin**. The INA219 is not simulated: an invented power figure must not exist.
@@ -24,6 +24,9 @@ The contract did not change: **Averyn needs no re-pin**. The INA219 is not simul
 Board and phone first, sensors in parallel; a synthetic signal with a known answer; the two names accepted here; the double MTU
 request measured before it is changed; the first of MAX30001 and MAX30003 that ships; a mock location for Averyn indoors;
 encryption and bonding (PDR-10) in the next increment.
+
+Superseded on 2026-12-28: no mock location is needed. Averyn (#344, #348) records an "Indoor" activity with no GPS fix and takes the
+consents on the phone; read in its code, not run here with a band.
 
 ## Proven / not proven
 

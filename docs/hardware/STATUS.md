@@ -122,7 +122,7 @@ MVP-2.6 (readiness governance) is recorded in
 
 - No physical sensor, board, BLE link or phone has been exercised.
 - Whether the ATT MTU, asked by both the band and the phone, makes some Androids reconnect in a loop (read in the code, to be counted on
-  the board: `FIRST_HARDWARE_DAY.md` §2c, step 7), and whether Averyn records with a mock location.
+  the board: `FIRST_HARDWARE_DAY.md` §2c, step 7).
 - Averyn iOS on contract 2.4: written for Android, the backend and the web; iOS needs a Mac (Averyn #243).
 - Real NimBLE long-read of the JSON readback (the host uses stubs). It now fits the 512 bytes of an ATT attribute; before MVP-3.2 it did not.
 - Human data: no session has been recorded with consent yet. How large an ECG is on a single forearm is unknown.
