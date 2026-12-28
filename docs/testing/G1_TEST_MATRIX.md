@@ -9,6 +9,9 @@ The IDs match `docs/onboarding/TESTER_PLAYBOOK.md`. The default kit is **Kit 2.0
 `g1_acceptance.py` reports them as N/A. They stay for the old kit (`docs/hardware/SMOKE_KIT_V1.md`), selected with
 `SYNAPSE_BUILD_VARIANT=band-bench`.
 
+An image with simulated sensors (`band-sim`, `FIRST_HARDWARE_DAY.md` §2c) closes **no** row: the gate `sensors_are_real` fails every
+live run, T04b refuses its readback, and `g1_acceptance.py` fails while it is selected.
+
 | ID | What it proves | Command | Pass criterion | Evidence |
 |---|---|---|---|---|
 | T01 | Kit and toolchain are usable | `bench_suite.py incoming --verified-by "<name>"` | Toolchain READY and contract green; four hand-measured rows carry **values** (N8R8 marking + photo, 3V3/GND ohms + meter id, cell voltages 3.6–4.2 V, INA219 0x40 via T03) in `incoming_observations.json` and are signed by `--verified-by` (FAIL without values or signature). The pin map is proved by T03, not hand-attested | `evidence/T01_*.json` |

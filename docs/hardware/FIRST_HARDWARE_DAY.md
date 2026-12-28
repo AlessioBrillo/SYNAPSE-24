@@ -39,12 +39,48 @@ Note sulla lista di PROCUREMENT:
 
 Serve il telefono, non la band. Si prova tutto con la **sola fascia toracica**: se qualcosa non va, non è colpa della band. I dettagli sono in `docs/deployment/self-hosting.md` del repository Averyn. Questi passi sono stati letti nel codice e nei documenti di Averyn, non eseguiti.
 
-1. **Server raggiungibile dal telefono**, sulla stessa rete Wi-Fi. In `infrastructure/compose`: `sh init-env.sh`, poi in `.env` `IDP_HOST=<ip-del-pc>.nip.io` e `AVERYN_BIND=0.0.0.0` **prima** del primo avvio (cambiare `IDP_HOST` dopo obbliga a cancellare i dati), poi `docker compose --env-file .env up -d --build`. Se `AVERYN_CONSENT_SCOPES` è impostato, deve contenere `signal_quality` e `raw_signals`.
-2. **Utente** creato nella console dell'identity provider e accesso dal telefono.
-3. **Consensi** `signal_quality` e `raw_signals` dati dalla pagina *Account* del sito. Senza `raw_signals` la registrazione riesce ma non contiene nessun segnale grezzo.
-4. **Registrazione di 10 minuti all'aperto** con la fascia. Averyn si collega al sensore solo quando la registrazione parte davvero, cioè al primo segnale GPS entro 50 metri: in casa può restare in attesa e non salvare nulla. Conta i minuti da quando l'app dice che sta registrando.
-5. **Caricamento** a casa, sul Wi-Fi: i segnali grezzi non partono con i dati mobili, se non lo permetti nelle impostazioni.
-6. **Esportazione** dell'account e zip salvata su questo PC. Con la sola fascia `averyn_report.py` risponde che non c'è nessuna registrazione grezza della band: a questo punto è giusto così.
+1. **App** compilata da `main` di Averyn a `d9b81ca` o successivo: da lì registra anche senza GPS e chiede i consensi sul telefono. **Server e account non servono** per registrare ed esportare.
+2. **Sensore:** in *Impostazioni › Sensori* scegli la fascia. Averyn si collega solo al sensore scelto lì: quando passi alla band, cambialo.
+3. **Consensi:** in *Impostazioni › Dati sanitari dai sensori* consenti "Qualità del segnale" e "Segnali grezzi della band" **prima** di registrare. Senza il secondo la registrazione riesce ma non contiene nessun segnale grezzo.
+4. **Registrazione di 10 minuti, tipo "Al chiuso"**, con la fascia: parte subito, senza aspettare il GPS. Con gli altri tipi la registrazione comincia solo al primo segnale GPS entro 50 metri.
+5. **Esportazione** dalle impostazioni ("Esporta tutto da questo telefono") e zip salvata su questo PC. Con la sola fascia `averyn_report.py` risponde che non c'è nessuna registrazione grezza della band: a questo punto è giusto così.
+6. **Solo se vuoi anche il sito e la copia sul server:** in `infrastructure/compose`, `sh init-env.sh`, poi in `.env` `IDP_HOST=<ip-del-pc>.nip.io` e `AVERYN_BIND=0.0.0.0` **prima** del primo avvio (cambiare `IDP_HOST` dopo obbliga a cancellare i dati), poi `docker compose --env-file .env up -d --build` e un utente nella console dell'identity provider. Se `AVERYN_CONSENT_SCOPES` è impostato, deve contenere `signal_quality` e `raw_signals`. I segnali grezzi si caricano solo sul Wi-Fi, se non permetti i dati mobili.
+
+## 2c. Tempo 0: la sola scheda, prima dei sensori
+
+Serve solo la ESP32-S3 DevKitC-1 N8R8 con il cavo USB. L'immagine **`band-sim`** è il firmware del Kit 2.0 con un segnale finto a risposta nota: **75 bpm** su ECG, infrarosso, rosso e verde, IMU ferma. Radio, buffer, shell USB e strumenti del PC sono quelli veri. Nessun elettrodo e nessuna persona: manifest `bench`, e l'USB può restare collegato.
+
+**Non è mai una prova per G1.** La scheda è la stessa del kit vero, quindi il seriale è lo stesso: per questo ogni prova dal vivo con `band-sim` finisce in `FAIL`, con il gate `sensors_are_real`. Conta *quali* righe sono rosse.
+
+| Rossi attesi | Perché |
+|---|---|
+| `sensors_are_real` | i campioni sono simulati |
+| `power_telemetry_measured`, `measured_power_in_kit_envelope` | non c'è l'INA219, e non si simula una potenza |
+| Test di fabbrica: `i2c_ppg`, `i2c_imu`, `i2c_power_monitor`, `selftest_power_monitor`, e quindi `FACTORY RESULT` | sul bus non c'è nessuno |
+
+**Ogni altro rosso è un difetto vero: fermati lì.** In PowerShell, prima di cominciare: `$env:SYNAPSE_BUILD_VARIANT = "band-sim"`. Usa sempre un `--gate-report` tuo, come qui sotto: un soak simulato nel report predefinito resterebbe protetto e impedirebbe di salvare quello vero.
+
+1. **Flash.** `uv run python scripts/build_and_flash_firmware.py --variant band-sim --port COM3 --clean --monitor`. Nel log: `[band-sim]`, la riga `SIMULATED sensors`, `stream_ecg`, `stream_ppg` e `stream_imu` in `PASS`, nessun riavvio.
+2. **Memoria.** Dopo 30 s annota `main stack` e `internal heap`: sono i primi numeri veri. Sotto circa 1000 byte lo stack va alzato.
+3. **nRF Connect.** Servizio `A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C70` con otto caratteristiche; versione hardware `band-sim`. Stacca e riconnetti: il primo frame ha `sequence = 0` e il bit 2 di `flags`.
+4. **Calibrazione e rilettura.** I comandi del punto 5 di §3, poi `uv run python scripts/bench_suite.py config-readback --serial <serial> --address <indirizzo-ble>`. La riga T04b è `FAIL` per costruzione; nel file in `evidence/` devono esserci `succeeded_on_attempt`, `variant_match: true` e `missing_keys` vuoto: il JSON lungo è arrivato intero.
+5. **PC.** 60 secondi, poi 30 minuti:
+
+   `uv run python scripts/bench_suite.py stream --live --manifest <bench.json> --calibration-record <serial>.transport.json --gate-report data/live_validation/sim_stream.json`
+
+   `uv run python scripts/bench_suite.py drops-window --live --manifest <bench.json> --calibration-record <serial>.transport.json --gate-report data/live_validation/sim_drops.json`
+
+   Solo i rossi attesi, `dropped_frames` a zero.
+6. **Averyn, 10 minuti, in casa.** Scegli la band in *Impostazioni › Sensori*, controlla i consensi (§2b, passo 3) e registra con il tipo "Al chiuso": non serve il GPS. Chiudi prima gli strumenti del PC: la band accetta una connessione sola. Poi, dalle impostazioni di Averyn, esporta lo zip di tutto ciò che è sul telefono e `uv run python scripts/averyn_report.py <zip> --out data/sessions/averyn`. Atteso: **75 ± 1 bpm** in ogni colonna e zero frame persi.
+7. **Venti connessioni (MTU).** Con il monitor USB aperto, avvia e ferma venti registrazioni "Al chiuso" in Averyn, senza aprire la pagina *Sensori* (si collega anche lei). Nel log della band deve esserci **una** riga `Connected handle=` per avvio. Di più significa che la connessione cade e riparte: il sospetto è la richiesta dell'MTU fatta da entrambi (`ble_gattc_exchange_mtu` in `ble_gatt_server.c`). Annota modello del telefono e versione di Android.
+8. **Lontano e ritorno.** Durante una registrazione allontanati finché cade, poi torna. La perdita deve essere contata nel report, il tempo deve continuare, Averyn deve ricollegarsi da solo.
+9. **Sei ore**, in un altro giorno:
+
+   `uv run python scripts/bench_suite.py soak --live --manifest <bench.json> --duration 21600 --calibration-record <serial>.transport.json --gate-report data/live_validation/sim_soak.json`
+
+   Zero perdite, e l'orologio a 32 bit della band fa il giro cinque volte (ogni 71,6 minuti).
+
+**Quando arrivano i sensori:** `Remove-Item Env:SYNAPSE_BUILD_VARIANT`, flash di `band-kit2`, calibrazione da capo.
 
 ## 3. Il giorno in cui arriva il pacco
 
@@ -70,7 +106,7 @@ Serve il telefono, non la band. Si prova tutto con la **sola fascia toracica**: 
 6. **§4a, fuori dal corpo ma a batteria, con l'USB scollegato** (con l'USB la corrente non passa dall'INA219 e la prova fallisce). Rumore con ECGP ed ECGN in corto (T14, ≤ 30 µV) e INA219 con un carico noto (T09). Poi `bench_suite.py stream` per 60 s (T05) e `drops-window` per 30 minuti (T13), senza perdite. Con un manifest `bench` i gate di HR sono N/A e la qualità PPG è solo riportata, perché sul tavolo non c'è polso: è atteso.
 7. **§3, sul corpo, a batteria e con l'USB scollegato.** Manifest con pseudonimo `S001` e consenso; senza `--manifest` il registratore non parte. In quest'ordine:
    - elettrodi sui **due polsi**, 5 minuti seduto e fermo con la fascia toracica, con `bench_suite.py heart-rate` (T06 e T07, comando in `BRINGUP_SOP.md` §3): alla fine il comando chiede la media della fascia **negli stessi minuti**, scarto ≤ 2 bpm;
-   - ancora sui due polsi, 10 minuti **seduto all'aperto** registrati con **Averyn** (§2b, passo 4), poi export e `uv run python scripts/averyn_report.py export.zip --out data/sessions/averyn` (§3c): HR da ECG, infrarosso e verde fianco a fianco;
+   - ancora sui due polsi, 10 minuti **seduto**, registrati con **Averyn** con il tipo "Al chiuso" (§2b, passo 4), poi export (dal sito o dall'app) e `uv run python scripts/averyn_report.py export.zip --out data/sessions/averyn` (§3c): HR da ECG, infrarosso e verde fianco a fianco;
    - elettrodi sull'**avambraccio**, 5 minuti, e `uv run python scripts/g1_measure.py ecg <capture.xdf>`: è una misura, non un esame. Non trovare battiti qui è un risultato, non un guasto.
 8. **Riferimenti umani.** La media della fascia si scrive quando il comando la chiede; il riferimento RMSSD va in `--session-overrides`, mai in un file tracciato. La firma viene da `--verified-by` in riga di comando. Le correnti misurate a mano (righe 1 e 2 di PROCUREMENT) vanno in `--bench-values`. `gate_report.json` non si scrive mai a mano; `--gate-report <percorso>` tiene un report per ogni tentativo.
 9. **Cosa leggere nel log (mai provato su una scheda: può smentirci).**

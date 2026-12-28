@@ -109,6 +109,12 @@ steps:
       - SDKCONFIG_DEFAULTS="sdkconfig.defaults.core;sdkconfig.defaults.bench;sdkconfig.defaults.kit2;sdkconfig.defaults" idf.py build
       - grep -q "^CONFIG_SYNAPSE_KIT2=y" sdkconfig
       - grep -q "^CONFIG_SYNAPSE_BUILD_VARIANT=\"band-kit2\"" sdkconfig
+      # the board alone: Kit 2.0 firmware with simulated sensors
+      - idf.py fullclean
+      - rm -f sdkconfig
+      - SDKCONFIG_DEFAULTS="sdkconfig.defaults.core;sdkconfig.defaults.bench;sdkconfig.defaults.kit2;sdkconfig.defaults.sim;sdkconfig.defaults" idf.py build
+      - grep -q "^CONFIG_SYNAPSE_SENSOR_SIM=y" sdkconfig
+      - grep -q "^CONFIG_SYNAPSE_BUILD_VARIANT=\"band-sim\"" sdkconfig
       # band-full with the RR feature on: the code behind the flag must keep compiling while it is off
       - idf.py fullclean
       - rm -f sdkconfig

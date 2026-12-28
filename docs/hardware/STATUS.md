@@ -4,8 +4,8 @@ This file is the authoritative status of the project. README, Roadmap,
 AGENTS.md, CONTRIBUTING.md and the compliance documents point here instead of
 keeping their own copy. If a number below changes, change it here first.
 
-**Latest increment:** MVP-3.4 (right kit: the parts and the wiring that light the green LED and wake the IMU, a radio stall shorter than the link timeout costs no data, the strap's mean belongs to the judged minutes, Averyn prepared before the parcel; `docs/increments/MVP3_4_RIGHT_KIT.md`; nothing ran on a board). Previous: MVP-3.3 (reachable verdict: `G1: PASS` can be reached with the documented commands, heart rate and PPG quality are judged where there is a pulse, the factory test no longer fails on USB, the Averyn report compares ECG, infrared and green; `docs/increments/MVP3_3_REACHABLE_VERDICT.md`; nothing ran on a board). Previous: MVP-3.2 (bench truth: a healthy kit no longer fails the bench for reasons of the PC; time zone, recorder, readback size, clock map, dropped link; `docs/increments/MVP3_2_BENCH_TRUTH.md`; nothing ran on a board). Previous: MVP-3.1 (bench and analysis: beats found in a noisy ECG, PPG on the sensor's clock, Kit 2.0 as the only bench path, a manual report from an Averyn export; `docs/increments/MVP3_1_BENCH_AND_ANALYSIS.md`; nothing ran on a board). Previous: MVP-3.0 (P1: audit decisions and the Kit 2.0 shopping list; P3: contract 2.5, one added stream `ppg_green`; P4: MAX30001/MAX30003, MAX30101 and ICM-42688-P drivers in the `band-kit2` image, compiled and host-tested against simulated chips; P6, worker side: HRV from the raw Averyn sidecar; `docs/increments/MVP3_0_KIT2.md`; nothing ran on a board). Previous: MVP-2.21 (day-one truth: contract 2.4 `link_start` makes a reconnect a reconnect, the calibration shell reads its input, a boot no longer reports a loss, OTA confirms only after a real window, the battery power path and the T10 kit are documented). MVP-2.20 (arrival truth: the status frame names its firmware, Averyn shows an unavailable battery and a modelled power as such). MVP-2.19 (first power-on: every sensor fault becomes visible and recoverable, the battery is no longer invented on a USB DevKit, a hung task is on the watchdog, and the Averyn pin follows contract 2.3).
-**Last gate:** see `docs/increments/MVP3_4_RIGHT_KIT.md` (local equivalent, no server run) for the result and `docs/increments/MVP2_21_DAY_ONE_TRUTH.md` for the exact
+**Latest increment:** MVP-3.5 (first radio: the image `band-sim` tries radio, memory, PC and Averyn on a board without sensors and can never close a row of G1, and the zip made on the phone by Averyn is read; `docs/increments/MVP3_5_FIRST_RADIO.md`; nothing ran on a board). Previous: MVP-3.4 (right kit: the parts and the wiring that light the green LED and wake the IMU, a radio stall shorter than the link timeout costs no data, the strap's mean belongs to the judged minutes, Averyn prepared before the parcel; `docs/increments/MVP3_4_RIGHT_KIT.md`; nothing ran on a board). Previous: MVP-3.3 (reachable verdict: `G1: PASS` can be reached with the documented commands, heart rate and PPG quality are judged where there is a pulse, the factory test no longer fails on USB, the Averyn report compares ECG, infrared and green; `docs/increments/MVP3_3_REACHABLE_VERDICT.md`; nothing ran on a board). Previous: MVP-3.2 (bench truth: a healthy kit no longer fails the bench for reasons of the PC; time zone, recorder, readback size, clock map, dropped link; `docs/increments/MVP3_2_BENCH_TRUTH.md`; nothing ran on a board). Previous: MVP-3.1 (bench and analysis: beats found in a noisy ECG, PPG on the sensor's clock, Kit 2.0 as the only bench path, a manual report from an Averyn export; `docs/increments/MVP3_1_BENCH_AND_ANALYSIS.md`; nothing ran on a board). Previous: MVP-3.0 (P1: audit decisions and the Kit 2.0 shopping list; P3: contract 2.5, one added stream `ppg_green`; P4: MAX30001/MAX30003, MAX30101 and ICM-42688-P drivers in the `band-kit2` image, compiled and host-tested against simulated chips; P6, worker side: HRV from the raw Averyn sidecar; `docs/increments/MVP3_0_KIT2.md`; nothing ran on a board). Previous: MVP-2.21 (day-one truth: contract 2.4 `link_start` makes a reconnect a reconnect, the calibration shell reads its input, a boot no longer reports a loss, OTA confirms only after a real window, the battery power path and the T10 kit are documented). MVP-2.20 (arrival truth: the status frame names its firmware, Averyn shows an unavailable battery and a modelled power as such). MVP-2.19 (first power-on: every sensor fault becomes visible and recoverable, the battery is no longer invented on a USB DevKit, a hung task is on the watchdog, and the Averyn pin follows contract 2.3).
+**Last gate:** see `docs/increments/MVP3_5_FIRST_RADIO.md` (local equivalent, no server run) for the result and `docs/increments/MVP2_21_DAY_ONE_TRUTH.md` for the exact
 command sequence and result. MVP-2.18 (acceptance truth fixes: INA219 fallback, CLI arg
 forwarding, G1 report freshness, T08 non-blocking, serial normalisation) is recorded in
 `docs/increments/MVP2_18_ACCEPTANCE_TRUTH_FIXES.md`. MVP-2.17 (acceptance truth: T04b variant binding, soak
@@ -49,14 +49,14 @@ MVP-2.6 (readiness governance) is recorded in
   the measurement (a fresh gate report, a parsed boot log), not from an exit
   code; per-unit profiles are written and verified by one command.
 - Firmware: band-full, band-core, **band-bench**, **band-bench-ad0**, **band-kit2**,
-  band-full+RR and band-product: seven profiles in the CI step (`band-kit2` is new in MVP-3.0). The bench image is the
+  **band-sim**, band-full+RR and band-product: eight profiles in the CI step (`band-kit2` is new in MVP-3.0, `band-sim` in MVP-3.5). The bench image is the
   core smoke-kit profile with the factory shell enabled; `band-bench-ad0` is
   the same profile for an AD0-high (0x69) IMU; the product image does **not**
   register the raw research service.
 - Host path: raw-frame parity, research service, XDF/FIT conformance, SDK and
   backend suites; C host gate with zero skips (204 passed / 0 skipped on the
   Windows host in MVP-2.14, and 204 / 0 in the Linux `ci-local` replay;
-  `AGENTS.md` defines the 14 host-C modules and the separate compiled-parser
+  `AGENTS.md` defines the 15 host-C modules and the separate compiled-parser
   gate).
 - Per-unit calibration is bound to the DIS serial, versioned (v3) and
   records instrument, firmware, uncertainty and noise. The flashed-config gate
@@ -111,12 +111,18 @@ MVP-2.6 (readiness governance) is recorded in
 - Radio stalls (MVP-3.4), **on the host only**: every raw stream keeps five seconds while the stack refuses its frames, longer than
   the 4 s after which the link is declared lost; a longer stall is a counted hole in its own place (host C test of the service).
 
+- Simulated band (MVP-3.5), **on the host only**: the samples of `band-sim`, polled like the scheduler does, go through the C radio
+  service, the SDK decoder and the Averyn report and come out as 75 bpm in every light with nothing lost. The hosts refuse that image as
+  evidence.
+
 - Soak recording (MVP-3.2): the real LabRecorderCLI 1.18.1 on this host, driven by the validator with a synthetic
   band in real time; not with a radio, and not for six hours.
 
 ## What is not proven
 
 - No physical sensor, board, BLE link or phone has been exercised.
+- Whether the ATT MTU, asked by both the band and the phone, makes some Androids reconnect in a loop (read in the code, to be counted on
+  the board: `FIRST_HARDWARE_DAY.md` §2c, step 7).
 - Averyn iOS on contract 2.4: written for Android, the backend and the web; iOS needs a Mac (Averyn #243).
 - Real NimBLE long-read of the JSON readback (the host uses stubs). It now fits the 512 bytes of an ATT attribute; before MVP-3.2 it did not.
 - Human data: no session has been recorded with consent yet. How large an ECG is on a single forearm is unknown.

@@ -48,8 +48,27 @@ def test_the_contract_fixture_goes_through(tmp_path: Path) -> None:
     assert report["streams"]["ppg"]["frames"] > 0
 
 
+def test_the_zip_made_on_the_phone_goes_through_too(tmp_path: Path) -> None:
+    """Averyn #339 exports without the server, and keeps the phone's own file names."""
+    fixtures = ROOT / "contracts" / "fixtures"
+    export = _export(
+        tmp_path,
+        {
+            f"synapse/{ACTIVITY}.synapse.bin": (fixtures / "session_60s.synapse.bin").read_bytes(),
+            f"synapse/{ACTIVITY}.synapse-raw.bin": (
+                fixtures / "session_60s.synapse-raw.bin"
+            ).read_bytes(),
+        },
+    )
+    out = tmp_path / "out"
+    assert main([str(export), "--out", str(out)]) == 0
+    assert sorted(p.name for p in out.iterdir()) == [f"{ACTIVITY}.json", f"{ACTIVITY}.md"]
+
+
 def test_a_hostile_entry_name_writes_nothing(tmp_path: Path) -> None:
-    export = _export(tmp_path, {"synapse/../../evil.raw.bin": b"x", "synapse/a/b.raw.bin": b"x"})
+    export = _export(
+        tmp_path, {"synapse/../../evil.raw.bin": b"x", "synapse/a/b.synapse-raw.bin": b"x"}
+    )
     out = tmp_path / "out"
     assert main([str(export), "--out", str(out)]) == 1
     assert not out.exists()

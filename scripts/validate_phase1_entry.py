@@ -106,6 +106,7 @@ VARIANT_IMU_ADDR: dict[str, int] = {
     "band-bench": 0x68,
     "band-bench-ad0": 0x69,
     "band-kit2": 0x68,
+    "band-sim": 0x68,
     "band-full": 0x68,
     "band-full+RR": 0x68,
     "band-product": 0x68,
@@ -157,6 +158,9 @@ def expected_imu_address(bring: dict[str, object], imu_cfg: dict[str, object]) -
 
 
 KIT2_VARIANT = "band-kit2"
+# The Kit 2.0 firmware with simulated sensors: a board alone, to try the radio and the hosts.
+SIM_VARIANT = "band-sim"
+KIT2_LAYOUT = frozenset({KIT2_VARIANT, SIM_VARIANT})
 
 
 def streams_for_variant(variant: str, streams: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -166,7 +170,7 @@ def streams_for_variant(variant: str, streams: list[dict[str, Any]]) -> list[dic
     and the MAX30101 adds the green LED: a MAG outlet would stay empty and fail the gates on a
     healthy band, and the green samples would have nowhere to go.
     """
-    if variant != KIT2_VARIANT:
+    if variant not in KIT2_LAYOUT:
         return streams
     ppg = next(s for s in streams if s["name"] == "SYNAPSE_PPG_T0")
     green = ppg | {
@@ -1521,7 +1525,7 @@ class Phase1Validator:
             "accel_hz": int(
                 imu_cfg[
                     "gyro_sensor_odr_hz"
-                    if expected_build_variant(bring) == KIT2_VARIANT
+                    if expected_build_variant(bring) in KIT2_LAYOUT
                     else "accel_sensor_odr_hz"
                 ]
             ),
@@ -1598,6 +1602,26 @@ class Phase1Validator:
                             else int(record[key])
                         )
         return result
+
+    def _sensors_are_real_gate(self) -> list[ValidationGateResult]:
+        """Simulated sensors fail the run, whatever the config requires; no gate on a real kit.
+
+        The board, and so the serial, is the one of the real kit: without this a simulated run would
+        be evidence for it. What the band says counts as much as what the PC was told.
+        """
+        observed = str((self.device_config_readback or {}).get("build_variant") or "")
+        selected = str(self.config["bringup"].get("firmware", {}).get("build_variant") or "")
+        if SIM_VARIANT not in (observed, str(_expand_env_vars(selected)).strip()):
+            return []
+        return [
+            ValidationGateResult(
+                "sensors_are_real",
+                False,
+                SIM_VARIANT,
+                "a kit with sensors",
+                "the samples are simulated: this run tries the radio and the PC, it measures nothing",
+            )
+        ]
 
     def _flashed_config_gate(self) -> ValidationGateResult:
         readback = self.device_config_readback
@@ -2103,6 +2127,8 @@ class Phase1Validator:
         # The pod's own boot-time configuration and the four cardiac rows the
         # SOP says gate G1. On a synthetic run these are N/A, never free passes.
         gates.append(self._flashed_config_gate())
+        if self.live_hardware:
+            gates.extend(self._sensors_are_real_gate())
         gates.extend(self._cardiac_gates())
 
         return gates

@@ -26,7 +26,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from scripts.bench_suite import expected_build_variant  # noqa: E402
+from scripts.bench_suite import SIM_VARIANT, expected_build_variant  # noqa: E402
 
 DEFAULT_EVIDENCE = ROOT / "evidence"
 DEFAULT_GATE_REPORT = ROOT / "data" / "live_validation" / "gate_report.json"
@@ -314,6 +314,8 @@ def evaluate(evidence_dir: Path, gate_report: Path, config: Path) -> dict[str, A
     rows: list[dict[str, Any]] = [_report_row(report, now)]
     serials: set[str] = _serials(report)
     variant, skipped = _not_applicable(config)
+    if variant == SIM_VARIANT:
+        rows.append(_row("SENSORS", "FAIL", f"{variant}: simulated sensors", "config", True))
     for test_id in sorted(skipped):
         rows.append(_row(test_id, "N/A", f"does not apply to {variant}", "config", False))
 

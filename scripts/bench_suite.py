@@ -315,6 +315,8 @@ def _report_verdict(
         "artifact_hash_ok": artifact_hash_ok,
         "report_timestamp": report.get("timestamp") or report.get("generated_at"),
         "timestamp_ok": timestamp_ok,
+        # The validator writes this gate only for a band with simulated sensors.
+        "sensors_are_real": _named_gate(report, "sensors_are_real") is None,
     }
     passed = (
         details["fresh"]
@@ -328,6 +330,7 @@ def _report_verdict(
         and artifact_file_exists is not False
         and artifact_hash_ok is not False
         and timestamp_ok is not False
+        and details["sensors_are_real"]
     )
     return verdict(passed, "the SOP gate report of THIS run is live and PASS", details)
 
@@ -515,10 +518,12 @@ VARIANT_IMU_ADDR: dict[str, int] = {
     "band-bench": 0x68,
     "band-bench-ad0": 0x69,
     "band-kit2": 0x68,
+    "band-sim": 0x68,
     "band-full": 0x68,
     "band-full+RR": 0x68,
     "band-product": 0x68,
 }
+SIM_VARIANT = "band-sim"  # simulated sensors: no row of G1 can rest on it
 
 
 def expected_build_variant(bring: dict[str, object]) -> str:
@@ -770,7 +775,7 @@ def config_readback(  # noqa: PLR0915 - one attempt loop plus one field check pe
     long_enough = payload_length >= MIN_READBACK_BYTES
     passed = (
         succeeded and not missing and serial_ok and serial_match and variant_match and long_enough
-    )
+    ) and observed_variant.lower() != SIM_VARIANT
     details: dict[str, Any] = {
         "serial": serial,
         "address": address,

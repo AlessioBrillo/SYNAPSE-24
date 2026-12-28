@@ -72,7 +72,7 @@ esp_err_t synapse_signal_quality_process(const sensor_sample_t *sample) {
     bool ppg_new = false, imu_new = false;  // processors emit 10 Hz / 1 Hz, not per sample
     switch (sample->type) {
     case SENSOR_TYPE_PPG:
-        (void)ppg_max30102_get_sqi(&feed_sqi);
+        (void)PPG_DRV(get_sqi)(&feed_sqi);
         ppg_new = ppg_processor_process_sample(sample->data.ppg.red, sample->data.ppg.ir,
                                                sample->timestamp_us, &feed_sqi, NULL) == ESP_OK;
         triage_features_push_ppg_ir(sample->data.ppg.ir);
@@ -93,7 +93,7 @@ esp_err_t synapse_signal_quality_process(const sensor_sample_t *sample) {
     
     // Process PPG quality
     ppg_sqi_result_t sqi_result;
-    if (ppg_new && ppg_max30102_get_sqi(&sqi_result) == ESP_OK) {
+    if (ppg_new && PPG_DRV(get_sqi)(&sqi_result) == ESP_OK) {
         // Get PPG features from processor
         ppg_features_t ppg_feat;
         if (ppg_processor_get_latest(&ppg_feat) == ESP_OK && ppg_feat.valid) {

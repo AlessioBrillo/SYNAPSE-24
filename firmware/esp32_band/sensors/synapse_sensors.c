@@ -182,13 +182,13 @@ static void ecg_deinit_wrap(void *ctx) {
     (void)ECG_DRV(deinit)(ctx);
 }
 static void ppg_init_wrap(void *ctx) {
-    note_init(SENSOR_TYPE_PPG, "PPG", ppg_max30102_init((const ppg_max30102_config_t *)ctx));
+    note_init(SENSOR_TYPE_PPG, "PPG", PPG_DRV(init)((const ppg_max30102_config_t *)ctx));
 }
 static esp_err_t ppg_read_wrap(sensor_sample_t *sample, void *ctx) {
-    return ppg_max30102_read(sample, ctx);
+    return PPG_DRV(read)(sample, ctx);
 }
 static void ppg_deinit_wrap(void *ctx) {
-    (void)ppg_max30102_deinit(ctx);
+    (void)PPG_DRV(deinit)(ctx);
 }
 static void imu_init_wrap(void *ctx) {
     note_init(SENSOR_TYPE_IMU, "IMU", IMU_DRV(init)((const IMU_DRV(config_t) *)ctx));
@@ -258,7 +258,7 @@ bool synapse_sensors_ecg_signal_stuck(void) {
 }
 
 uint32_t synapse_sensors_ppg_skipped(void) {
-    return ppg_max30102_skipped_samples();
+    return PPG_DRV(skipped_samples)();
 }
 
 uint32_t synapse_sensors_dropped_samples(void) {
@@ -368,7 +368,7 @@ esp_err_t synapse_sensors_init(void) {
 #if defined(CONFIG_SYNAPSE_KIT2)
         // The rate of the POLL: the chip samples at 500 Hz by itself and a poll empties its FIFO.
         .sampling_rate_hz = ECG_MAX3000X_POLL_HZ,
-        .has_more = ecg_max3000x_has_more,
+        .has_more = ECG_DRV(has_more),
 #else
         .sampling_rate_hz = 500,
 #endif
@@ -388,8 +388,8 @@ esp_err_t synapse_sensors_init(void) {
         .sampling_rate_hz = synapse_ppg_rate_hz(hw_cfg.ppg_sample_rate),
         .init = ppg_init_wrap,
         .read = ppg_read_wrap,
-        .has_more = ppg_max30102_has_more,
-        .take_lost = ppg_max30102_take_lost,
+        .has_more = PPG_DRV(has_more),
+        .take_lost = PPG_DRV(take_lost),
         .deinit = ppg_deinit_wrap,
         .user_ctx = &g_sensors.ppg_config,
         .task_handle = NULL

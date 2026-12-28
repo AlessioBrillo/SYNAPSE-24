@@ -99,6 +99,7 @@ def build(
     c_sources: list[Path],
     cpp_sources: list[Path] | None = None,
     extra_includes: list[str] | None = None,
+    defines: list[str] | None = None,
 ) -> Path:
     """Compile sources into one shared library with -Wall -Wextra (-Werror for C).
 
@@ -115,6 +116,7 @@ def build(
         extra_includes: Additional ``-I`` paths for sources whose headers live
             outside ``firmware/common`` (the band-local ``sensors/``, ``ble/``
             directories, whose drivers are gated by the same host gate).
+        defines: ``-D`` symbols of the build under test (a Kconfig flag).
     """
     cpp_sources = cpp_sources or []
     cc = _find("gcc", "cc", "clang")
@@ -129,6 +131,7 @@ def build(
     out_dir.mkdir(parents=True, exist_ok=True)
     inc = [f"-I{STUBS}", f"-I{COMMON / 'sensors'}", f"-I{COMMON / 'triage'}"]
     inc += [f"-I{path}" for path in (extra_includes or [])]
+    inc += [f"-D{name}" for name in (defines or [])]
     objs: list[str] = []
     jobs = [(cc, "-std=c99", ["-Werror"], src) for src in c_sources]
     jobs += [(cxx, "-std=c++17", ["-Wno-unused-variable"], src) for src in cpp_sources]

@@ -27,6 +27,9 @@ as corrupted data rather than as a broken build.
 > (`--soak-rehearsal` does not need the recorder: it writes a marked
 > synthetic spool, and its output is never G1 evidence.)
 
+> **Only the board has arrived?** Do not wait: `FIRST_HARDWARE_DAY.md` §2c tries the radio, the PC, the phone and the soak with the
+> image `band-sim` (simulated sensors, 75 bpm). It closes no row of G1.
+
 ## Safety — read before touching an electrode
 
 This rig is a research prototype, **not a medical device**, and it is built from
@@ -371,8 +374,8 @@ uv run python scripts/validate_phase1_entry.py --live-hardware \
    uv run python scripts/g1_measure.py ecg <capture.xdf>
    ```
 
-3. Placement A again, 10 minutes, seated **outdoors**, this time recorded with **Averyn on Android** (consents
-   `signal_quality` and `raw_signals`; why outdoors: §3c). Export the account from Averyn and compare the report with the strap (§3c).
+3. Placement A again, 10 minutes, seated, this time recorded with **Averyn on Android** (consents
+   `signal_quality` and `raw_signals`; given on the phone; activity type "Indoor": §3c). Export the account from Averyn and compare the report with the strap (§3c).
 4. Placement B, 5 minutes, same command as step 2. It passes nothing and fails nothing: write down beats found, `r_wave_uv`
    and `noise_uv`, and compare them with A. Those numbers decide where the electrodes of a band can go.
 
@@ -457,10 +460,11 @@ Not part of Kit 2.0, which is one pod (decision D4): T10 is reported as N/A. The
 
 Averyn stores the raw band frames and does not analyse them yet. Until it calls the worker by itself, the bridge is manual:
 
-0. Record **outdoors, in view of the sky**. Averyn connects to the band only when its recording starts, and the recording starts at
-   the first satellite fix within 50 m: indoors it can wait for ever and store nothing. Count the ten minutes from the moment
-   the app shows that it is recording, not from the tap on Start.
-1. In Averyn, export your account and save the zip on this PC.
+0. Use an Averyn build from `main` at `d9b81ca` or later. Choose the band in Settings › Sensors, give the consents in Settings ›
+   Health data from sensors, and record with the activity type **Indoor**: it starts at once. Every other type waits for a
+   satellite fix within 50 m and stores nothing until then.
+1. Export from Averyn and save the zip on this PC: the account export of the web site, or the zip the Android app writes from its
+   settings with everything recorded on the phone (no upload needed).
 2. ```bash
    uv run python scripts/averyn_report.py export.zip --out data/sessions/averyn
    ```

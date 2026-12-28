@@ -13,7 +13,7 @@
 # use ${ENV_VAR} expansion.
 #
 # Canonical firmware: firmware/esp32_band (band-kit2 for G1; also band-bench, band-core,
-# band-full, band-full+RR and band-product).
+# band-sim, band-full, band-full+RR and band-product).
 # The former esp32_tier0 / esp32_head / esp32_forearm apps are archived; the
 # shared library firmware/common/ is retained and is used by this firmware.
 # =====================================================================

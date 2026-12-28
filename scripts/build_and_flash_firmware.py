@@ -78,6 +78,14 @@ class FirmwareBuilder:
             "sdkconfig.defaults.kit2",
             "sdkconfig.defaults",
         ],
+        # The board alone: Kit 2.0 firmware with a known signal instead of the sensors. Never evidence.
+        "band-sim": [
+            "sdkconfig.defaults.core",
+            "sdkconfig.defaults.bench",
+            "sdkconfig.defaults.kit2",
+            "sdkconfig.defaults.sim",
+            "sdkconfig.defaults",
+        ],
         "band-full": [],
         # CI builds band-full with this overlay too (CONFIG_SYNAPSE_RR_ENABLE=y):
         # the experiment must be flashable, not just compile in the pipeline.

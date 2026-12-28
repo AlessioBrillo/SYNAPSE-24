@@ -117,10 +117,10 @@ static void run_self_test(st_report_t *r, const char *name, uint8_t health_bit, 
 
 static void step_self_tests(st_report_t *r)
 {
-    run_self_test(r, "selftest_ppg", SENSOR_TYPE_PPG, true, ppg_max30102_self_test);
+    run_self_test(r, "selftest_ppg", SENSOR_TYPE_PPG, true, PPG_DRV(self_test));
     run_self_test(r, "selftest_imu", SENSOR_TYPE_IMU, true, IMU_DRV(self_test));
 #if defined(CONFIG_SYNAPSE_KIT2)
-    run_self_test(r, "selftest_ecg", SENSOR_TYPE_ECG, true, ecg_max3000x_self_test);
+    run_self_test(r, "selftest_ecg", SENSOR_TYPE_ECG, true, ECG_DRV(self_test));
 #endif
 #if defined(CONFIG_SYNAPSE_FEATURE_TEMPERATURE)
     if (synapse_sensors_temperature_ok()) {

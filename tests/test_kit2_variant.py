@@ -32,7 +32,7 @@ def test_a_kit2_band_has_green_and_no_magnetometer() -> None:
     assert channel_meta(green["type"], 1) == (["PPG_Green"], ["a.u."])
 
 
-@pytest.mark.parametrize("variant", sorted(set(VARIANT_IMU_ADDR) - {"band-kit2"}))
+@pytest.mark.parametrize("variant", sorted(set(VARIANT_IMU_ADDR) - {"band-kit2", "band-sim"}))
 def test_the_other_variants_keep_their_outlets(variant: str) -> None:
     assert streams_for_variant(variant, STREAMS) == STREAMS
 
