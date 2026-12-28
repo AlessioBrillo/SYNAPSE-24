@@ -30,11 +30,22 @@ product image: encryption makes it possible there, and opening it is a separate 
 - Host only: every characteristic of the compiled raw service table asks for encryption, the BOOT logic fires once per press, and the PC
   helper pairs before anything else. The consumer table and the key store are checked in the source, not executed.
 - Read in the NimBLE source of ESP-IDF v5.5.5, not observed: the refusal when the store is full, the wildcard delete, the restored keys.
+- Reported by the Averyn session, not checked here: Averyn and a virtual band with these rules pair once and reconnect encrypted on an
+  Android 14 emulator. After the band's keys were cleared, each connection stalled for about 33 s until Android dropped its old key.
 - Not proven: everything that needs a radio. `FIRST_HARDWARE_DAY.md` §2c, steps 3 to 6.
 
 ## Gate
 
-GATE_PLACEHOLDER
+Windows host, 2026-12-28. This is the local equivalent, not a server run: the Woodpecker server does not start for this repository.
+
+- Suite in blocks, MIT-BIH and Sleep-EDF baselines included: **2027 passed, 21 skipped** (TensorFlow, real dataset downloads, one
+  unwritten test, Windows paths), coverage 85.3 %. One block ran out of time on the loaded PC and passed when split.
+- SDK: 74 passed, 88 %. Onboarding scripts: 188 passed, 80.2 % (the limit is 80).
+- Host C gate, 15 modules: 245 passed, **0 skipped**; parser group: 9 passed, 0 skipped.
+- ruff, mypy, contract, interface and baseline checks, the dry run: green.
+- **All eight firmware profiles compile** (ESP-IDF v5.5.5) with their configuration regenerated; one place for a phone in
+  `band-product`, three in the others.
+- `check_averyn_pin.py` reports two files in drift (`gatt_v2.json` and its vectors), as it must until Averyn re-pins to 2.6.
 
 ## Debt carried
 

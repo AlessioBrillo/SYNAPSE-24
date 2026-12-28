@@ -172,7 +172,7 @@ apply the record before any recording.
 > once per PC or phone. A bench image has three places, a product image one; a further device is refused.
 > **Start again:** hold the board's **BOOT** button for 5 s *with the band running* (at power-on the same button starts the
 > flash downloader). The log says `every paired phone forgotten: restarting`. Then remove the band from the Bluetooth settings of the
-> PC and of the phone too: a side that still holds an old key fails to connect.
+> PC and of the phone too: a side that still holds an old key stalls or fails to connect.
 > Erasing the flash also erases the keys (`erase-flash`; a plain flash does not).
 > **If pairing itself is the suspect**, build once with `CONFIG_SYNAPSE_BLE_ENCRYPTION=n` (menuconfig, bench images only) and compare.
 > The boot log then says `LINK NOT ENCRYPTED`, and nobody may wear that band.
