@@ -82,7 +82,11 @@ class BumblePeripheral:
         self.device = Device.with_hci(NAME, Address(ADDRESS), hci.source, hci.sink)
         self.device.keystore = JsonKeyStore(None, str(keys)) if keys else MemoryKeyStore()
         self.device.pairing_config_factory = lambda _: PairingConfig(
-            sc=True, mitm=False, bonding=True
+            sc=True,
+            mitm=False,
+            bonding=True,
+            # the address it advertises, as on the board: with another one the phone never finds it again
+            identity_address_type=PairingConfig.AddressType.RANDOM,
         )
         for service in dict.fromkeys(c.service for c in table):
             chars = [self._make(c) for c in table if c.service == service]
