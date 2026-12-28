@@ -13,6 +13,7 @@
 #include <assert.h>
 #include "sdkconfig.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "esp_nimble_hci.h"
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
@@ -25,6 +26,7 @@
 #include "synapse_hr_measurement.h"
 #include "ble_gatt_server_priv.h"
 #include "ble_research_service.h"
+#include "synapse_link_security.h"
 #include "synapse_contract_generated.h"
 #if defined(CONFIG_SYNAPSE_FEATURE_PROVISIONING)
 #include "synapse_provisioning.h"
@@ -687,7 +689,8 @@ static const struct ble_gatt_svc_def gatt_svr_svcs[] = {
             {
                 .uuid = &CFG_UUID.u,
                 .access_cb = cfg_access,
-                .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_ENC,
+                .flags = BLE_GATT_CHR_F_READ | SYNAPSE_READ_ENC | BLE_GATT_CHR_F_WRITE |
+                         BLE_GATT_CHR_F_WRITE_ENC,
             },
             {
                 .uuid = &PROV_UUID.u,
@@ -696,35 +699,86 @@ static const struct ble_gatt_svc_def gatt_svr_svcs[] = {
                 // Provisioning commands (COMMIT, FACTORY_RESET...) need an encrypted link: the
                 // central must pair first (LE Secure Connections, Just Works: it keeps a passive
                 // eavesdropper out; MITM protection needs an I/O capability the band does not have).
-                .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_ENC | BLE_GATT_CHR_F_NOTIFY,
+                .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_ENC | BLE_GATT_CHR_F_NOTIFY |
+                         SYNAPSE_NOTIFY_ENC,
             },
             {
                 .uuid = &FEAT2_UUID.u,
                 .access_cb = feat2_access,
                 .val_handle = &s_feat2_handle,
-                .flags = BLE_GATT_CHR_F_NOTIFY,
+                .flags = BLE_GATT_CHR_F_NOTIFY | SYNAPSE_NOTIFY_ENC,
             },
             {
                 .uuid = &STATUS_UUID.u,
                 .access_cb = status_access,
                 .val_handle = &s_status_handle,
-                .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_NOTIFY,
+                .flags = BLE_GATT_CHR_F_READ | SYNAPSE_READ_ENC | BLE_GATT_CHR_F_NOTIFY |
+                         SYNAPSE_NOTIFY_ENC,
             },
             {
                 .uuid = &META_UUID.u,
                 .access_cb = meta_access,
-                .flags = BLE_GATT_CHR_F_READ,
+                .flags = BLE_GATT_CHR_F_READ | SYNAPSE_READ_ENC,
             },
             {
                 .uuid = &CTL_UUID.u,
                 .access_cb = ctl_access,
-                .flags = BLE_GATT_CHR_F_WRITE,
+                .flags = BLE_GATT_CHR_F_WRITE | SYNAPSE_WRITE_ENC,
             },
             {0},
         },
     },
     {0},
 };
+
+// --- pairing ---------------------------------------------------------------------
+
+// Defined by NimBLE's NVS store, declared by none of its headers.
+void ble_store_config_init(void);
+
+static ble_store_write_fn *s_store_write;
+static ble_store_delete_fn *s_store_delete;
+
+// Subscriptions are not kept with the bond. Restored ones would start the streams before the app
+// listens (it would miss link_start) and after a consent was withdrawn: a client subscribes on
+// every connection. It also spares the flash a dozen writes per connection.
+static int store_write(int type, const union ble_store_value *val) {
+    return type == BLE_STORE_OBJ_TYPE_CCCD ? 0 : s_store_write(type, val);
+}
+
+static int store_delete(int type, const union ble_store_key *key) {
+    // One subscription ended: nothing to delete, and an error here would fail the client's write.
+    // A wildcard (handle 0) goes through and answers ENOENT, which ends NimBLE's "delete all" loops.
+    if (type == BLE_STORE_OBJ_TYPE_CCCD && key->cccd.chr_val_handle != 0) return 0;
+    return s_store_delete(type, key);
+}
+
+// The store is full: refuse the new phone. NimBLE's own handler would forget the oldest one,
+// so a stranger could push the owner out.
+static int store_status(struct ble_store_status_event *event, void *arg) {
+    (void)event; (void)arg;
+    ESP_LOGW(BLE_TAG, "pairing refused: %d phone(s) already paired. Hold BOOT for 5 s to forget them",
+             CONFIG_BT_NIMBLE_MAX_BONDS);
+    return BLE_HS_ESTORE_CAP;
+}
+
+static void forget_phones(struct ble_npl_event *ev) {
+    (void)ev;
+    const int rc = ble_store_clear();
+    if (rc != 0) {
+        ESP_LOGE(BLE_TAG, "could not forget the paired phones: %d", rc);
+        return;
+    }
+    ESP_LOGW(BLE_TAG, "every paired phone forgotten: restarting");
+    esp_restart();  // also drops the live link and the controller's resolving list
+}
+
+void synapse_ble_gatt_forget_phones(void) {
+    // On the host task: the store is NimBLE's.
+    static struct ble_npl_event ev;
+    ble_npl_event_init(&ev, forget_phones, NULL);
+    ble_npl_eventq_put(nimble_port_get_dflt_eventq(), &ev);
+}
 
 // --- GAP -----------------------------------------------------------------------
 
@@ -828,6 +882,20 @@ static int gap_event_cb(struct ble_gap_event *event, void *arg) {
         synapse_research_service_handle_subscribe(event->subscribe.attr_handle,
                                                   event->subscribe.cur_notify);
         return 0;
+    case BLE_GAP_EVENT_ENC_CHANGE:
+        if (event->enc_change.status == 0) ESP_LOGI(BLE_TAG, "Link encrypted");
+        else ESP_LOGW(BLE_TAG, "Encryption failed: %d", event->enc_change.status);
+        return 0;
+    case BLE_GAP_EVENT_REPEAT_PAIRING: {
+        // The phone forgot the band and pairs again. Reached only with a free place in the store:
+        // a full one (always, for the owner of a product band) has already refused.
+        struct ble_gap_conn_desc desc;
+        if (ble_gap_conn_find(event->repeat_pairing.conn_handle, &desc) != 0) {
+            return BLE_GAP_REPEAT_PAIRING_IGNORE;
+        }
+        ble_store_util_delete_peer(&desc.peer_id_addr);
+        return BLE_GAP_REPEAT_PAIRING_RETRY;
+    }
     case BLE_GAP_EVENT_MTU:
         g_mtu = event->mtu.value;
         synapse_research_service_set_mtu(event->mtu.value);
@@ -986,7 +1054,19 @@ esp_err_t synapse_ble_gatt_init(void) {
     ble_hs_cfg.sm_io_cap = BLE_SM_IO_CAP_NO_IO;
     ble_hs_cfg.sm_sc = 1;       // LE Secure Connections
     ble_hs_cfg.sm_mitm = 0;     // no I/O to confirm with: Just Works
-    ble_hs_cfg.sm_bonding = 0;  // no key store is initialised: pair per connection
+    ble_hs_cfg.sm_bonding = 1;
+    // The identity key lets the band recognise a phone that changes its radio address.
+    ble_hs_cfg.sm_our_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
+    ble_hs_cfg.sm_their_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
+    ble_store_config_init();
+    s_store_write = ble_hs_cfg.store_write_cb;
+    s_store_delete = ble_hs_cfg.store_delete_cb;
+    ble_hs_cfg.store_write_cb = store_write;
+    ble_hs_cfg.store_delete_cb = store_delete;
+    ble_hs_cfg.store_status_cb = store_status;
+#if !defined(CONFIG_SYNAPSE_BLE_ENCRYPTION)
+    ESP_LOGW(BLE_TAG, "LINK NOT ENCRYPTED: bench build, nobody may wear this band");
+#endif
 
     ble_svc_gap_init();
     ble_svc_gatt_init();

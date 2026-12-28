@@ -24,6 +24,8 @@
 // IDF 5.x: including only esp_efuse.h leaves the call undeclared.
 #include "esp_mac.h"
 #include "nvs_flash.h"
+#include "driver/gpio.h"
+#include "synapse_link_security.h"
 #include "esp_ota_ops.h"
 #include "esp_app_desc.h"
 #include "esp_partition.h"
@@ -416,6 +418,12 @@ void app_main(void)
 #if defined(CONFIG_SYNAPSE_RR_ENABLE)
     synapse_rr_init(&s_rr);
 #endif
+    // BOOT, held with the band running, forgets the paired phones. Not at power-on: there it
+    // starts the ROM downloader.
+    const gpio_config_t boot_btn = {
+        .pin_bit_mask = 1ULL << GPIO_NUM_0, .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE};
+    ESP_ERROR_CHECK(gpio_config(&boot_btn));
+    int64_t boot_down_us = 0;
     ESP_LOGI(TAG, "Entering main loop");
     // Subscribe this task to the task watchdog only now: the boot above can legitimately take longer
     // than its timeout (CONFIG_ESP_TASK_WDT_TIMEOUT_S). A stuck loop then shows up as a TWDT report
@@ -570,6 +578,9 @@ void app_main(void)
 
         // Process BLE events
         synapse_ble_gatt_process_events();
+        if (synapse_forget_held(&boot_down_us, gpio_get_level(GPIO_NUM_0) == 0, esp_timer_get_time())) {
+            synapse_ble_gatt_forget_phones();
+        }
 
         // Power management tick (self-limited to 1 Hz)
         synapse_power_tick();

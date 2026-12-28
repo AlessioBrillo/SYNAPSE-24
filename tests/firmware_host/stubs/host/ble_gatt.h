@@ -16,6 +16,9 @@ struct ble_gatt_access_ctxt {
 #define BLE_GATT_CHR_F_READ (1 << 1)
 #define BLE_GATT_CHR_F_WRITE (1 << 3)
 #define BLE_GATT_CHR_F_NOTIFY (1 << 4)
+#define BLE_GATT_CHR_F_READ_ENC 0x00000200
+#define BLE_GATT_CHR_F_WRITE_ENC 0x00001000
+#define BLE_GATT_CHR_F_NOTIFY_INDICATE_ENC 0x00008000
 #define BLE_GATT_SVC_TYPE_PRIMARY 1
 
 #define BLE_ATT_ERR_UNLIKELY 1
@@ -28,7 +31,7 @@ struct ble_gatt_chr_def {
     int (*access_cb)(uint16_t conn_handle, uint16_t attr_handle,
                      struct ble_gatt_access_ctxt *ctxt, void *arg);
     void *arg;
-    uint8_t flags;
+    uint32_t flags;
     uint16_t *val_handle;
 };
 

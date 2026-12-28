@@ -21,6 +21,7 @@
 
 #include "ble_research_service.h"
 #include "synapse_raw_frame.h"
+#include "synapse_link_security.h"
 #include "synapse_power.h"
 
 /* The bench walks the GATT tables to assign characteristic handles the way
@@ -44,6 +45,21 @@ int64_t esp_timer_get_time(void) {
 int ble_gatts_count_cfg(const struct ble_gatt_svc_def *s) { (void)s; return 0; }
 
 static uint16_t g_next_handle = 1;
+static int g_open_access;  /* characteristics with an access that needs no encryption */
+
+int bench_open_access(void) { return g_open_access; }
+
+/* The BOOT button of synapse_link_security.h: feeds one poll, 1 = forget the phones now. */
+int bench_forget_poll(int down, int64_t now_us) {
+    static int64_t since;
+    return synapse_forget_held(&since, down != 0, now_us);
+}
+
+static int open_access(uint32_t f) {
+    return ((f & BLE_GATT_CHR_F_READ) && !(f & BLE_GATT_CHR_F_READ_ENC)) ||
+           ((f & BLE_GATT_CHR_F_WRITE) && !(f & BLE_GATT_CHR_F_WRITE_ENC)) ||
+           ((f & BLE_GATT_CHR_F_NOTIFY) && !(f & BLE_GATT_CHR_F_NOTIFY_INDICATE_ENC));
+}
 
 int ble_gatts_add_svcs(const struct ble_gatt_svc_def *svcs) {
     /* Walk the service tables exactly like the real registration path and
@@ -51,6 +67,7 @@ int ble_gatts_add_svcs(const struct ble_gatt_svc_def *svcs) {
      * with the handles the service captured at init. */
     for (; svcs->uuid != NULL; svcs++) {
         for (const struct ble_gatt_chr_def *c = svcs->characteristics; c->uuid != NULL; c++) {
+            g_open_access += open_access(c->flags);
             if (c->val_handle != NULL) {
                 *(c->val_handle) = g_next_handle++;
             }

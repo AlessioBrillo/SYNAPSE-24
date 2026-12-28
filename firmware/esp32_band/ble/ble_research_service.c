@@ -26,6 +26,7 @@
 
 #include "sdkconfig.h"
 #include "ble_research_service.h"
+#include "synapse_link_security.h"
 #include "synapse_contract_generated.h"
 #include "synapse_raw_frame.h"
 #include "synapse_power.h"
@@ -169,55 +170,56 @@ static const struct ble_gatt_svc_def research_svcs[] = {
                 .uuid = &RESEARCH_CHAR_ECG_UUID.u,
                 .access_cb = stream_access,
                 .arg = &s_research.streams[STREAM_ECG],
-                .flags = BLE_GATT_CHR_F_NOTIFY,
+                .flags = BLE_GATT_CHR_F_NOTIFY | SYNAPSE_NOTIFY_ENC,
                 .val_handle = &s_hdl_ecg,
             },
             {
                 .uuid = &RESEARCH_CHAR_PPG_UUID.u,
                 .access_cb = stream_access,
                 .arg = &s_research.streams[STREAM_PPG],
-                .flags = BLE_GATT_CHR_F_NOTIFY,
+                .flags = BLE_GATT_CHR_F_NOTIFY | SYNAPSE_NOTIFY_ENC,
                 .val_handle = &s_hdl_ppg,
             },
             {
                 .uuid = &RESEARCH_CHAR_ACC_UUID.u,
                 .access_cb = stream_access,
                 .arg = &s_research.streams[STREAM_ACC],
-                .flags = BLE_GATT_CHR_F_NOTIFY,
+                .flags = BLE_GATT_CHR_F_NOTIFY | SYNAPSE_NOTIFY_ENC,
                 .val_handle = &s_hdl_acc,
             },
             {
                 .uuid = &RESEARCH_CHAR_GYRO_UUID.u,
                 .access_cb = stream_access,
                 .arg = &s_research.streams[STREAM_GYRO],
-                .flags = BLE_GATT_CHR_F_NOTIFY,
+                .flags = BLE_GATT_CHR_F_NOTIFY | SYNAPSE_NOTIFY_ENC,
                 .val_handle = &s_hdl_gyro,
             },
             {
                 .uuid = &RESEARCH_CHAR_MAG_UUID.u,
                 .access_cb = stream_access,
                 .arg = &s_research.streams[STREAM_MAG],
-                .flags = BLE_GATT_CHR_F_NOTIFY,
+                .flags = BLE_GATT_CHR_F_NOTIFY | SYNAPSE_NOTIFY_ENC,
                 .val_handle = &s_hdl_mag,
             },
             {
                 .uuid = &RESEARCH_CHAR_POWER_UUID.u,
                 .access_cb = stream_access,
                 .arg = &s_research.streams[STREAM_POWER],
-                .flags = BLE_GATT_CHR_F_NOTIFY,
+                .flags = BLE_GATT_CHR_F_NOTIFY | SYNAPSE_NOTIFY_ENC,
                 .val_handle = &s_hdl_power,
             },
             {
                 .uuid = &RESEARCH_CHAR_SYNC_UUID.u,
                 .access_cb = sync_access,
-                .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_WRITE,
+                .flags = BLE_GATT_CHR_F_READ | SYNAPSE_READ_ENC | BLE_GATT_CHR_F_WRITE |
+                         SYNAPSE_WRITE_ENC,
                 .val_handle = &s_hdl_sync,
             },
             {
                 .uuid = &RESEARCH_CHAR_PPG_GREEN_UUID.u,
                 .access_cb = stream_access,
                 .arg = &s_research.streams[STREAM_PPG_GREEN],
-                .flags = BLE_GATT_CHR_F_NOTIFY,
+                .flags = BLE_GATT_CHR_F_NOTIFY | SYNAPSE_NOTIFY_ENC,
                 .val_handle = &s_hdl_ppg_green,
             },
             {0},

@@ -26,6 +26,18 @@ Il **Data Plane HTTP** descritto sotto è uno strumento di ricerca **locale**: s
 - Il feature v2 richiede un MTU ≥ 30: i client Android devono chiederlo esplicitamente (la band lo chiede a sua volta alla connessione).
 - Il servizio *research* (raw: ECG, PPG, IMU, power) è sottoscritto da Averyn **solo con lo scope di consenso `raw_signals`** (livello L1R, ADR-0030 di Averyn, accettato): è così che si vedono le forme d'onda, e solo in Averyn. Contratto del frame: `contracts/raw_frame_v1.json`; vettori: `contracts/vectors/raw_frame_v1.json`; sessioni sintetiche con risposta attesa: `contracts/fixtures/band_scenarios_v1.json`.
 
+## Dalla 2.5 alla 2.6: il link va cifrato (MVP-3.6)
+
+Nessun layout cambia, ma **un client 2.5 che non sa associarsi non riceve più nulla** dai servizi Synapse. Le regole sono in `gatt_v2.json`, `link_security`.
+
+1. **Tutto il servizio consumer e tutto il servizio research richiedono un link cifrato**: letture, scritture e iscrizioni, compresi `stream_metadata` e la configurazione. Restano aperti battito `0x180D`, batteria `0x180F` e informazioni `0x180A`: senza associazione la band è una normale fascia (L0).
+2. **Come si presenta il rifiuto**: errore ATT `0x05` (Insufficient Authentication) da un telefono sconosciuto, `0x0F` (Insufficient Encryption) da uno già associato il cui link non è ancora cifrato. **La band non avvia mai l'associazione**: la chiede il telefono, quando la persona dà il primo consenso, così chi usa solo il battito non vede richieste.
+3. **LE Secure Connections, Just Works, chiavi conservate** dalle due parti. L'associazione "legacy" è rifiutata.
+4. **Le iscrizioni non sopravvivono alla connessione**, neanche tra dispositivi associati: vanno riscritte ogni volta, dopo la cifratura. Senza iscrizione non parte nulla, quindi un consenso ritirato non lascia stream attivi.
+5. **Posti limitati**: uno nell'immagine prodotto, tre in quelle da banco. Un telefono in più riceve un'associazione fallita. La persona tiene premuto BOOT per 5 secondi a band accesa: la band dimentica tutti e si riavvia.
+6. **Quando solo un lato ha dimenticato**: se la band è stata azzerata, il telefono deve dimenticarla nelle impostazioni Bluetooth e riassociarsi; se è il telefono ad averla dimenticata e i posti sono pieni, serve BOOT.
+7. **Nuovi sha256** (LF): `gatt_v2.json` `4ea8204b…f0aa`, `vectors/consumer_v2.json` `f65207da…dbf9` (cambia solo la versione), `raw_frame_v1.json` `58f8984b…7e6c`, `vectors/raw_frame_v1.json` `cd1f5362…ef7e` (questi due invariati). Fixture invariate.
+
 ## Dalla 2.4 alla 2.5: solo un'aggiunta (MVP-3.0, Kit 2.0)
 
 **Un client 2.4 continua a funzionare senza modifiche**, anche con il Kit 2.0. Il re-pin serve solo a ricevere il canale verde.
@@ -33,7 +45,7 @@ Il **Data Plane HTTP** descritto sotto è uno strumento di ricerca **locale**: s
 1. **Nuovo stream raw `ppg_green`**: id `0x08`, characteristic `A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C7A`, 50 Hz, 1 canale `s32`, conteggi ADC. È il LED verde del MAX30101; ha gli stessi istanti di `ppg` (rosso, IR), che non cambia.
 2. **Uno stream elencato può restare muto**: `stream_metadata` dice com'è fatto uno stream, non che la band abbia il sensore. `mag` tace sul Kit 2.0 (l'ICM-42688-P non ha il magnetometro), `ppg_green` tace sul kit AD8232. Nessun valore finto viene mandato al suo posto.
 3. **ECG**: sempre 500 Hz in µV. Sul Kit 2.0 `timestamp_us` è l'istante all'elettrodo (il ritardo di 32,3 ms del filtro è già tolto) e i campioni hanno la cadenza del quarzo del sensore.
-4. **Nuovi sha256** (LF): `gatt_v2.json` `0bc801da…0d77`, `vectors/consumer_v2.json` `cb8ac2ea…f02c`, `raw_frame_v1.json` `58f8984b…7e6c`. Invariati: `vectors/raw_frame_v1.json` `cd1f5362…ef7e` e tutte le fixture.
+4. **Nuovi sha256** (LF; storico, sono quelli della 2.5): `gatt_v2.json` `0bc801da…0d77`, `vectors/consumer_v2.json` `cb8ac2ea…f02c`, `raw_frame_v1.json` `58f8984b…7e6c`. Invariati: `vectors/raw_frame_v1.json` `cd1f5362…ef7e` e tutte le fixture.
 
 ## Dalla 2.3 alla 2.4: cosa deve fare Averyn al re-pin (MVP-2.21)
 

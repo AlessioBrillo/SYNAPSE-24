@@ -167,27 +167,19 @@ check rest on).
 BLE write is only allowed to *edit*, not to create; `--reboot` makes the band
 apply the record before any recording.
 
-> **On the first bench day stop here: configure over USB only and do not pair the PC.** The band keeps no keys
-> (`sm_bonding = 0`), the PC does: after a pairing it may try to encrypt the next connection with a key the band has
-> forgotten, and the link drops. Not tried on a board. If it happens, remove the band from the PC's Bluetooth settings.
-
-> **PREFLIGHT — pair in the OS before the BLE writes below.** The device-config
-> characteristic is marked `WRITE_ENC`, so `bleak` cannot write it over an
-> unpaired link. Preflight: open the host's Bluetooth settings, pair the band,
-> confirm it shows as paired, and only then run `device_profile.py configure`.
-> **Failure message:** if the write raises a BLE pairing/encryption error (for
-> example `NotPairedError`, "Insufficient Authentication" or ATT error `0x05`),
-> stop; do not edit the config or reflash — pair the band on *this* host and
-> adapter, then repeat. The firmware uses Just Works (`sm_mitm = 0`) with
-> **no bonding** (`sm_bonding = 0`, no key store), so pairing is per connection:
-> a new host or adapter must pair again. The firmware **does not report or
-> verify the link's encryption state** — a successful `device_profile.py verify`
-> proves the NVS record, not a security property. Just Works keeps out a
-> passive eavesdropper but is not MITM-protected and must not be described as a
-> shipped security posture (see `../../compliance/PRIVACY.md`).
+> **Pairing (contract 2.6).** Features, status, raw signals and the device configuration answer only over an encrypted link. The PC
+> tools pair by themselves at the first connection; Windows may show a notification to accept. The band keeps the keys, so it happens
+> once per PC or phone. A bench image has three places, a product image one; a further device is refused.
+> **Start again:** hold the board's **BOOT** button for 5 s *with the band running* (at power-on the same button starts the
+> flash downloader). The log says `every paired phone forgotten: restarting`. Then remove the band from the Bluetooth settings of the
+> PC and of the phone too: a side that still holds an old key stalls or fails to connect.
+> Erasing the flash also erases the keys (`erase-flash`; a plain flash does not).
+> **If pairing itself is the suspect**, build once with `CONFIG_SYNAPSE_BLE_ENCRYPTION=n` (menuconfig, bench images only) and compare.
+> The boot log then says `LINK NOT ENCRYPTED`, and nobody may wear that band.
+> Just Works keeps out whoever only listens. It does not prove which phone is pairing (PDR-02): pair in a place you control.
 
 ```bash
-# Over BLE, with atomic readback verification (OS pairing already done):
+# Over BLE, with atomic readback verification:
 uv run python scripts/device_profile.py configure <serial> --address <ble-addr> \
     --profile profile.json
 # After the reboot signalled by pending_reboot: 1:
@@ -318,7 +310,7 @@ or the IMU against the datasheet self-test (not implemented; the check is a stat
 rest). The registers printed are only those that are safe to read while the band runs: the
 PPG FIFO and interrupt-status registers are never read by the
 dump, because reading them changes the part's state. The BLE report and a switch that needs no
-reflash come with the BLE configuration (contract 2.5).
+reflash come with the BLE configuration (contract 2.6).
 
 ## 2. Confirm the pod is discoverable
 

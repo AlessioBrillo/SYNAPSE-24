@@ -33,6 +33,7 @@ from typing import Any
 
 import numpy as np
 import yaml
+from synapse_device.transport import pair_link
 
 from synapse24.config.loader import _expand_env_vars, load_hardware_config_from_path
 from synapse24.contracts_generated import UUIDS as CONTRACT_UUIDS
@@ -2209,6 +2210,7 @@ class Phase1Validator:
         )
         await self.client.connect()
         self.logger.info("Connected!")
+        await pair_link(self.client)
         await self._read_device_serial()
         await self._read_device_config()
 

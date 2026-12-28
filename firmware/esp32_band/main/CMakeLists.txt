@@ -18,7 +18,7 @@ set(SYNAPSE_MAIN_REQUIRES
     # esp_timer_get_time() for the v2 feature timestamp and the status uptime
     esp_timer)
 # esp_driver_uart: the factory shell reads stdin through the UART driver (synapse_factory_cli.c)
-set(SYNAPSE_MAIN_PRIV_REQUIRES bt nvs_flash esp_driver_uart)
+set(SYNAPSE_MAIN_PRIV_REQUIRES bt nvs_flash esp_driver_uart esp_driver_gpio)
 
 if(EXISTS "${IDF_PATH}/components/efuse")
     list(APPEND SYNAPSE_MAIN_REQUIRES efuse)

@@ -15,4 +15,7 @@
 /* The console UART the factory shell reads (UART0 on the DevKitC-1). */
 #define CONFIG_ESP_CONSOLE_UART_NUM 0
 
+/* On in every image (Kconfig default); the gates check the encrypted tables. */
+#define CONFIG_SYNAPSE_BLE_ENCRYPTION 1
+
 #endif /* STUB_SDKCONFIG_H */

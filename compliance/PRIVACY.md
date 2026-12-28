@@ -15,7 +15,7 @@ This project operates no service and receives no data from you. Whoever deploys 
 | Encryption of LSL streams on the network | **Not implemented** (LSL is unencrypted) |
 | Pseudonymisation of subject identifiers | **Not implemented** in `src/synapse24`; subject IDs are whatever the operator supplies |
 | Consent capture, withdrawal, data-subject export/erasure tooling | **Not implemented** |
-| BLE pairing on encrypted characteristics; bonding persistence | Pairing is required for config/provisioning writes (`BLE_GATT_CHR_F_WRITE_ENC`); `sm_bonding = 0`, no key store, Just Works (`sm_mitm = 0`) — **not a shipped security posture** |
+| BLE pairing on encrypted characteristics; bonding persistence | Every read, write and subscription of the two Synapse services needs an encrypted link (contract 2.6): LE Secure Connections with keys kept in NVS; heart rate, battery and device information stay open. Just Works (`sm_mitm = 0`): the band cannot tell who is pairing. The keys are stored in plain flash. Compiled, **not run on a radio, not a shipped security posture** |
 | Product build raw research service | Disabled in `band-product` (`CONFIG_SYNAPSE_PRODUCT_MODE`); not yet verified on a radio |
 | Cloud ingestion | Not part of this repository's released scope; only design documents exist |
 

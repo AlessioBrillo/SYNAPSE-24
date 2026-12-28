@@ -62,9 +62,9 @@ Serve solo la ESP32-S3 DevKitC-1 N8R8 con il cavo USB. L'immagine **`band-sim`**
 
 1. **Flash.** `uv run python scripts/build_and_flash_firmware.py --variant band-sim --port COM3 --clean --monitor`. Nel log: `[band-sim]`, la riga `SIMULATED sensors`, `stream_ecg`, `stream_ppg` e `stream_imu` in `PASS`, nessun riavvio.
 2. **Memoria.** Dopo 30 s annota `main stack` e `internal heap`: sono i primi numeri veri. Sotto circa 1000 byte lo stack va alzato.
-3. **nRF Connect.** Servizio `A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C70` con otto caratteristiche; versione hardware `band-sim`. Stacca e riconnetti: il primo frame ha `sequence = 0` e il bit 2 di `flags`.
+3. **nRF Connect e associazione.** Senza associarti, il battito `0x2A37` si legge; iscrivendoti a un segnale grezzo il telefono deve chiedere l'associazione, e nel log compare `Link encrypted`. Spegni e riaccendi la scheda: la riconnessione non la richiede più. Poi tieni premuto **BOOT** 5 secondi a band accesa: `every paired phone forgotten: restarting`; dimentica la band anche nel telefono. Servizio `A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C70` con otto caratteristiche; versione hardware `band-sim`. Stacca, riconnetti e iscriviti di nuovo (le iscrizioni non restano): il primo frame ha `sequence = 0` e il bit 2 di `flags`.
 4. **Calibrazione e rilettura.** I comandi del punto 5 di §3, poi `uv run python scripts/bench_suite.py config-readback --serial <serial> --address <indirizzo-ble>`. La riga T04b è `FAIL` per costruzione; nel file in `evidence/` devono esserci `succeeded_on_attempt`, `variant_match: true` e `missing_keys` vuoto: il JSON lungo è arrivato intero.
-5. **PC.** 60 secondi, poi 30 minuti:
+5. **PC.** Alla prima connessione il PC si associa da solo (accetta l'eventuale notifica di Windows). 60 secondi, poi 30 minuti:
 
    `uv run python scripts/bench_suite.py stream --live --manifest <bench.json> --calibration-record <serial>.transport.json --gate-report data/live_validation/sim_stream.json`
 

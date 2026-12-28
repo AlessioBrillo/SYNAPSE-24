@@ -146,12 +146,10 @@ La regola è: **si misura, si scrive nel record, si verifica che la banda legga 
 uv run python scripts/factory_calibrate.py --port COM3 --led 1F,1F --operator "A. Brillo" --instrument "DMM-17" --fw "v1.0.0" --uncertainty 1 --battery 2000 --reboot
 ```
 
-**Il primo giorno fermati alla scrittura USB: non associare il PC e non scrivere via BLE** (`BRINGUP_SOP.md` §0b).
-
-**PREFLIGHT — prima di scrivere via BLE, associa la banda nel sistema operativo** (impostazioni Bluetooth del PC → "Pair"/"Aggiungi dispositivo"). La characteristic del device-config è marcata `WRITE_ENC`: senza pairing il client BLE non può scriverla. Controlla che la banda risulti "pairata" nelle impostazioni, poi esegui il comando. **Se la scrittura fallisce con errore di pairing/autenticazione** (per esempio `NotPairedError`, "Insufficient Authentication" o errore ATT `0x05`), fermati: non modificare config e non rifare il flash; associa la banda su *questo* host e *questo* adapter, poi ripeti. Il firmware usa Just Works (`sm_mitm = 0`) e **nessun bonding** (`sm_bonding = 0`, nessun key store): l'associazione vale per quella connessione, quindi ripetila su ogni host o adapter che scrive il profilo. **Il firmware non riporta né verifica lo stato di cifratura del link**: un `verify` verde prova il record NVS, non una proprietà di sicurezza. Just Works protegge da un ascoltatore passivo, ma non è protezione MITM: non descrivere questa configurazione come una postura di sicurezza definitiva (vedi `../../compliance/PRIVACY.md`).
+**Associazione.** La configurazione, come tutti i segnali, passa solo su un link cifrato. Gli strumenti del PC si associano da soli alla prima connessione; Windows può mostrare una notifica da accettare. Se l'associazione viene rifiutata o la connessione cade subito, tieni premuto **BOOT** per 5 secondi *a band accesa*, rimuovi la band dalle impostazioni Bluetooth del PC e riprova. I dettagli sono in `BRINGUP_SOP.md` §0b.
 
 ```powershell
-# 2. Profilo BLE: ammesso solo su unita gia calibrata via USB, dopo il pairing dell'OS
+# 2. Profilo BLE: ammesso solo su unita gia calibrata via USB, il PC si associa da solo
 uv run python scripts/device_profile.py example > profilo.json
 uv run python scripts/device_profile.py configure SYN-A1B2C3D4E5F6 --address AA:BB:CC:DD:EE:FF --profile profilo.json
 # riavvia la banda, poi:
