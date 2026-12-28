@@ -27,6 +27,7 @@ import uuid
 from collections.abc import Callable
 from functools import reduce
 from operator import or_
+from pathlib import Path
 from typing import Any
 
 from virtual_band_core import (
@@ -305,7 +306,10 @@ async def run_probe(log: Callable[[dict[str, Any]], None]) -> None:
 
 
 async def run_band(
-    scenario: str, log: Callable[[dict[str, Any]], None], transport: str | None = None
+    scenario: str,
+    log: Callable[[dict[str, Any]], None],
+    transport: str | None = None,
+    keys: Path | None = None,
 ) -> None:
     """Play ``scenario`` to whoever connects, until interrupted."""
     session = BandSession(scenario, log=log)
@@ -319,7 +323,7 @@ async def run_band(
     from virtual_band_bumble import BumblePeripheral
 
     async with await open_transport(transport) as hci:
-        await play(BumblePeripheral(build_table(), log, session, hci), session, log)
+        await play(BumblePeripheral(build_table(), log, session, hci, keys), session, log)
 
 
 async def play(band: Any, session: BandSession, log: Callable[[dict[str, Any]], None]) -> None:
@@ -347,6 +351,11 @@ def main(argv: list[str] | None = None) -> int:
         "--transport",
         help="a Bumble transport instead of the PC's radio: android-netsim is the Android emulator",
     )
+    ap.add_argument(
+        "--keys",
+        type=Path,
+        help="with --transport: the file that remembers the paired phones (deleted = a band reset with BOOT)",
+    )
     ap.add_argument("--print-table", action="store_true", help="print the GATT table and exit")
     args = ap.parse_args(argv)
     if args.print_table:
@@ -367,7 +376,11 @@ def main(argv: list[str] | None = None) -> int:
             sink.flush()
 
     try:
-        asyncio.run(run_probe(log) if args.probe else run_band(args.scenario, log, args.transport))
+        asyncio.run(
+            run_probe(log)
+            if args.probe
+            else run_band(args.scenario, log, args.transport, args.keys)
+        )
     except KeyboardInterrupt:
         pass
     finally:

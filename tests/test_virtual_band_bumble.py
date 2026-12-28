@@ -22,7 +22,9 @@ from bumble.controller import Controller  # noqa: E402
 from bumble.core import ProtocolError  # noqa: E402
 from bumble.device import Device, Peer  # noqa: E402
 from bumble.hci import Address  # noqa: E402
+from bumble.keys import MemoryKeyStore  # noqa: E402
 from bumble.link import LocalLink  # noqa: E402
+from bumble.pairing import PairingConfig  # noqa: E402
 from bumble.transport.common import AsyncPipeSink, Transport  # noqa: E402
 
 SET_TIME = bytes([4]) + (1_800_000_000_000).to_bytes(8, "little")
@@ -31,6 +33,11 @@ SET_TIME = bytes([4]) + (1_800_000_000_000).to_bytes(8, "little")
 def _hci(link: LocalLink, name: str) -> Transport:
     controller = Controller(name, link=link)
     return Transport(controller, AsyncPipeSink(controller))
+
+
+def _pairs_like_a_phone(phone: Device) -> None:
+    phone.keystore = MemoryKeyStore()
+    phone.pairing_config_factory = lambda _: PairingConfig(sc=True, mitm=False, bonding=True)
 
 
 async def _band_and_phone(
@@ -48,11 +55,13 @@ async def _band_and_phone(
     player = asyncio.create_task(virtual_band.play(band, session, log.append))
     hci = _hci(link, "phone")
     phone = Device.with_hci("phone", Address("F5:F4:F3:F2:F1:F0"), hci.source, hci.sink)
+    _pairs_like_a_phone(phone)
     await phone.power_on()
     while not any(r["event"] == "advertising" for r in log):
         await asyncio.sleep(0.01)
     peer = Peer(await phone.connect(Address(radio.ADDRESS)))
     if talk:
+        await peer.connection.pair()
         await peer.request_mtu(247)
         await peer.discover_all()
     for c in vb.build_table() if talk else ():
@@ -107,3 +116,60 @@ def test_the_advertising_data_fits_a_legacy_packet_and_names_the_consumer_servic
     packet, response = radio.advertising(table)
     assert max(len(packet), len(response)) <= 31
     assert radio.UUID(table[0].service).to_bytes() in packet
+
+
+async def _refusals(peer: Peer) -> set[str]:
+    """The characteristics that refuse a subscription or a read, by name."""
+    refused = set()
+    for c in vb.build_table():
+        char = peer.get_characteristics_by_uuid(radio.UUID(c.uuid))[0]
+        try:
+            if vb.NOTIFY in c.props:
+                await char.subscribe(lambda _: None)
+            elif vb.READ in c.props:
+                await char.read_value()
+            else:
+                await char.write_value(SET_TIME, with_response=True)
+        except (ProtocolError, ATT_Error):
+            refused.add(c.name)
+    return refused
+
+
+async def _strangers_and_friends(keys: Path) -> list[set[str]]:
+    """What the band refuses to: a new phone, the same one paired, and it again after both restart the link."""
+    link, seen = LocalLink(), []
+    hci = _hci(link, "phone")
+    phone = Device.with_hci("phone", Address("F5:F4:F3:F2:F1:F0"), hci.source, hci.sink)
+    _pairs_like_a_phone(phone)
+    await phone.power_on()
+    for run in range(2):
+        band = radio.BumblePeripheral(
+            vb.build_table(),
+            lambda _: None,
+            vb.BandSession("clean"),
+            _hci(link, f"band{run}"),
+            keys,
+        )
+        await band.start()
+        connection = await phone.connect(Address(radio.ADDRESS))
+        peer = Peer(connection)
+        await peer.discover_all()
+        if run == 0:
+            seen.append(await _refusals(peer))
+            await connection.pair()
+        else:
+            await connection.encrypt()  # with the stored keys: nobody pairs again
+        seen.append(await _refusals(peer))
+        band.drop_link()
+        await asyncio.sleep(0.1)
+    return seen
+
+
+def test_only_an_encrypted_link_gets_the_synapse_services_and_the_keys_survive(
+    tmp_path: Path,
+) -> None:
+    stranger, paired, again = asyncio.run(_strangers_and_friends(tmp_path / "keys.json"))
+    assert stranger == {c.name for c in vb.build_table() if not radio.is_open(c.service)}
+    assert "heart_rate_measurement" not in stranger
+    assert {"feature", "ecg", "control_point"} <= stranger
+    assert paired == again == set()

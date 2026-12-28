@@ -6,25 +6,44 @@ phone's side of the conversation, never a real radio and never the band's firmwa
 
 Like the firmware, the band asks for an MTU itself as soon as a phone connects
 (``ble_gattc_exchange_mtu`` in ``ble_gatt_server.c``), accepts one phone at a time and advertises
-the consumer service in the packet and the name with ``0x180D`` in the scan response.
+the consumer service in the packet and the name with ``0x180D`` in the scan response. The Synapse
+services need an encrypted link (``link_security``, contract 2.6), CCCDs included, with LE Secure
+Connections, Just Works and stored keys. Two differences: every client without encryption gets 0x0F,
+an unknown one too (the firmware says 0x05), and there is no limit on how many phones it remembers.
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from bumble.att import ATT_Error, Attribute
 from bumble.core import UUID, AdvertisingData
 from bumble.device import Connection, Device
-from bumble.gatt import Characteristic, CharacteristicValue, Service
+from bumble.gatt import (
+    GATT_CLIENT_CHARACTERISTIC_CONFIGURATION_DESCRIPTOR,
+    Characteristic,
+    CharacteristicValue,
+    Service,
+)
 from bumble.hci import Address
-from virtual_band_core import NOTIFY, READ, WRITE, BandSession, Char
+from bumble.keys import JsonKeyStore, MemoryKeyStore
+from bumble.pairing import PairingConfig
+from virtual_band_core import GATT_V2, NOTIFY, READ, WRITE, BandSession, Char
 
 NAME = "Synapse virtual"
 ADDRESS = "F0:F1:F2:F3:F4:F5"  # a static random address: the phone finds the same band again
+SIG_BASE = "-0000-1000-8000-00805f9b34fb"
 BAND_MTU = 247  # what the firmware prefers (CONFIG_BT_NIMBLE_ATT_PREFERRED_MTU)
+
+
+def is_open(service: str) -> bool:
+    """Whether the contract lets a phone that is not paired use ``service``."""
+    security = json.loads(GATT_V2.read_text(encoding="utf-8"))["link_security"]
+    return service.lower()[4:8] in security["open_services"] and service.lower()[8:] == SIG_BASE
 
 
 def advertising(table: list[Char]) -> tuple[bytes, bytes]:
@@ -51,7 +70,9 @@ class BumblePeripheral:
         log: Callable[[dict[str, Any]], None],
         session: BandSession,
         hci: Any,
+        keys: Path | None = None,
     ) -> None:
+        """``keys`` is where the paired phones are remembered; without it they last as long as this object."""
         self._log, self.session, self.table = log, session, table
         self.by_uuid = {c.uuid: c for c in table}
         self._chars: dict[str, Characteristic[bytes]] = {}
@@ -59,9 +80,16 @@ class BumblePeripheral:
         self._tasks: set[asyncio.Task[Any]] = set()
         self._may_advertise = True
         self.device = Device.with_hci(NAME, Address(ADDRESS), hci.source, hci.sink)
+        self.device.keystore = JsonKeyStore(None, str(keys)) if keys else MemoryKeyStore()
+        self.device.pairing_config_factory = lambda _: PairingConfig(
+            sc=True, mitm=False, bonding=True
+        )
         for service in dict.fromkeys(c.service for c in table):
             chars = [self._make(c) for c in table if c.service == service]
-            self.device.add_service(Service(UUID(service), chars))
+            made = Service(UUID(service), chars)
+            self.device.add_service(made)
+            if not is_open(service):
+                self._encrypt(made)
         self.device.on("connection", self._connected)
 
     def _make(self, c: Char) -> Characteristic[bytes]:
@@ -84,6 +112,17 @@ class BumblePeripheral:
         self._chars[c.uuid] = made
         return made
 
+    def _encrypt(self, service: Service) -> None:
+        """Values and CCCDs of ``service`` answer on an encrypted link only."""
+        rights = Attribute.Permissions
+        needs = rights.READ_REQUIRES_ENCRYPTION | rights.WRITE_REQUIRES_ENCRYPTION
+        for a in self.device.gatt_server.attributes:
+            if service.handle < a.handle <= service.end_group_handle and (
+                a in service.characteristics
+                or a.type == GATT_CLIENT_CHARACTERISTIC_CONFIGURATION_DESCRIPTOR
+            ):
+                a.permissions |= needs
+
     def now_ms(self) -> int:
         return int(asyncio.get_running_loop().time() * 1000)
 
@@ -104,6 +143,11 @@ class BumblePeripheral:
         self._phone = phone
         self.session.connect(self.now_ms())
         phone.on(phone.EVENT_DISCONNECTION, self._disconnected)
+        phone.on(phone.EVENT_PAIRING, lambda _keys: self._log({"event": "paired"}))
+        phone.on(
+            phone.EVENT_CONNECTION_ENCRYPTION_CHANGE,
+            lambda: self._log({"event": "encryption", "on": bool(phone.encryption)}),
+        )
         self._spawn(phone.gatt_client.request_mtu(BAND_MTU))
 
     def _disconnected(self, _reason: int) -> None:

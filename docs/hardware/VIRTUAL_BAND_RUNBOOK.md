@@ -39,12 +39,13 @@ The Bluetooth controller of the emulator is virtual, and Bumble can put the band
 phone; Linux, macOS or Windows.
 
 1. Start an emulator (API 34 or later) with the app installed.
-2. `uv run python -u scripts/virtual_band.py --scenario clean --transport android-netsim --log band.jsonl`
-3. Go on from step 3 above.
+2. `uv run python -u scripts/virtual_band.py --scenario clean --transport android-netsim --keys band-keys.json --log band.jsonl`
+3. Go on from step 3 above. The phone pairs once; the file given to `--keys` is the band's memory of it. Deleting the file
+   is what holding BOOT does: the phone then has to forget the band too.
 
 It proves the conversation and what the app stores, on a radio that never loses a packet. It proves nothing about a real
-radio, a real phone or the firmware. **Not run against an emulator yet:** so far the transport has only talked to a GATT
-client over an in-memory link (`tests/test_virtual_band_bumble.py`).
+radio, a real phone or the firmware. Averyn's
+`tools/emulator/band.sh` plays every scenario this way.
 
 ## Scenarios
 
