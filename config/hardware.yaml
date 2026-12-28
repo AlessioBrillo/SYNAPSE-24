@@ -263,7 +263,15 @@ ble:
     # connection and the band now says so; `ecg_signal_absent` (bit 5).
     # 2.5 = one more raw stream, `ppg_green` (id 0x08, Kit 2.0). Nothing else moved: a 2.4 consumer
     # keeps working and just does not see the green channel.
-    version: "2.5"
+    # 2.6 = `link_security`: the two Synapse services need an encrypted link. No byte layout moved,
+    # but a 2.5 client that does not pair gets an ATT "insufficient authentication" error.
+    version: "2.6"
+    link_security:
+      encryption: required          # every read, write and subscription of `service` and `research_service`
+      pairing: le_secure_connections_just_works   # no passkey: the band has no display (PDR-02)
+      bonding: true                 # keys survive a power cycle on both sides
+      subscriptions_persist: false  # subscribe on every connection, also when bonded
+      open_services: ["180d", "180f", "180a"]     # heart rate, battery, device information
     feature_uuid: "23443aaf-382c-4475-baf8-ea3c59ba1a82"
     status_uuid: "fea798da-b114-47c9-8ec4-265bb358e741"
     stream_metadata_uuid: "07458f36-0a8a-4ad0-8513-41279bb5d981"

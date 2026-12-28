@@ -275,6 +275,9 @@ bool synapse_ble_gatt_feature_v2_ready(void);
  *  after push_feature_v2() returned ESP_OK (it returns ESP_ERR_NOT_FINISHED when it queued nothing). */
 bool synapse_ble_gatt_feature_v2_due(void);
 
+/** Forget every paired phone and restart (BOOT held for 5 s, app_main.c). */
+void synapse_ble_gatt_forget_phones(void);
+
 /** @brief Notify the status record (at most 1 Hz, only when subscribed). */
 esp_err_t synapse_ble_gatt_push_status(void);
 

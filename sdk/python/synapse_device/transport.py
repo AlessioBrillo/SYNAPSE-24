@@ -13,9 +13,12 @@ exercisable offline.
 from __future__ import annotations
 
 import asyncio
+import logging
 import struct
 from collections.abc import Callable
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
+
+logger = logging.getLogger(__name__)
 
 # GATT v1 contract, from config/hardware.yaml (frozen).
 SERVICE_UUID = "A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C70"
@@ -76,6 +79,23 @@ class Transport(Protocol):
 
 class TransportError(RuntimeError):
     """Raised when a transport operation fails."""
+
+
+async def pair_link(client: Any) -> None:
+    """Pair a connected bleak client: the band answers only over an encrypted link (contract 2.6).
+
+    A no-op when the PC is already paired. On macOS the system pairs by itself at the first
+    protected read, and bleak has no call for it.
+    """
+    try:
+        paired = await client.pair()
+    except NotImplementedError:
+        return
+    if not paired:
+        logger.warning(
+            "the band is not paired: remove it from the PC's Bluetooth settings and retry; if it "
+            "refuses, hold its BOOT button for 5 s"
+        )
 
 
 class SyntheticTransport(Transport):
@@ -206,6 +226,7 @@ try:  # pragma: no cover - bleak optional at import time
             await self._client.connect()
             if not self._client.is_connected:
                 raise TransportError(f"could not connect to {address}")
+            await pair_link(self._client)
 
         async def disconnect(self) -> None:
             if self._client is not None and self._client.is_connected:

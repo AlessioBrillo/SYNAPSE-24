@@ -148,6 +148,7 @@ def _v2_values(
         )
     return {
         "version": str(v2["version"]),
+        "link_security": dict(v2["link_security"]),
         "flags": flags,
         "sensor_health_bits": health,
         "stress_levels": stress,
@@ -569,6 +570,16 @@ def _render_gatt_v2(values: dict[str, Any]) -> str:
             "status": values["uuids"]["CONSUMER_V2_STATUS"],
             "stream_metadata": values["uuids"]["CONSUMER_V2_STREAM_METADATA"],
             "control_point": values["uuids"]["CONSUMER_V2_CONTROL_POINT"],
+        },
+        "link_security": {
+            "description": (
+                "Every read, write and subscription of `service` and `research_service` needs an "
+                "encrypted link: an unpaired client gets ATT error 0x05 (or 0x0F when the band "
+                "already knows it) and must pair. The band never starts the pairing. A band with no "
+                "place left for a new client refuses it until its owner holds the BOOT button for "
+                "5 s. `open_services` need no pairing."
+            ),
+            **v2["link_security"],
         },
         "flags": v2["flags"],
         "sensor_health_bits": v2["sensor_health_bits"],

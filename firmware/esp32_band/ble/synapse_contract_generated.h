@@ -7,7 +7,7 @@
 
 #include <stdint.h>
 
-#define SYNAPSE_CONTRACT_CONSUMER_VERSION "2.5"
+#define SYNAPSE_CONTRACT_CONSUMER_VERSION "2.6"
 
 /* 128-bit UUIDs, in NimBLE's BLE_UUID128_INIT order (little-endian).
  *

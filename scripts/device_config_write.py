@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from synapse_device.transport import pair_link
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -162,6 +163,7 @@ async def _read(address: str) -> dict[str, Any]:
 
     uuid = config_uuid()
     async with BleakClient(address) as client:
+        await pair_link(client)
         return decode_readback(await client.read_gatt_char(uuid))
 
 
@@ -171,6 +173,7 @@ async def _write(address: str, payload: dict[str, Any]) -> dict[str, Any]:
     uuid = config_uuid()
     wire = json.dumps(payload, separators=(",", ":"))
     async with BleakClient(address) as client:
+        await pair_link(client)
         await client.write_gatt_char(uuid, wire.encode("ascii"), response=True)
         return decode_readback(await client.read_gatt_char(uuid))
 

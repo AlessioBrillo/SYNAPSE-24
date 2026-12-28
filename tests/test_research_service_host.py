@@ -933,3 +933,25 @@ def test_the_first_frame_of_each_link_carries_link_start(service: ctypes.CDLL) -
         assert frames[0].link_start
         assert frames[0].sequence == 0
         assert not any(h.link_start for h in frames[1:])
+
+
+def test_every_raw_characteristic_needs_an_encrypted_link(service: ctypes.CDLL) -> None:
+    """Contract 2.6, read from the compiled table: subscriptions, and SYNC's read and write."""
+    _bind_bench(service)
+    service.synapse_host_bench_reset()
+    assert service.synapse_research_service_init() == 0
+    assert service.bench_open_access() == 0
+
+
+def test_boot_held_for_five_seconds_forgets_the_phones_once(service: ctypes.CDLL) -> None:
+    service.bench_forget_poll.argtypes = [ctypes.c_int, ctypes.c_int64]
+
+    def poll(down: int, seconds: float) -> int:
+        return int(service.bench_forget_poll(down, int(seconds * 1e6)))
+
+    assert [poll(1, t) for t in (1.0, 3.0, 5.9)] == [0, 0, 0]
+    assert poll(0, 5.95) == 0  # released too early: the count starts again
+    assert [poll(1, t) for t in (6.0, 10.9, 11.0)] == [0, 0, 1]
+    assert [poll(1, t) for t in (11.1, 30.0)] == [0, 0], "one press, one reset"
+    assert poll(0, 31.0) == 0
+    assert [poll(1, t) for t in (32.0, 37.0)] == [0, 1]

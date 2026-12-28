@@ -141,6 +141,15 @@ config SYNAPSE_FEATURE_RESEARCH_SERVICE
         "feature stream" (HR/RR/SQI/stress) used by the Averyn product
         integration, which carries features only.
 
+config SYNAPSE_BLE_ENCRYPTION
+    bool "Require an encrypted link on the Synapse services" if !SYNAPSE_PRODUCT_MODE
+    default y
+    help
+        Features, status, raw signals, control point and device configuration are readable only
+        over an encrypted, paired link (contract 2.6). Turn it off only to find out on the bench
+        whether pairing is what breaks a connection; nobody may wear such a band. A product image
+        cannot turn it off.
+
 config SYNAPSE_PRODUCT_MODE
     bool "Product build (raw research service disabled)"
     default n
