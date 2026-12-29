@@ -18,7 +18,7 @@ PROCUREMENT non ha righe d'acquisto per gli strumenti (multimetro, power meter, 
 | Rumore ECG (§4a.1) | Nulla: ingressi in corto con un filo | 0 € | No |
 | Collegare la scheda PPG (e spesso le altre) | **Saldatore, stagno, pin header 2,54 mm**: la SEN-16474 arriva con i fori vuoti e il pin INT non è sul connettore Qwiic. Salda prima del giorno 1 | da comprare, se manca (PROCUREMENT, riga 12) | Sì |
 | Oscilloscopio | Nessuna riga della tabella G1 lo richiede | n.d. | No |
-| Telefono **Android** | App **nRF Connect** per vedere i servizi BLE, e **Averyn** per la registrazione del punto 7. La versione iOS di Averyn non è mai stata compilata con questo codice | da comprare (PROCUREMENT, riga 11) | Solo per nRF Connect e Averyn: il banco sul PC va avanti senza |
+| Telefono | L'**iPhone** che hai: app **nRF Connect** per vedere i servizi BLE e **Averyn** per la registrazione del punto 7 (§2b). Se il Bluetooth dell'iPhone dà problemi, un Android 13+ (PROCUREMENT, riga 11) | 0 € | Solo per nRF Connect e Averyn: il banco sul PC va avanti senza |
 | PC | Radio BLE in ruolo *central*. Il blocco incontrato in MVP-1.7 riguarda solo il ruolo *periferico*; il PC come *central* con `bleak` non è stato provato con questo client | già ce l'hai | Da verificare (§2) |
 
 Note sulla lista di PROCUREMENT:
@@ -37,14 +37,14 @@ Note sulla lista di PROCUREMENT:
 
 ## 2b. Prepara Averyn prima del pacco
 
-Serve il telefono, non la band. Si prova tutto con la **sola fascia toracica**: se qualcosa non va, non è colpa della band. I dettagli sono in `docs/deployment/self-hosting.md` del repository Averyn. Questi passi sono stati letti nel codice e nei documenti di Averyn, non eseguiti.
+Serve il telefono, non la band. Si prova tutto con la **sola fascia toracica**: se qualcosa non va, non è colpa della band. Questi passi sono stati letti nel codice e nei documenti di Averyn, non eseguiti: **Averyn non è mai girata su un iPhone**.
 
-1. **App** compilata da `main` di Averyn a `d9b81ca` o successivo: da lì registra anche senza GPS e chiede i consensi sul telefono. **Server e account non servono** per registrare ed esportare.
-2. **Sensore:** in *Impostazioni › Sensori* scegli la fascia. Averyn si collega solo al sensore scelto lì: quando passi alla band, cambialo.
-3. **Consensi:** in *Impostazioni › Dati sanitari dai sensori* consenti "Qualità del segnale" e "Segnali grezzi della band" **prima** di registrare. Senza il secondo la registrazione riesce ma non contiene nessun segnale grezzo.
-4. **Registrazione di 10 minuti, tipo "Al chiuso"**, con la fascia: parte subito, senza aspettare il GPS. Con gli altri tipi la registrazione comincia solo al primo segnale GPS entro 50 metri.
-5. **Esportazione** dalle impostazioni ("Esporta tutto da questo telefono") e zip salvata su questo PC. Con la sola fascia `averyn_report.py` risponde che non c'è nessuna registrazione grezza della band: a questo punto è giusto così.
-6. **Solo se vuoi anche il sito e la copia sul server:** in `infrastructure/compose`, `sh init-env.sh`, poi in `.env` `IDP_HOST=<ip-del-pc>.nip.io` e `AVERYN_BIND=0.0.0.0` **prima** del primo avvio (cambiare `IDP_HOST` dopo obbliga a cancellare i dati), poi `docker compose --env-file .env up -d --build` e un utente nella console dell'identity provider. Se `AVERYN_CONSENT_SCOPES` è impostato, deve contenere `signal_quality` e `raw_signals`. I segnali grezzi si caricano solo sul Wi-Fi, se non permetti i dati mobili.
+1. **App per iPhone**, da `main` di Averyn a `4e29f54` o successivo (ADR-0046). Nel repository Averyn: `gh workflow run ios.yml`, a fine corsa `gh run download --name Averyn-ipa`, poi firma e installa l'`.ipa` da Windows con il tuo Apple ID (uno strumento di sideloading, per esempio Sideloadly: la documentazione di Averyn non ne nomina uno). Con un Apple ID gratuito l'app smette di aprirsi dopo 7 giorni e va reinstallata. **Server e account non servono** per registrare ed esportare.
+2. **Sensore:** nella scheda *Sensori* scegli la fascia. Averyn si collega solo al sensore scelto lì: quando passi alla band, cambialo.
+3. **Consensi:** in *Sensori › Dati sanitari dai sensori* consenti "Qualità del segnale" e "Segnali grezzi della band" **prima** di registrare. Senza il secondo la registrazione riesce ma non contiene nessun segnale grezzo.
+4. **Registrazione di 10 minuti, "Al chiuso"**, con la fascia e **a schermo bloccato**: parte subito, senza GPS. Controlla che alla fine durata e battito coprano tutti i 10 minuti: che iOS tenga viva l'app senza posizione non è provato.
+5. **Esportazione:** *Impostazioni › Esporta tutto (ZIP)*, poi porta lo ZIP su questo PC. Con la sola fascia `averyn_report.py` risponde che non c'è nessuna registrazione grezza della band: a questo punto è giusto così.
+6. **Con un Android** i passi sono gli stessi (in Averyn: *Impostazioni › Sensori* e *Impostazioni › Dati sanitari dai sensori*). **Sito e copia sul server** sono facoltativi: `docs/deployment/self-hosting.md` di Averyn.
 
 ## 2c. Tempo 0: la sola scheda, prima dei sensori
 
@@ -62,7 +62,7 @@ Serve solo la ESP32-S3 DevKitC-1 N8R8 con il cavo USB. L'immagine **`band-sim`**
 
 1. **Flash.** `uv run python scripts/build_and_flash_firmware.py --variant band-sim --port COM3 --clean --monitor`. Nel log: `[band-sim]`, la riga `SIMULATED sensors`, `stream_ecg`, `stream_ppg` e `stream_imu` in `PASS`, nessun riavvio.
 2. **Memoria.** Dopo 30 s annota `main stack` e `internal heap`: sono i primi numeri veri. Sotto circa 1000 byte lo stack va alzato.
-3. **nRF Connect e associazione.** Senza associarti, il battito `0x2A37` si legge; iscrivendoti a un segnale grezzo il telefono deve chiedere l'associazione, e nel log compare `Link encrypted`. Spegni e riaccendi la scheda: la riconnessione non la richiede più. Poi tieni premuto **BOOT** 5 secondi a band accesa: `every paired phone forgotten: restarting`; dimentica la band anche nel telefono. Servizio `A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C70` con otto caratteristiche; versione hardware `band-sim`. Stacca, riconnetti e iscriviti di nuovo (le iscrizioni non restano): il primo frame ha `sequence = 0` e il bit 2 di `flags`.
+3. **nRF Connect e associazione.** Senza associarti, il battito `0x2A37` si legge; iscrivendoti a un segnale grezzo il telefono deve chiedere l'associazione (su iPhone la richiesta è del sistema), e nel log compare `Link encrypted`. Spegni e riaccendi la scheda: la riconnessione non la richiede più. Poi tieni premuto **BOOT** 5 secondi a band accesa: `every paired phone forgotten: restarting`; dimentica la band anche nel telefono. Servizio `A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C70` con otto caratteristiche; versione hardware `band-sim`. Stacca, riconnetti e iscriviti di nuovo (le iscrizioni non restano): il primo frame ha `sequence = 0` e il bit 2 di `flags`.
 4. **Calibrazione e rilettura.** I comandi del punto 5 di §3, poi `uv run python scripts/bench_suite.py config-readback --serial <serial> --address <indirizzo-ble>`. La riga T04b è `FAIL` per costruzione; nel file in `evidence/` devono esserci `succeeded_on_attempt`, `variant_match: true` e `missing_keys` vuoto: il JSON lungo è arrivato intero.
 5. **PC.** Alla prima connessione il PC si associa da solo (accetta l'eventuale notifica di Windows). 60 secondi, poi 30 minuti:
 
@@ -71,8 +71,8 @@ Serve solo la ESP32-S3 DevKitC-1 N8R8 con il cavo USB. L'immagine **`band-sim`**
    `uv run python scripts/bench_suite.py drops-window --live --manifest <bench.json> --calibration-record <serial>.transport.json --gate-report data/live_validation/sim_drops.json`
 
    Solo i rossi attesi, `dropped_frames` a zero.
-6. **Averyn, 10 minuti, in casa.** Scegli la band in *Impostazioni › Sensori*, controlla i consensi (§2b, passo 3) e registra con il tipo "Al chiuso": non serve il GPS. Chiudi prima gli strumenti del PC: la band accetta una connessione sola. Poi, dalle impostazioni di Averyn, esporta lo zip di tutto ciò che è sul telefono e `uv run python scripts/averyn_report.py <zip> --out data/sessions/averyn`. Atteso: **75 ± 1 bpm** in ogni colonna e zero frame persi.
-7. **Venti connessioni (MTU).** Con il monitor USB aperto, avvia e ferma venti registrazioni "Al chiuso" in Averyn, senza aprire la pagina *Sensori* (si collega anche lei). Nel log della band deve esserci **una** riga `Connected handle=` per avvio. Di più significa che la connessione cade e riparte: il sospetto è la richiesta dell'MTU fatta da entrambi (`ble_gattc_exchange_mtu` in `ble_gatt_server.c`). Annota modello del telefono e versione di Android.
+6. **Averyn, 10 minuti, in casa.** Scegli la band nella scheda *Sensori*, controlla i consensi (§2b, passo 3) e registra "Al chiuso", a schermo bloccato: non serve il GPS. Chiudi prima gli strumenti del PC: la band accetta una connessione sola. Poi esporta lo zip (§2b, passo 5) e `uv run python scripts/averyn_report.py <zip> --out data/sessions/averyn`. Atteso: **75 ± 1 bpm** in ogni colonna e zero frame persi.
+7. **Venti connessioni (MTU).** Con il monitor USB aperto, avvia e ferma venti registrazioni "Al chiuso" in Averyn, senza aprire la pagina *Sensori* (si collega anche lei). Nel log della band deve esserci **una** riga `Connected handle=` per avvio. Di più significa che la connessione cade e riparte: il sospetto è la richiesta dell'MTU fatta da entrambi (`ble_gattc_exchange_mtu` in `ble_gatt_server.c`). Annota modello del telefono e versione del sistema.
 8. **Lontano e ritorno.** Durante una registrazione allontanati finché cade, poi torna. La perdita deve essere contata nel report, il tempo deve continuare, Averyn deve ricollegarsi da solo.
 9. **Sei ore**, in un altro giorno:
 
@@ -100,7 +100,7 @@ Serve solo la ESP32-S3 DevKitC-1 N8R8 con il cavo USB. L'immagine **`band-sim`**
 
    `uv run python scripts/factory_calibrate.py --serial <serial> --export data/calibration/<serial>.transport.json`
 
-   Il primo giorno configura **solo via USB** e **non associare il PC alla band** nelle impostazioni Bluetooth: la band non conserva le chiavi, il PC sì, e le connessioni dopo potrebbero cadere (mai provato; rimedio: rimuovere la band dal PC).
+   Il primo giorno configura **solo via USB**. Non associare la band dalle impostazioni Bluetooth di Windows: i tool del PC si associano da soli alla prima connessione, e le chiavi restano da tutte e due le parti anche dopo uno spegnimento (mai provato su radio). Se la band le ha perse (BOOT tenuto premuto, flash con cancellazione), rimuovila anche dal PC e dal telefono.
 
    Non c'è un gain da misurare. `--uncertainty` resta obbligatorio: è quella del multimetro. Il bias IMU si calcola con `scripts/calibrate_imu.py` su 10 s di band ferma e si passa con `--imu-json`.
 6. **§4a, fuori dal corpo ma a batteria, con l'USB scollegato** (con l'USB la corrente non passa dall'INA219 e la prova fallisce). Rumore con ECGP ed ECGN in corto (T14, ≤ 30 µV) e INA219 con un carico noto (T09). Poi `bench_suite.py stream` per 60 s (T05) e `drops-window` per 30 minuti (T13), senza perdite. Con un manifest `bench` i gate di HR sono N/A e la qualità PPG è solo riportata, perché sul tavolo non c'è polso: è atteso.
@@ -123,7 +123,7 @@ Serve solo la ESP32-S3 DevKitC-1 N8R8 con il cavo USB. L'immagine **`band-sim`**
 10. **Soak (6 ore, a batteria),** in un altro giorno: `uv run python scripts/bench_suite.py soak --live --manifest data/sessions/<data>/manifest.json --duration 21600 --calibration-record <serial>.transport.json`. Si fa con la cella da 2000 mAh, addosso o sul tavolo: il soak giudica integrità, durata, potenza e configurazione, non il battito. Alla fine il PC controlla il file per qualche minuto: non chiudere la finestra.
 11. **Verdetto:** `uv run python scripts/g1_acceptance.py`.
 
-**Il primo giorno la band la usi solo tu, in un posto controllato:** ECG e PPG grezzi viaggiano via Bluetooth senza cifratura e chi si collega per primo li riceve. Prima di darla ad altri va chiuso il punto PDR-10 di `docs/product/DECISIONS.md`.
+**Il primo giorno la band la usi solo tu, in un posto controllato:** il link è cifrato con chiavi conservate (contratto 2.6), ma l'associazione non è mai stata provata su radio ed è "Just Works" (PDR-02: non prova chi si sta associando). Prima di darla ad altri vanno passati i punti 3-6 di §2c (PDR-10 in `docs/product/DECISIONS.md`).
 
 ## 4. Cosa aspettarsi, in base a ciò che è già misurato
 

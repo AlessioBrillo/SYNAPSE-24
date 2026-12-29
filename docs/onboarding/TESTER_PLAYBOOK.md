@@ -7,7 +7,7 @@
 
 Questo manuale spiega **cosa fare, in che ordine e come capire se è andata bene**. Non devi conoscere il C o ESP-IDF: trovi i comandi già scritti e, accanto, il significato in parole semplici. Vale per il **Kit 2.0** (immagine `band-kit2`); per il vecchio kit AD8232 vedi `docs/hardware/SMOKE_KIT_V1.md`.
 
-> **Non puoi ancora usare questo manuale con altre persone.** I segnali viaggiano via Bluetooth senza cifratura: finché il punto PDR-10 di `docs/product/DECISIONS.md` è aperto, la banda la indossa solo il responsabile, in un posto controllato. Le prove da banco senza persona (§6b) si possono fare.
+> **Non puoi ancora usare questo manuale con altre persone.** Il link Bluetooth è cifrato (contratto 2.6) ma non è mai stato provato su una radio: finché il punto PDR-10 di `docs/product/DECISIONS.md` è aperto, la banda la indossa solo il responsabile, in un posto controllato. Le prove da banco senza persona (§6b) si possono fare.
 
 ---
 

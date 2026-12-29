@@ -28,10 +28,10 @@ can use.
 | 8 | Breadboard + jumpers, USB data cable (UART port), pull-ups, 1 % resistors, IPA swabs | as rows 6, 7, 11, 15, 16 below, **1 of each** | Unchanged items; one pod. |
 | 9 | LiPo 500 mAh and 2000 mAh with protection, 2 charger boards, 1 buck-boost 3.3 V | as rows 8, 12, 13, 18 below, **one pod** | Unchanged items. |
 | 10 | USB BLE adapter (dongle) | 1 | Unchanged: GATT notifications were never proven with the PC radio. |
-| 11 | **Android phone**, Android 13 or later, a Pixel or a Samsung; a used one is fine | 1 | The owner has only a very old Huawei (2026-12-28). Averyn installs from Android 8 on; read the version in Settings before buying: with 8 or later try that phone first. It blocks only the Averyn steps and nRF Connect, not the bench on the PC. Averyn on iOS was never compiled with this code. |
+| 11 | **Phone: the owner's iPhone, nothing to buy** (2026-12-29) | 0 | Averyn now does on iOS what it does on Android (consents on the phone, indoor, signals, one ZIP; Averyn #359), installed from Windows as an unsigned build (ADR-0046). It compiled and started on a simulator only: **no iPhone and no band have run it**. If its Bluetooth fails, buy an Android 13+ phone (a used Pixel or Samsung): the Android side has talked to the virtual band on an emulator. The phone blocks only the Averyn steps and nRF Connect, not the bench on the PC. |
 | 12 | **Soldering iron, solder, 2.54 mm pin headers** (skip what you own) | 1 | The SEN-16474 comes with empty holes, and its INT signal is only on a hole, not on the Qwiic connector. Other breakouts often ship with loose headers too. A header pushed in without solder makes intermittent contact. |
 
-**Two orders, not one.** *Now:* rows 1 (board), 10 (dongle), 11 (phone) and a USB data cable. With the board alone the image
+**Two orders, not one.** *Now:* rows 1 (board), 10 (dongle) and a USB data cable. With the board alone the image
 `band-sim` tries the radio, the memory, the PC, Averyn and the soak (`FIRST_HARDWARE_DAY.md` §2c). *At the same time, without waiting for
 it:* everything else. When the sensors arrive only the drivers, the wiring and the body are new.
 
