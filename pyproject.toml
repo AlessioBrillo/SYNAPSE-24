@@ -334,6 +334,7 @@ omit = [
     "scripts/validate_sync.py",
     "scripts/virtual_band.py",
     "scripts/virtual_band_core.py",
+    "scripts/virtual_band_bumble.py",
     "*/__pycache__/*",
     # Integration-heavy acquisition modules (require LSL/hardware)
     "src/synapse24/acquisition/lsl_gateway.py",
