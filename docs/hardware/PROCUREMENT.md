@@ -87,7 +87,7 @@ compile found three real defects (see the commit that closed the gate).
 
 ## G1 — Smoke kit v1 (superseded: do not order)
 
-> Kept because the Kit 2.0 table refers to some of its rows and the old images still exist (`SMOKE_KIT_V1.md`).
+> Kept because the Kit 2.0 table refers to some of its rows (`SMOKE_KIT_V1.md`, historical: its images were removed in MVP-3.7).
 
 Deliberately the *minimum* that proves the sensor → ADC → BLE → LSL → XDF
 chain. GPS, temperature, FIT and OTA are explicitly **not** part of this: they

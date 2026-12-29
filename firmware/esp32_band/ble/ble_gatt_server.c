@@ -37,7 +37,6 @@
 /* The IMU ODR helper is the one the ICM-20948 driver uses to programme the
  * divider. The readback must report the resulting sensor rate, not the poll
  * rate, or the flashed-config gate compares two different quantities. */
-#include "imu_odr.h"
 /* The device-config whitelist parsers are pure C: the firmware and the host
  * parser tests compile the SAME production header, so a host fix cannot drift
  * from the image shipped on the band. No NimBLE/ESP-IDF headers are needed. */
@@ -305,16 +304,9 @@ static void build_config_readback(uint8_t *buf, size_t cap) {
      * at (at least) twice that rate so no poll re-reads a stale sample. Report
      * the physical ODR here; `imu_hz` below stays the poll rate the host LSL
      * outlets declare. hardware.yaml states both quantities separately. */
-#if defined(CONFIG_SYNAPSE_KIT2)
     /* ICM-42688-P: 100 Hz, or 200 Hz for a poll above 50 (imu_icm42688.c). */
     const unsigned accel_effective_hz = cfg.imu_accel_odr_hz > 50 ? 200u : 100u;
     const unsigned gyro_effective_hz = accel_effective_hz;
-#else
-    const unsigned accel_effective_hz = (unsigned)imu_effective_odr_hz(
-        (uint32_t)cfg.imu_accel_odr_hz, ICM20948_ACCEL_BASE_ODR_HZ, UINT32_MAX);
-    const unsigned gyro_effective_hz = (unsigned)imu_effective_odr_hz(
-        (uint32_t)cfg.imu_gyro_odr_hz, ICM20948_GYRO_BASE_ODR_HZ, IMU_GYRO_DIV_MAX);
-#endif
 
     /* Every active hardware.yaml field the host gate checks is reported here. A stale
      * sdkconfig can no longer change an unchecked sensor setting. */

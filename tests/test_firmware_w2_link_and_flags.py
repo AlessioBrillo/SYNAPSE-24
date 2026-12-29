@@ -12,10 +12,6 @@ import ctypes
 import re
 from pathlib import Path
 
-import pytest
-
-from tests.firmware_host import build, try_load
-
 ROOT = Path(__file__).resolve().parents[1]
 BAND = ROOT / "firmware" / "esp32_band"
 COMMON = ROOT / "firmware" / "common"
@@ -34,86 +30,11 @@ def _body(source: str, signature: str) -> str:
 # --- the electrode contact decides when the frozen bias is measured again ---------------------------
 
 
-@pytest.fixture(scope="module")
-def contact(tmp_path_factory: pytest.TempPathFactory) -> ctypes.CDLL:
-    out = tmp_path_factory.mktemp("contact")
-    lib = try_load(
-        build(out, [GLUE / "host_glue_ecg_contact.c"], extra_includes=[str(COMMON / "sensors")])
-    )
-    if lib is None:
-        pytest.skip("OS policy blocked loading the freshly built library; the compile succeeded")
-    lib.host_contact_feed.argtypes = [ctypes.c_int]
-    lib.host_contact_feed.restype = ctypes.c_int
-    lib.host_contact_reset.restype = None
-    lib.host_contact_off_min.restype = ctypes.c_uint32
-    lib.host_contact_settle.restype = ctypes.c_uint32
-    return lib
-
-
 def _feed(lib: ctypes.CDLL, lead_off: bool, n: int) -> list[int]:
     return [lib.host_contact_feed(1 if lead_off else 0) for _ in range(n)]
 
 
-def test_a_start_up_with_good_contact_never_asks_for_a_new_bias(contact: ctypes.CDLL) -> None:
-    contact.host_contact_reset()
-    assert not any(_feed(contact, False, 5000))
-
-
-def test_electrodes_applied_after_a_real_lead_off_measure_the_bias_once(
-    contact: ctypes.CDLL,
-) -> None:
-    contact.host_contact_reset()
-    off, settle = contact.host_contact_off_min(), contact.host_contact_settle()
-    assert not any(_feed(contact, True, off))  # off for a second: nothing yet
-    hits = _feed(contact, False, settle + 1000)
-    assert hits.index(1) == settle - 1, "the bias is measured after the contact has settled"
-    assert sum(hits) == 1, "once, not on every sample that follows"
-
-
-def test_a_flickering_contact_does_not_interrupt_the_stream(contact: ctypes.CDLL) -> None:
-    contact.host_contact_reset()
-    off = contact.host_contact_off_min()
-    for _ in range(50):  # brief lead-offs, far shorter than a real one
-        assert not any(_feed(contact, True, off // 10))
-        assert not any(_feed(contact, False, 100))
-
-
-def test_contact_that_does_not_settle_waits(contact: ctypes.CDLL) -> None:
-    contact.host_contact_reset()
-    off, settle = contact.host_contact_off_min(), contact.host_contact_settle()
-    _feed(contact, True, off)
-    assert not any(_feed(contact, False, settle - 1))
-    assert not any(_feed(contact, True, 1))  # lost again before it settled: the count restarts
-    assert not any(_feed(contact, False, settle - 1))
-    assert _feed(contact, False, 1) == [1]
-
-
 # --- ECG driver ----------------------------------------------------------------------------------------
-
-
-def test_the_lead_off_pin_is_pulled_down_so_an_unwired_pin_flags_nothing() -> None:
-    code = _text(COMMON / "sensors" / "ecg_ad8232.cpp")
-    pin = code[code.index("if (config->gpio_lead_off >= 0) {") :]
-    pin = pin[: pin.index("gpio_config(&io_conf);")]
-    assert ".pull_down_en = GPIO_PULLDOWN_ENABLE" in pin
-    assert ".pull_up_en = GPIO_PULLUP_DISABLE" in pin
-
-
-def test_the_ecg_driver_reports_its_calibration_gap_and_remeasures_on_contact() -> None:
-    code = _text(COMMON / "sensors" / "ecg_ad8232.cpp")
-    read = _body(code, "esp_err_t ecg_ad8232_read(")
-    assert "ecg_contact_update(&s_ctx.contact, s_ctx.lead_off_detected)" in read
-    assert "s_ctx.config.midrail_mv <= 0.0f" in read, "an explicit bias is trusted, never replaced"
-    # Two paths hand a slot over without a sample, and each counts it exactly once: an ADC error (MVP-2.19,
-    # before anything else is read) and the bias measurement ("Calibrating", which returns NOT_FOUND).
-    assert read.count("s_ctx.lost_unreported++") == 2
-    calibrating = read[read.index("if (++s_ctx.cal_n < ECG_MIDRAIL_CAL_SAMPLES)") :]
-    assert calibrating.index("s_ctx.lost_unreported++") < calibrating.index(
-        "return ESP_ERR_NOT_FOUND;"
-    )
-    assert "uint32_t ecg_ad8232_take_lost(" in code
-    sensors = _text(BAND / "sensors" / "synapse_sensors.c")
-    assert ".take_lost = ECG_DRV(take_lost)" in sensors
 
 
 # --- v2 flags ----------------------------------------------------------------------------------------------
@@ -187,14 +108,6 @@ def test_the_energy_reserve_comes_from_the_configuration() -> None:
     power = _text(BAND / "power" / "synapse_power.c")
     assert "300.0f" not in power
     assert power.count("hw_cfg.reserve_mah") == 3
-
-
-def test_the_contact_history_is_kept_while_the_first_bias_is_measured() -> None:
-    read = _body(_text(COMMON / "sensors" / "ecg_ad8232.cpp"), "esp_err_t ecg_ad8232_read(")
-    update = read.index("ecg_contact_update(")
-    first_bias = read.index("if (!s_ctx.midrail_ready) {")
-    assert update < first_bias, "electrodes off through the start-up second must be remembered"
-    assert "s_ctx.midrail_ready &&" not in read[update - 80 : update + 200]
 
 
 def test_a_refused_heart_rate_notification_is_retried_without_waiting_a_second() -> None:

@@ -6,8 +6,7 @@ script named in the command column. A failed run writes evidence too: deleting
 it is not allowed.
 
 The IDs match `docs/onboarding/TESTER_PLAYBOOK.md`. The default kit is **Kit 2.0** (`band-kit2`): T10 and T15 do not apply to it and
-`g1_acceptance.py` reports them as N/A. They stay for the old kit (`docs/hardware/SMOKE_KIT_V1.md`), selected with
-`SYNAPSE_BUILD_VARIANT=band-bench`.
+`g1_acceptance.py` reports them as N/A. They belonged to the old kit, removed in MVP-3.7 (`docs/hardware/SMOKE_KIT_V1.md`, historical).
 
 An image with simulated sensors (`band-sim`, `FIRST_HARDWARE_DAY.md` §2c) closes **no** row: the gate `sensors_are_real` fails every
 live run, T04b refuses its readback, and `g1_acceptance.py` fails while it is selected.
@@ -16,7 +15,7 @@ live run, T04b refuses its readback, and `g1_acceptance.py` fails while it is se
 |---|---|---|---|---|
 | T01 | Kit and toolchain are usable | `bench_suite.py incoming --verified-by "<name>"` | Toolchain READY and contract green; four hand-measured rows carry **values** (N8R8 marking + photo, 3V3/GND ohms + meter id, cell voltages 3.6–4.2 V, INA219 0x40 via T03) in `incoming_observations.json` and are signed by `--verified-by` (FAIL without values or signature). The pin map is proved by T03, not hand-attested | `evidence/T01_*.json` |
 | T02 | The band has an identity and a factory record | `bench_suite.py factory --port COM3 --address <ble-addr>` | DIS/calibration serial `SYN-` + 12 hex, matching the boot log **and the DIS characteristic `2A25` read over BLE** | `evidence/T02_*.json` |
-| T03 | Sensors answer on the I²C bus | `bench_suite.py sensors --port COM3 --log boot.log` | **Fresh** boot/factory log with `answers` lines for 0x57 PPG, 0x68 IMU (AD0 low; 0x69 exists only for the old kit), 0x40 INA219; the flashed variant must match the observed address (`band-kit2` and `band-bench` → 0x68, `band-bench-ad0` → 0x69) | `evidence/T03_*.json` |
+| T03 | Sensors answer on the I²C bus | `bench_suite.py sensors --port COM3 --log boot.log` | **Fresh** boot/factory log with `answers` lines for 0x57 PPG, 0x68 IMU (AD0 tied low), 0x40 INA219; the flashed variant must match the observed address (`band-kit2` and `band-bench` → 0x68, `band-bench-ad0` → 0x69) | `evidence/T03_*.json` |
 | T04 | The flashed config is the contract | `validate_phase1_entry.py --live-hardware …` + gate report | Every readback field matches the **contract + bringup overrides** (`config/hardware.yaml` and `config/hardware_bringup.yaml`); a missing field is FAIL | `data/live_validation/gate_report.json` |
 | T05 | 60 s of raw streaming without loss | `bench_suite.py stream --live --duration 60 --manifest <bench.json> --calibration-record <serial>.transport.json` | Fresh gate report bound to the manifest serial and the artifact hash, zero sequence gaps, zero `dropped` bytes, valid XDF; a missing calibration bundle is FAIL | `evidence/T05_*.json` |
 | T06 | PPG quality is sustained | Same run as T07. Off the body it is reported, not judged: without a pulse the score is ambient noise | SQI ≥ 0.3 and MAP ≤ 0.5 for > 30 s | `evidence/T06_*.json` |

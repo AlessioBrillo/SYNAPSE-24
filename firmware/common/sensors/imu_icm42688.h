@@ -8,13 +8,34 @@
  * map: WHO_AM_I must read 0x47, and init refuses anything else.
  * Compiled and tested on the host against a simulated chip; never run on a real one.
  */
-#include "imu_icm20948.h" /* the configuration is the same: bus, ranges, poll rate, biases */
+#include <stddef.h>
+#include <stdint.h>
+#include <stdbool.h>
+#include "esp_err.h"
+#include "synapse_i2c.h"
+#include "sensor_scheduler.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-typedef imu_icm20948_config_t imu_icm42688_config_t;
+/* The I2C bus is owned by synapse_i2c (shared with PPG and INA219): init takes a reference,
+ * deinit or a failed init gives it back. */
+typedef struct {
+    int i2c_port;           /* 0 or 1 */
+    int i2c_addr;           /* 0x68 (AD0 low) */
+    int gpio_int;           /* -1 if not used */
+    int sda_gpio_num;       /* < 0: SYNAPSE_I2C_DEFAULT_SDA_GPIO */
+    int scl_gpio_num;       /* < 0: SYNAPSE_I2C_DEFAULT_SCL_GPIO */
+    uint32_t i2c_freq_hz;   /* 0: SYNAPSE_I2C_DEFAULT_FREQ_HZ */
+    int accel_fsr_g;        /* 2, 4, 8, 16 */
+    int gyro_fsr_dps;       /* 250, 500, 1000, 2000 */
+    int accel_odr_hz;       /* the rate of the poll */
+    int gyro_odr_hz;
+    /* Per-unit biases from the calibration record. Zero means no correction. */
+    int16_t accel_bias_mg[3];
+    int16_t gyro_bias_mdps[3];
+} imu_icm42688_config_t;
 
 esp_err_t imu_icm42688_init(const imu_icm42688_config_t *config);
 esp_err_t imu_icm42688_read(sensor_sample_t *sample, void *user_ctx);

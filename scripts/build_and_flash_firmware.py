@@ -58,34 +58,9 @@ class FirmwareBuilder:
     # left to right, so later files override earlier ones. Every invocation
     # that can regenerate sdkconfig must receive the same list.
     VARIANT_DEFAULTS = {
-        "band-core": ["sdkconfig.defaults.core", "sdkconfig.defaults"],
-        "band-bench": [
-            "sdkconfig.defaults.core",
-            "sdkconfig.defaults.bench",
-            "sdkconfig.defaults",
-        ],
-        # ICM-20948 with AD0 tied high (0x69) — see config/hardware.yaml.
-        "band-bench-ad0": [
-            "sdkconfig.defaults.core",
-            "sdkconfig.defaults.bench",
-            "sdkconfig.defaults.ad0",
-            "sdkconfig.defaults",
-        ],
-        # Kit 2.0: MAX30001/MAX30003 ECG, MAX30101 PPG, ICM-42688-P IMU.
-        "band-kit2": [
-            "sdkconfig.defaults.core",
-            "sdkconfig.defaults.bench",
-            "sdkconfig.defaults.kit2",
-            "sdkconfig.defaults",
-        ],
-        # The board alone: Kit 2.0 firmware with a known signal instead of the sensors. Never evidence.
-        "band-sim": [
-            "sdkconfig.defaults.core",
-            "sdkconfig.defaults.bench",
-            "sdkconfig.defaults.kit2",
-            "sdkconfig.defaults.sim",
-            "sdkconfig.defaults",
-        ],
+        "band-kit2": ["sdkconfig.defaults.kit2", "sdkconfig.defaults"],
+        # The board alone: the same firmware with a known signal instead of the sensors. Never evidence.
+        "band-sim": ["sdkconfig.defaults.kit2", "sdkconfig.defaults.sim", "sdkconfig.defaults"],
         "band-full": [],
         # CI builds band-full with this overlay too (CONFIG_SYNAPSE_RR_ENABLE=y):
         # the experiment must be flashable, not just compile in the pipeline.
@@ -98,12 +73,12 @@ class FirmwareBuilder:
         firmware_dir: Path,
         build_dir: Path | None = None,
         target: str = "esp32s3",
-        build_variant: str = "band-bench",
+        build_variant: str = "band-kit2",
     ) -> None:
         self.firmware_dir = Path(firmware_dir).resolve()
         self.build_dir = Path(build_dir).resolve() if build_dir else self.firmware_dir / "build"
         self.target = target
-        # "band-bench" builds the smoke-kit rig with the factory shell; "band-full" adds
+        # "band-kit2" is the bench image with the factory shell; "band-full" adds
         # GPS, temperature, FIT, provisioning and OTA. See
         # docs/hardware/ESP-IDF_SETUP.md.
         self.build_variant = build_variant
@@ -327,7 +302,7 @@ class FirmwareBuilder:
         """Why the on-disk metadata does not prove this binary/variant, or None.
 
         ``--flash-only`` skips the build, so without this check a stale image
-        (e.g. band-full left in the build dir after selecting band-bench-ad0)
+        (e.g. band-full left in the build dir after selecting band-kit2)
         would be silently flashed and the gate would compare the wrong truth.
         """
         if not self.metadata_path.is_file():
@@ -482,7 +457,7 @@ def main() -> int:
     variant = args.variant or re.sub(
         r"\$\{(\w+):-([^}]*)\}",
         lambda m: os.environ.get(m.group(1)) or m.group(2),
-        str(bringup.get("build_variant", "band-bench")),
+        str(bringup.get("build_variant", "band-kit2")),
     )
     port = args.port or os.environ.get("SYNAPSE_FOREARM_SERIAL") or bringup.get("port") or "COM3"
     port = re.sub(r"\$\{[^}]*:-?([^}]*)\}", r"\1", str(port)) or "COM3"

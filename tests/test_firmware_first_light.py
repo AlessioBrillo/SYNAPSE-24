@@ -36,7 +36,7 @@ SENSORS = BAND / "sensors" / "synapse_sensors.c"
 ADC1 = BAND / "sensors" / "synapse_adc1.c"
 POWER = BAND / "power" / "synapse_power.c"
 ECG = COMMON / "sensors" / "ecg_ad8232.cpp"
-IMU = COMMON / "sensors" / "imu_icm20948.cpp"
+IMU = COMMON / "sensors" / "imu_icm42688.c"
 PPG = COMMON / "sensors" / "ppg_max30102.cpp"
 GATT = BAND / "ble" / "ble_gatt_server.c"
 KCONFIG = BAND / "config" / "Kconfig"
@@ -90,16 +90,6 @@ def test_adc1_has_a_single_owner_in_the_band() -> None:
     assert owners == ["synapse_adc1.c"], owners
 
 
-def test_ecg_and_battery_borrow_the_shared_adc1_handle() -> None:
-    assert "synapse_adc1_get(&g_adc_handle)" in _src(POWER)
-    assert "adc_oneshot_del_unit" not in _strip_comments(_src(POWER))
-    assert "synapse_adc1_get(&adc1)" in _src(SENSORS)
-    ecg = _src(ECG)
-    # the ECG driver only creates its own unit when it was not handed one
-    assert "if (config->adc_handle)" in ecg
-    assert "s_ctx.adc_handle && s_ctx.owns_adc" in ecg
-
-
 # --- GATT handles ---------------------------------------------------------------
 
 
@@ -119,22 +109,6 @@ def test_hr_and_battery_notifications_wait_for_a_subscription() -> None:
 
 
 # --- IMU ------------------------------------------------------------------------
-
-
-def test_the_imu_reaches_the_magnetometer_through_bypass() -> None:
-    code = _strip_comments(_src(IMU))
-    # USER_CTRL = 0x20 turns the internal I2C master on, which disables bypass
-    assert re.search(r"ICM20948_REG_USER_CTRL,\s*0x00\)", code)
-    assert re.search(r"ICM20948_REG_INT_PIN_CFG,\s*0x02\)", code)
-    assert "ICM20948_REG_USER_CTRL, 0x20" not in code
-    # ST1..ST2 burst: reading ST2 releases the data protection
-    assert re.search(r"AK09916_REG_ST1, mag, 9\)", code)
-
-
-def test_the_imu_applies_the_output_data_rate() -> None:
-    code = _strip_comments(_src(IMU))
-    assert "ICM20948_REG_ACCEL_SMPLRT_DIV_1" in code
-    assert "ICM20948_REG_GYRO_SMPLRT_DIV" in code
 
 
 def test_the_sensor_drivers_never_abort_on_an_i2c_error() -> None:
@@ -257,17 +231,6 @@ def test_a_sensor_that_failed_init_gets_no_task_and_no_abort() -> None:
     src = _src(SENSORS)
     assert "no polling task" in src
     assert "ESP_ERROR_CHECK(register_and_spawn" not in src
-
-
-def test_the_imu_gyro_divider_uses_the_gyro_base_rate() -> None:
-    # The base rates moved to the shared ODR header so the BLE readback can
-    # derive the same physical rate the driver programmes.
-    odr = _strip_comments(_src(COMMON / "sensors" / "imu_odr.h"))
-    assert re.search(r"ICM20948_GYRO_BASE_ODR_HZ\s+1100u", odr)
-    assert re.search(r"ICM20948_ACCEL_BASE_ODR_HZ\s+1125u", odr)
-    code = _strip_comments(_src(IMU))
-    assert "imu_smplrt_div_for(ICM20948_GYRO_BASE_ODR_HZ, (uint32_t)config->gyro_odr_hz)" in code
-    assert "imu_smplrt_div_for(ICM20948_ACCEL_BASE_ODR_HZ, (uint32_t)config->accel_odr_hz)" in code
 
 
 def test_the_ppg_tells_an_empty_fifo_from_a_wrapped_one() -> None:

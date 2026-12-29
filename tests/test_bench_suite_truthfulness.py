@@ -280,25 +280,6 @@ class TestSensorPresence:
         assert evidence["status"] == "PASS"
         assert evidence["details"]["expected_imu_addr"] == "0x68"
 
-    def test_the_imu_alternate_address_0x69_passes_with_the_ad0_variant(
-        self, tmp_path: Path
-    ) -> None:
-        log = tmp_path / "boot.log"
-        log.write_text(
-            "Sensors initialized (ECG:500Hz, PPG:50Hz, IMU:50Hz) [band-bench-ad0]\n"
-            "I2C scan: 0x57 answers (MAX30102)\n"
-            "i2c_probe: 0x69 answers (ICM-20948, AD0 high)\n"
-            "I2C scan: 0x40 answers (INA219)\n",
-            encoding="utf-8",
-        )
-        config = tmp_path / "bringup.yaml"
-        config.write_text(
-            "bringup:\n  firmware:\n    build_variant: band-bench-ad0\n", encoding="utf-8"
-        )
-        evidence = bench_suite.sensors("COM3", log, _runner(0), config=config)
-        assert evidence["status"] == "PASS"
-        assert evidence["details"]["expected_imu_addr"] == "0x69"
-
     def test_an_ad0_high_band_flashed_with_band_bench_fails(self, tmp_path: Path) -> None:
         log = tmp_path / "boot.log"
         log.write_text(

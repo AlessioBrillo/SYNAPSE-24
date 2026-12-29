@@ -17,7 +17,7 @@ bringup:
   firmware:
     project_dir: "firmware/esp32_band"
     # factory mode is required to configure a unit. The old smoke kit (docs/hardware/SMOKE_KIT_V1.md)
-    # runs band-bench, or band-bench-ad0 for an IMU at 0x69: set SYNAPSE_BUILD_VARIANT to it.
+    # runs band-kit2; set SYNAPSE_BUILD_VARIANT for another image (band-sim, board alone).
     build_variant: "${SYNAPSE_BUILD_VARIANT:-band-kit2}"
     port: "${SYNAPSE_FOREARM_SERIAL:-COM3}"
     baud: 921600
@@ -48,7 +48,7 @@ bringup:
       ppg_green: "A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C7A"  # Kit 2.0 only
       sync: "A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C78"
       # A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C76 (temp) is declared in
-      # firmware/esp32_band/ble/ble_research_service.h but unused in band-core:
+      # firmware/esp32_band/ble/ble_research_service.h but unused in band-kit2:
       # temperature arrives through the consumer feature stream instead.
 
   # PPG sampling rate for bringup. Matches config/hardware.yaml
@@ -241,7 +241,7 @@ bringup:
   # The smoke rig is not the 5 mW system target: use the conservative kit
   # envelope until the INA219 reports a measured current.
   # Capacity is the 1000+ mAh cell actually fitted for the G1 soak; the
-  # band-core firmware reports battery percentage against this same number.
+  # band-kit2 firmware reports battery percentage against this same number.
   power_budget:
     profile: kit
     hub_battery_mah: 1000

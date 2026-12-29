@@ -157,8 +157,8 @@ def test_imu_address_outside_the_declared_set_is_rejected(hw: dict) -> None:
     ("key", "value", "message"),
     [
         ("gyro_poll_hz", 25, "gyro_poll_hz must equal accel_poll_hz"),
-        ("accel_dlpf_reg", 0x28, "accel_dlpf_reg"),
-        ("gyro_dlpf_reg", 0x20, "gyro_dlpf_reg"),
+        ("accel_sensor_odr_hz", 102, "accel_sensor_odr_hz"),
+        ("gyro_sensor_odr_hz", 50, "gyro_sensor_odr_hz"),
     ],
 )
 def test_imu_filter_and_poll_drift_is_detected(

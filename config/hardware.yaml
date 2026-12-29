@@ -12,8 +12,8 @@
 # Guardian Principle: BLE MACs / serial ports are NEVER hardcoded —
 # use ${ENV_VAR} expansion.
 #
-# Canonical firmware: firmware/esp32_band (band-kit2 for G1; also band-bench, band-core,
-# band-sim, band-full, band-full+RR and band-product).
+# Canonical firmware: firmware/esp32_band (band-kit2 for G1; also band-sim, band-full,
+# band-full+RR and band-product).
 # The former esp32_tier0 / esp32_head / esp32_forearm apps are archived; the
 # shared library firmware/common/ is retained and is used by this firmware.
 # =====================================================================
@@ -66,17 +66,12 @@ pods:
       # research service. The research service carries the modalities that make
       # up the dataset: ECG, PPG, and the three IMU sub-streams.
       sensors:
-        ecg: "AD8232"
-        ppg: "MAX30102"
-        imu: "ICM-20948"
-      # Kit 2.0 (build variant band-kit2). Everything not listed here is the same as above: bus,
-      # addresses (0x57, 0x68), rates, ranges. check_contract.py holds the Kconfig defaults to it.
+        ecg: "MAX30001"               # or MAX30003: same ECG channel, no bio-impedance
+        ppg: "MAX30101"
+        imu: "ICM-42688-P"            # no magnetometer: the mag stream stays silent
+      # The bench image and the wiring of the digital ECG; check_contract.py holds the Kconfig defaults to it.
       kit2:
         build_variant: "band-kit2"
-        sensors:
-          ecg: "MAX30001"             # or MAX30003: same ECG channel, no bio-impedance
-          ppg: "MAX30101"
-          imu: "ICM-42688-P"          # no magnetometer: the mag stream stays silent
         ecg_spi: {sclk_gpio: 12, mosi_gpio: 11, miso_gpio: 13, cs_gpio: 14}
         led_current_green: 0x1F
       ecg_config:
@@ -100,34 +95,27 @@ pods:
         i2c_addr: 0x57
         gpio_int: 5
         led_current_red: 0x1F
-        led_current_ir: 0x1F           # LEDx_PA: 8 bits, 0.2 mA per step (the MAX30102 has only red and IR)
+        led_current_ir: 0x1F           # LEDx_PA: 8 bits, 0.2 mA per step (green: kit2.led_current_green)
         sample_rate_reg: 0x00          # SPO2_SR code: 0x00=50Hz 0x01=100Hz 0x02=200Hz 0x03=400Hz
         effective_rate_hz: 50          # no FIFO averaging (SMP_AVE=000): one ADC sample per sample
-        fifo_average: 1                # MAX30102 FIFO_CONFIG SMP_AVE code 0 = one sample
+        fifo_average: 1                # MAX30101 FIFO_CONFIG SMP_AVE code 0 = one sample
         pulse_width_reg: 0x03          # 411 us
         adc_range_reg: 0x03            # 16384 nA
         format: "s32"                  # 18-bit ADC, needs 32-bit codes
         lsl_stream: "SYNAPSE_PPG_T0"
       imu_config:
         i2c_addr: 0x68                # default: AD0 tied low
-        # The ICM-20948 answers at 0x69 when AD0 is tied high. Both addresses
-        # are supported by a *build variant*, not by a per-unit calibration:
-        # the address is a property of the wiring, frozen in the schematic.
-        # check_contract.py verifies that every allowed address has a profile.
-        allowed_i2c_addrs: [0x68, 0x69]
+        allowed_i2c_addrs: [0x68]     # one build profile: tie AD0 to ground
         gpio_int: 6
         accel_range_g: 8
         gyro_range_dps: 500
         # `*_poll_hz` is what the scheduler polls and what the LSL outlets
-        # declare. The sensor runs at 2x so every poll finds a fresh sample:
-        # accel 1125/(1+div) ~= 102 Hz, gyro 1100/(1+div) = 100 Hz.
+        # declare. The sensor runs at 100 Hz so every poll finds a fresh sample.
         accel_poll_hz: 50
         gyro_poll_hz: 50
         sensor_oversample: 2
-        accel_sensor_odr_hz: 102
+        accel_sensor_odr_hz: 100
         gyro_sensor_odr_hz: 100
-        accel_dlpf_reg: 0x20           # ACCEL_CONFIG DLPFCFG=4, FCHOICE=1
-        gyro_dlpf_reg: 0x28            # GYRO_CONFIG_1 DLPFCFG=5, FCHOICE=1
         format: "s16"
         lsl_streams:
           accel: "SYNAPSE_ACC_T0"

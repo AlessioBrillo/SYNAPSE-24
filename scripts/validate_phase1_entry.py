@@ -90,7 +90,7 @@ RATE_SPAN_SLACK_S = 2.0
 # XDF and the gate report name the unit that actually produced the samples.
 DIS_SERIAL_UUID = "00002a25-0000-1000-8000-00805f9b34fb"
 # The device-config characteristic is already in the GATT contract (read-only
-# in practice: writes are refused except in band-bench, where they are
+# in practice: writes are refused except in band-kit2, where they are
 # provenance-bound). Its value is the pod's own
 # account of what it booted with, generated from hardware.yaml by the
 # firmware, so the host can prove the flashed configuration on the bench.
@@ -98,14 +98,11 @@ DEVICE_CONFIG_UUID = CONTRACT_UUIDS["CONSUMER_DEVICE_CONFIG"]
 ROOT = Path(__file__).resolve().parents[1]
 
 # AD0 is a wiring property, not a per-unit calibration value: the flashed build
-# variant decides which ICM-20948 address the band talks to. The bringup config
+# variant decides which IMU address the band talks to. The bringup config
 # selects that variant, so it is the host's source of truth for the expected
 # address (MVP-2.12). An unmapped variant is a configuration error, never a
 # free pass: the gate must fail rather than compare against a guessed address.
 VARIANT_IMU_ADDR: dict[str, int] = {
-    "band-core": 0x68,
-    "band-bench": 0x68,
-    "band-bench-ad0": 0x69,
     "band-kit2": 0x68,
     "band-sim": 0x68,
     "band-full": 0x68,
@@ -126,10 +123,10 @@ DEFAULT_T1_MAX_RESIDUAL_DRIFT_MS = 1.0
 def expected_build_variant(bring: dict[str, object]) -> str:
     """The build variant the bringup config says this unit runs.
 
-    An absent variant is a configuration error, not an implicit `band-bench`:
+    An absent variant is a configuration error, not an implicit `band-kit2`:
     the bringup config is the source of truth for which image is on the band.
     A ``${VAR:-default}`` value is expanded here, because not every caller expands the
-    config: an AD0-high band is selected with ``SYNAPSE_BUILD_VARIANT=band-bench-ad0``,
+    config: another image is selected with ``SYNAPSE_BUILD_VARIANT``,
     never by editing the tracked file on the bench.
     """
     firmware = bring.get("firmware")
@@ -1518,18 +1515,11 @@ class Phase1Validator:
             "ppg_pw": int(ppg_cfg_meta["pulse_width_reg"]),
             "ppg_adc": int(ppg_cfg_meta["adc_range_reg"]),
             # Wiring, not calibration: an AD0-high band flashed with
-            # band-bench-ad0 must report 0x69 or T04 fails (MVP-2.12).
+            # the flashed variant must report its own address or T04 fails (MVP-2.12).
             "imu_addr": expected_imu_address(bring, imu_cfg),
             "accel_g": int(imu_cfg["accel_range_g"]),
             "gyro_dps": int(imu_cfg["gyro_range_dps"]),
-            # The ICM-42688-P has exact rates (100 Hz); the ICM-20948 divides 1125 Hz (102 Hz).
-            "accel_hz": int(
-                imu_cfg[
-                    "gyro_sensor_odr_hz"
-                    if expected_build_variant(bring) in KIT2_LAYOUT
-                    else "accel_sensor_odr_hz"
-                ]
-            ),
+            "accel_hz": int(imu_cfg["accel_sensor_odr_hz"]),
             "gyro_hz": int(imu_cfg["gyro_sensor_odr_hz"]),
             "i2c_port": int(i2c["port"]),
             "i2c_sda": int(i2c["sda_gpio"]),

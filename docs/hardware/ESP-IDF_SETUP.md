@@ -116,39 +116,27 @@ onto it. Let IDF use its own bundled interpreter for the build, and use the
 
 ## 4. Build variants
 
-The Band firmware has eight build profiles, selected with `SDKCONFIG_DEFAULTS`:
+The Band firmware has five build profiles, selected with `SDKCONFIG_DEFAULTS`:
 
 | Variant | Sensors / features | Use |
 |---|---|---|
-| `band-bench` | `band-core` + the USB factory shell, IMU at 0x68 (AD0 low) | **G1 configuration and bringup**. This is the image the tester flashes. |
-| `band-bench-ad0` | `band-bench` + `CONFIG_SYNAPSE_IMU_I2C_ADDR=0x69` (AD0 high) | Same rig with the IMU breakout wired for 0x69; flash this instead of editing Kconfig. |
-| `band-kit2` | `band-bench` with the Kit 2.0 drivers: ECG MAX30001/MAX30003 (SPI), PPG MAX30101 with the green LED, IMU ICM-42688-P | **Kit 2.0 only** (`PROCUREMENT.md`). On the smoke kit its ECG and IMU do not initialise. |
+| `band-kit2` | ECG MAX30001/MAX30003 (SPI), PPG MAX30101 with the green LED, IMU ICM-42688-P, INA219, USB factory shell; no GPS/TMP117/FIT/provisioning/OTA | **G1 configuration and bringup**. This is the image the tester flashes. |
 | `band-sim` | `band-kit2` with simulated sensors: ECG, PPG and IMU give a known signal (75 bpm, at rest) | **The board alone** (`FIRST_HARDWARE_DAY.md` §2c): radio, memory, PC, Averyn. Never G1 evidence: every live run with it fails. |
-| `band-core` | ECG (AD8232) + PPG (MAX30102) + IMU (ICM-20948), no GPS/TMP117/FIT/provisioning/OTA | Offline smoke-kit profile; no factory writes. |
-| `band-full` (default) | Everything: + GPS MAX-M10S, + TMP117, + FIT writer, + provisioning | Integration profile. OTA has a signed verification/rollback chain (`synapse_ota.c`); remote transfer is still a stub. |
-| `band-full+RR` | `band-full` with `CONFIG_SYNAPSE_RR_ENABLE=y` | PPG RMSSD experiment; kept off by default (5x ECG). Built by the `firmware-band` CI step and flashable with `--variant band-full+RR` (M15). |
+| `band-full` (default) | The same sensors, plus GPS, TMP117, the FIT writer, provisioning and OTA | Integration profile; these parts are not on the band and leave in the next step of MVP-3.7. |
+| `band-full+RR` | `band-full` with `CONFIG_SYNAPSE_RR_ENABLE=y` | PPG RMSSD experiment; kept off by default. |
 | `band-product` | Factory mode off and the raw research service unregistered | Commercial image; not used for G1 evidence. |
 
-> **Flash-selectable variants:** `scripts/build_and_flash_firmware.py` accepts
-> all eight CI-built profiles: `band-full`, `band-core`, `band-bench`,
-> `band-bench-ad0`, `band-kit2`, `band-sim`, `band-full+RR` and `band-product`
-> (`FirmwareBuilder.VARIANT_DEFAULTS`). `check_contract.py` fails if the CI
-> builds a profile the tester cannot flash, or if a flashable profile is not
-> built in CI. `--flash-only` additionally refuses an image whose metadata does
-> not match the selected variant and SHA-256.
+> **Flash-selectable variants:** `scripts/build_and_flash_firmware.py` accepts all five CI-built profiles
+> (`FirmwareBuilder.VARIANT_DEFAULTS`). `check_contract.py` fails if the CI builds a profile the tester cannot flash,
+> or if a flashable profile is not built in CI. `--flash-only` additionally refuses an image whose metadata does not
+> match the selected variant and SHA-256.
 
-`band-bench` exists so that an operator never has to run `menuconfig` to configure a unit; `scripts/build_and_flash_firmware.py --variant band-bench` selects it.
+`band-kit2` exists so that an operator never has to run `menuconfig` to configure a unit:
+`scripts/build_and_flash_firmware.py --variant band-kit2` selects it.
 
 ```powershell
-# band-bench (G1 configuration image)
-$env:SDKCONFIG_DEFAULTS = "sdkconfig.defaults.core;sdkconfig.defaults.bench;sdkconfig.defaults"
-idf.py set-target esp32s3
-idf.py build
-```
-
-```powershell
-# band-bench-ad0 (ICM-20948 AD0 high, 0x69)
-$env:SDKCONFIG_DEFAULTS = "sdkconfig.defaults.core;sdkconfig.defaults.bench;sdkconfig.defaults.ad0;sdkconfig.defaults"
+# band-kit2 (G1 configuration image)
+$env:SDKCONFIG_DEFAULTS = "sdkconfig.defaults.kit2;sdkconfig.defaults"
 idf.py set-target esp32s3
 idf.py build
 ```
@@ -170,7 +158,7 @@ Expected first-boot log:
 ```
 I (xxx) SYNAPSE_BAND: === Synapse Band v1 Starting ===
 I (xxx) synapse_i2c: port 0 up: SDA=8 SCL=9 400000 Hz
-I (xxx) SYNAPSE_SENSORS: Sensors initialized (ECG:500Hz, PPG:50Hz, IMU:50Hz) [band-bench]
+I (xxx) SYNAPSE_SENSORS: Sensors initialized (ECG:500Hz, PPG:50Hz, IMU:50Hz) [band-kit2]
 I (xxx) SYNAPSE_RESEARCH: research service registered (6 streams, raw samples only)
 ...
 I (xxx) SYNAPSE_BAND: Entering main loop

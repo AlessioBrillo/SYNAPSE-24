@@ -255,9 +255,8 @@ has been constant for ~2 s (front end not converting): that is not a quiet ECG. 
 wrong chip (`INFO reads ...`), a missing 32.768 kHz clock (`the PLL does not lock`) and a register that does not
 read back what was written, which is how a loose SPI wire shows.
 
-`[band-kit2]` must appear — it is the core profile with the Kit 2.0 drivers and the factory
-shell enabled. If GPS/Temp lines appear, the wrong variant was built. A stale
-`[band-bench]` or `[band-core]` here is equally wrong (they drive the old kit): the boot log prints the variant that
+`[band-kit2]` must appear: it is the bench image with the factory shell enabled. If GPS/Temp lines appear, the wrong
+variant was built. Any other name in the brackets is an old or wrong image: the boot log prints the variant that
 was actually compiled. The INA219 lines appear only when the monitor is stocked and
 answering at 0x40; without it the rig still boots and reports the current
 figure as a tier-model estimate rather than a measurement — the SOP's power
@@ -323,7 +322,7 @@ notify, the validator refuses it (`_subscribe_characteristics` in `scripts/valid
 
 If the service is absent, the firmware is not the one you think it is: the
 research service is registered only when `CONFIG_SYNAPSE_FEATURE_RESEARCH_SERVICE=y`,
-which `sdkconfig.defaults.core` sets.
+which `sdkconfig.defaults.kit2` sets.
 
 ## 3. Capture and validate
 
@@ -624,7 +623,7 @@ from the generated contract header
 | `the PLL does not lock` | The board gives the chip no 32.768 kHz clock | Check the breakout's crystal or clock option; without it the ECG rate would be anything |
 | `lead_off` stays high with electrodes on | Dry electrode, loose snap | Clean the skin, new electrodes |
 | No beats in placement B, beats in placement A | Probably no signal there, not a fault | Record it as the result of step 4 of §3 |
-| Research service absent | `RESEARCH_SERVICE` disabled or wrong firmware | Check `sdkconfig.defaults.core` |
+| Research service absent | `RESEARCH_SERVICE` disabled or wrong firmware | Check `sdkconfig.defaults.kit2` |
 | HR reads 0 or 200+ bpm | Electrode contact / motion | Clean skin, snug electrodes, hold still |
 | Dropped frames > 0 | BLE budget exceeded | Reduce the streams you subscribe to |
 | Timestamps jump backwards | 32-bit wrap mishandled | Confirm `DeviceClock` is in the path |

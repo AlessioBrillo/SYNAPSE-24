@@ -1,11 +1,25 @@
-# Kit 2.0 bench image: MAX30001/MAX30003 ECG (SPI), MAX30101 PPG with the green LED, ICM-42688-P IMU.
-# Apply AFTER the core and bench profiles, like sdkconfig.defaults.ad0:
-#   SDKCONFIG_DEFAULTS="sdkconfig.defaults.core;sdkconfig.defaults.bench;sdkconfig.defaults.kit2;sdkconfig.defaults"
-# Flash it ONLY on a Kit 2.0 band: on the smoke kit the ECG and the IMU would not initialise.
+# Synapse Band bench image (band-kit2): MAX30001/MAX30003, MAX30101, ICM-42688-P, factory shell on.
+# Apply before sdkconfig.defaults (band-sim adds sdkconfig.defaults.sim in between):
+#   SDKCONFIG_DEFAULTS="sdkconfig.defaults.kit2;sdkconfig.defaults"
 CONFIG_SYNAPSE_BUILD_VARIANT="band-kit2"
-CONFIG_SYNAPSE_KIT2=y
+# Parts the kit does not have.
+CONFIG_SYNAPSE_FEATURE_GPS=n
+CONFIG_SYNAPSE_FEATURE_TEMPERATURE=n
+# Out of scope for the bench: one band, live ECG+PPG+IMU over BLE to the host.
+CONFIG_SYNAPSE_FEATURE_FIT_STORAGE=n
+CONFIG_SYNAPSE_FEATURE_PROVISIONING=n
+CONFIG_SYNAPSE_FEATURE_OTA=n
+# On-device edge triage is off (the interpreter/arena bug is open, see the Kconfig help).
+# CONFIG_SYNAPSE_FEATURE_EDGE_AI is not set
+CONFIG_SYNAPSE_FEATURE_POWER_MONITOR=y
+CONFIG_SYNAPSE_FEATURE_RESEARCH_SERVICE=y
+# The cell of the 6 h soak (PROCUREMENT.md). Set it to the capacity actually fitted
+# (factory_calibrate.py --battery); the Kconfig default (3000) is the product figure.
+CONFIG_SYNAPSE_HUB_BATTERY_MAH=1000
+# The kit must not borrow the 5 mW system target's credibility: the tier model uses the kit
+# envelope until the INA219 measures it.
+CONFIG_SYNAPSE_POWER_PROFILE_KIT=y
+# The factory shell: a bench operator calibrates without menuconfig. Never used on a person.
 CONFIG_SYNAPSE_FACTORY_MODE=y
-
-# Keep the bring-up diagnostics from the core/bench profiles.
 CONFIG_LOG_DEFAULT_LEVEL_INFO=y
 CONFIG_LOG_MAXIMUM_LEVEL_INFO=y

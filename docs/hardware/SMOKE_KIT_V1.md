@@ -1,9 +1,8 @@
-# Smoke kit v1 (AD8232, MAX30102, ICM-20948) — kept for reference
+# Smoke kit v1 (AD8232, MAX30102, ICM-20948) — historical
 
-**Not the kit to order.** Kit 2.0 replaced it (`PROCUREMENT.md`, `BRINGUP_SOP.md`). Its drivers and images (`band-bench`,
-`band-bench-ad0`) are still built and tested, so a rig made of these parts still works with the sections below. Everything not
-listed here (safety, power, flashing, soak, evidence) is the same as in `BRINGUP_SOP.md`. Before any bench tool, set
-`SYNAPSE_BUILD_VARIANT=band-bench` (or `band-bench-ad0`): the default is Kit 2.0.
+**Do not build or flash from this page.** Kit 2.0 replaced this kit (`PROCUREMENT.md`, `BRINGUP_SOP.md`), and MVP-3.7
+removed its drivers and images: the commands below that name `band-bench` or `band-core` no longer work on this tree
+(they do on commit `ccb0429d`). It stays for its two-pod bench and gain-calibration method.
 
 ## Wiring
 

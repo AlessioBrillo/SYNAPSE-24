@@ -42,7 +42,7 @@ def sim() -> ctypes.CDLL:
                 str(COMMON / "ble"),
                 str(ROOT / "firmware" / "esp32_band" / "ble"),
             ],
-            defines=["CONFIG_SYNAPSE_KIT2=1", "BENCH_MAX_FRAMES=2048"],
+            defines=["BENCH_MAX_FRAMES=2048"],
         )
     )
     if lib is None:

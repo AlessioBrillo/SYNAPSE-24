@@ -174,51 +174,39 @@ endmenu
 
 menu "Synapse Band Hardware Configuration"
 
-config SYNAPSE_KIT2
-    bool "Kit 2.0 sensors (MAX30001/MAX30003, MAX30101, ICM-42688-P)"
-    default n
-    help
-        Which sensor drivers the band runs. Off: the G1 smoke kit (AD8232, MAX30102, ICM-20948).
-        It is a property of the assembled rig: select it with the band-kit2 build profile.
-
 config SYNAPSE_SENSOR_SIM
     bool "Simulated sensors: a board alone, 75 bpm (measures nothing)"
-    depends on SYNAPSE_KIT2 && !SYNAPSE_PRODUCT_MODE
+    depends on !SYNAPSE_PRODUCT_MODE
     default n
     help
-        Replaces the Kit 2.0 drivers with a known signal, to try the radio, the PC and the phone
+        Replaces the sensor drivers with a known signal, to try the radio, the PC and the phone
         before the sensors arrive. Select it with the band-sim build profile: the bench tools refuse
         that variant as G1 evidence. The INA219 is not simulated.
 
 config SYNAPSE_ECG_SPI_SCLK_GPIO
-    int "ECG SPI SCLK GPIO (Kit 2.0)"
-    depends on SYNAPSE_KIT2
+    int "ECG SPI SCLK GPIO"
     default 12
     range 0 48
 
 config SYNAPSE_ECG_SPI_MOSI_GPIO
-    int "ECG SPI MOSI GPIO (Kit 2.0)"
-    depends on SYNAPSE_KIT2
+    int "ECG SPI MOSI GPIO"
     default 11
     range 0 48
 
 config SYNAPSE_ECG_SPI_MISO_GPIO
-    int "ECG SPI MISO GPIO (Kit 2.0)"
-    depends on SYNAPSE_KIT2
+    int "ECG SPI MISO GPIO"
     default 13
     range 0 48
 
 config SYNAPSE_ECG_SPI_CS_GPIO
-    int "ECG SPI CS GPIO (Kit 2.0)"
-    depends on SYNAPSE_KIT2
+    int "ECG SPI CS GPIO"
     default 14
     range 0 48
     help
         Not GPIO10, the usual SPI2 chip select: that is the wired sync marker.
 
 config SYNAPSE_PPG_LED_CURRENT_GREEN
-    hex "PPG green LED current (Kit 2.0)"
-    depends on SYNAPSE_KIT2
+    hex "PPG green LED current"
     default 0x1F
     range 0x01 0xFF
     help
@@ -349,7 +337,7 @@ config SYNAPSE_IMU_I2C_ADDR
     default 0x68
     range 0x68 0x69
     help
-        I2C address for ICM-20948. AD0 low answers at 0x68, AD0 high at 0x69.
+        I2C address of the ICM-42688-P with AD0 low (tie it to ground).
         This is a wiring property: select it with the band-bench-ad0 build
         profile, never by editing a unit's Kconfig on the bench.
 
@@ -381,7 +369,7 @@ config SYNAPSE_IMU_ACCEL_ODR_HZ
     range 1 100
     help
         How often the accelerometer is READ, and the rate of the ACC stream. The chip
-        itself samples at about twice this (imu_odr.h, IMU_ODR_OVERSAMPLE) so that every
+        itself samples at 100 Hz (200 Hz for a poll above 50) so that every
         read finds a fresh sample; the name keeps "ODR" for the contract and the config key.
         Must divide 1000 (1, 2, 4, 5, 8, 10, 20, 25, 40, 50, 100): the poll period is a whole
         number of 1 ms ticks, and the band refuses any other value at boot
