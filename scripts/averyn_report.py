@@ -129,6 +129,8 @@ def to_markdown(activity: str, report: dict[str, Any]) -> str:
         return "-" if value is None else f"{value:.{digits}f}"
 
     lines = [f"# {activity}", "", "Research data, not a medical result.", ""]
+    if report.get("simulated"):
+        lines += ["**Simulated data from a `band-sim` test board: not a measurement.**", ""]
     lines += [
         "| Stream | Frames | Lost frames | Samples dropped by the band |",
         "|---|---|---|---|",
@@ -203,6 +205,8 @@ def main(argv: list[str] | None = None) -> int:
                 failed += 1
                 continue
             report = analyse(archive.read(info))
+            # Averyn's mark for a band that says it makes its signals up (hardware revision band-sim).
+            report["simulated"] = f"synapse/{activity}.simulated" in archive.namelist()
             markdown = to_markdown(activity, report)
             args.out.mkdir(parents=True, exist_ok=True)
             (args.out / f"{activity}.json").write_text(

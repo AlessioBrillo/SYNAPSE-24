@@ -316,14 +316,14 @@ async def run_band(
     if transport is None:
         _require_windows()
         loop = asyncio.get_running_loop()
-        await play(WinRtPeripheral(build_table(), loop, log, session), session, log)
+        await play(WinRtPeripheral(build_table(scenario), loop, log, session), session, log)
         return
     # imported here: only the virtual radio needs Bumble
     from bumble.transport import open_transport
     from virtual_band_bumble import BumblePeripheral
 
     async with await open_transport(transport) as hci:
-        await play(BumblePeripheral(build_table(), log, session, hci, keys), session, log)
+        await play(BumblePeripheral(build_table(scenario), log, session, hci, keys), session, log)
 
 
 async def play(band: Any, session: BandSession, log: Callable[[dict[str, Any]], None]) -> None:
