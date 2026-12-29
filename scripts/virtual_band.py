@@ -7,11 +7,12 @@ radio: it serves the GATT table through the OS and forwards phone events to a ``
     uv run python scripts/virtual_band.py --print-table
     uv run python scripts/virtual_band.py --probe                      # static values, nRF Connect
     uv run python scripts/virtual_band.py --scenario clean --log band.jsonl
+    uv run python scripts/virtual_band.py --scenario clean --transport android-netsim
 
 Scenarios: ``clean``, ``disconnect`` (link drops at 20 s, back after 5 s), ``restart`` (raw
 sequences start over at 30 s), ``cp_error`` (the first ``set_time`` is refused).
 
-Windows only for now: it drives the OS GATT server (``winrt``, already installed by bleak). Not
+On the radio of a PC, Windows only: it drives the OS GATT server (``winrt``, already installed by bleak). Not
 ``bless``: on Windows it needs two uninstallable packages and writes HKLM to rename the adapter.
 Manual tool, not part of the CI gate; the radio imports live inside :class:`WinRtPeripheral`.
 """
@@ -26,6 +27,7 @@ import uuid
 from collections.abc import Callable
 from functools import reduce
 from operator import or_
+from pathlib import Path
 from typing import Any
 
 from virtual_band_core import (
@@ -303,11 +305,29 @@ async def run_probe(log: Callable[[dict[str, Any]], None]) -> None:
         band.stop()
 
 
-async def run_band(scenario: str, log: Callable[[dict[str, Any]], None]) -> None:
+async def run_band(
+    scenario: str,
+    log: Callable[[dict[str, Any]], None],
+    transport: str | None = None,
+    keys: Path | None = None,
+) -> None:
     """Play ``scenario`` to whoever connects, until interrupted."""
-    _require_windows()
     session = BandSession(scenario, log=log)
-    band = WinRtPeripheral(build_table(), asyncio.get_running_loop(), log, session)
+    if transport is None:
+        _require_windows()
+        loop = asyncio.get_running_loop()
+        await play(WinRtPeripheral(build_table(), loop, log, session), session, log)
+        return
+    # imported here: only the virtual radio needs Bumble
+    from bumble.transport import open_transport
+    from virtual_band_bumble import BumblePeripheral
+
+    async with await open_transport(transport) as hci:
+        await play(BumblePeripheral(build_table(), log, session, hci, keys), session, log)
+
+
+async def play(band: Any, session: BandSession, log: Callable[[dict[str, Any]], None]) -> None:
+    """Start ``band`` and send what ``session`` says is due, until cancelled."""
     await band.start()
     try:
         while True:
@@ -327,6 +347,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--probe", action="store_true", help="advertise the table with static values")
     ap.add_argument("--scenario", choices=SCENARIOS, help="replay the fixtures as this scenario")
     ap.add_argument("--log", help="also write every event to this JSONL file")
+    ap.add_argument(
+        "--transport",
+        help="a Bumble transport instead of the PC's radio: android-netsim is the Android emulator",
+    )
+    ap.add_argument(
+        "--keys",
+        type=Path,
+        help="with --transport: the file that remembers the paired phones (deleted = a band reset with BOOT)",
+    )
     ap.add_argument("--print-table", action="store_true", help="print the GATT table and exit")
     args = ap.parse_args(argv)
     if args.print_table:
@@ -347,7 +376,11 @@ def main(argv: list[str] | None = None) -> int:
             sink.flush()
 
     try:
-        asyncio.run(run_probe(log) if args.probe else run_band(args.scenario, log))
+        asyncio.run(
+            run_probe(log)
+            if args.probe
+            else run_band(args.scenario, log, args.transport, args.keys)
+        )
     except KeyboardInterrupt:
         pass
     finally:
