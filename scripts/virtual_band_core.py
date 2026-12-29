@@ -115,7 +115,13 @@ def build_table(scenario: str = "clean") -> list[Char]:
         Char(hr, std_uuid("2A37"), (NOTIFY,), b"", "heart_rate_measurement"),
         Char(battery, std_uuid("2A19"), (READ, NOTIFY), bytes([100]), "battery_level"),
         Char(devinfo, std_uuid(info["serial_number"]), (READ,), b"VIRTUAL-0001", "serial_number"),
-        Char(devinfo, std_uuid(info["hardware_revision"]), (READ,), b"band-sim" if scenario == "simulated" else b"virtual", "hardware_rev"),
+        Char(
+            devinfo,
+            std_uuid(info["hardware_revision"]),
+            (READ,),
+            b"band-sim" if scenario == "simulated" else b"virtual",
+            "hardware_rev",
+        ),
     ]
     return table
 
