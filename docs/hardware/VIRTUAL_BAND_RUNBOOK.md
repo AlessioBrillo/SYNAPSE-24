@@ -55,6 +55,7 @@ radio, a real phone or the firmware. Averyn's
 | `disconnect` | drops the link at 20 s, advertises again at 25 s | reconnect, send `set_time` again, keep recording; the 5 s gap shows as lost frames |
 | `restart` | at 30 s every raw stream starts again from sequence 0 | count a restart, not garbage |
 | `cp_error` | refuses the first `set_time` with `bad_argument` (ATT `0x80+3`) | not crash; whether it retries is noted |
+| `simulated` | plays the minute and says it is a `band-sim` board (hardware revision) | mark the recording as simulated, in the app and in the ZIP |
 
 `disconnect` is best effort: Windows has no server-side disconnect, so the band closes its GATT
 sessions and withdraws the advertisement. If the phone stays connected, the log shows

@@ -40,7 +40,8 @@ BASE_UUID = "0000{:04x}-0000-1000-8000-00805f9b34fb"
 # Characteristic properties, as strings so the table needs no BLE library to be built and tested.
 READ, WRITE, NOTIFY = "read", "write", "notify"
 
-SCENARIOS = ("clean", "disconnect", "restart", "cp_error")
+# `simulated` behaves like `clean` and says it is a `band-sim` board, whose signals are made up.
+SCENARIOS = ("clean", "disconnect", "restart", "cp_error", "simulated")
 DISCONNECT_AT_MS = 20_000  # `disconnect`: the link drops here...
 READVERTISE_AFTER_MS = 5_000  # ...and the band advertises again this long after
 RESTART_AT_MS = 30_000  # `restart`: the raw sequences and timestamps start over here
@@ -77,7 +78,7 @@ def _find(node: Any, key: str) -> Any:
     return None
 
 
-def build_table() -> list[Char]:
+def build_table(scenario: str = "clean") -> list[Char]:
     """The whole GATT table of the band: consumer v2, research, and the standard services."""
     gatt = json.loads(GATT_V2.read_text(encoding="utf-8"))
     hw = yaml.safe_load(HARDWARE.read_text(encoding="utf-8"))
@@ -114,7 +115,7 @@ def build_table() -> list[Char]:
         Char(hr, std_uuid("2A37"), (NOTIFY,), b"", "heart_rate_measurement"),
         Char(battery, std_uuid("2A19"), (READ, NOTIFY), bytes([100]), "battery_level"),
         Char(devinfo, std_uuid(info["serial_number"]), (READ,), b"VIRTUAL-0001", "serial_number"),
-        Char(devinfo, std_uuid(info["hardware_revision"]), (READ,), b"virtual", "hardware_rev"),
+        Char(devinfo, std_uuid(info["hardware_revision"]), (READ,), b"band-sim" if scenario == "simulated" else b"virtual", "hardware_rev"),
     ]
     return table
 

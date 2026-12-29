@@ -310,3 +310,11 @@ def test_a_reconnect_restarts_every_sequence_with_link_start_like_the_band() -> 
     feature = [e.data for e in after if e.char == feature_char]
     assert feature[0][1] & vb.LINK_START
     assert int.from_bytes(feature[0][2:4], "little") == 0
+
+
+def test_only_the_simulated_scenario_says_it_is_a_band_sim_board() -> None:
+    """Averyn marks what such a board records; every other scenario stays a plain virtual band."""
+    for scenario in vb.SCENARIOS:
+        value = next(c.value for c in vb.build_table(scenario) if c.name == "hardware_rev")
+        assert value == (b"band-sim" if scenario == "simulated" else b"virtual")
+    assert vb.load_program("simulated") == vb.load_program("clean")

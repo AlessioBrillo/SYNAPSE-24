@@ -39,6 +39,21 @@ def test_an_export_becomes_a_report(tmp_path: Path, capsys: pytest.CaptureFixtur
     assert "| 75.0 |" in capsys.readouterr().out
 
 
+def test_a_simulated_recording_says_so(tmp_path: Path) -> None:
+    blob = (ROOT / "contracts" / "fixtures" / "session_60s.synapse-raw.bin").read_bytes()
+    export = _export(
+        tmp_path,
+        {
+            f"synapse/{ACTIVITY}.synapse-raw.bin": blob,
+            f"synapse/{ACTIVITY}.simulated": b"band-sim",
+        },
+    )
+    out = tmp_path / "out"
+    assert main([str(export), "--out", str(out)]) == 0
+    assert json.loads((out / f"{ACTIVITY}.json").read_text(encoding="utf-8"))["simulated"] is True
+    assert "not a measurement" in (out / f"{ACTIVITY}.md").read_text(encoding="utf-8")
+
+
 def test_the_contract_fixture_goes_through(tmp_path: Path) -> None:
     blob = (ROOT / "contracts" / "fixtures" / "session_60s.synapse-raw.bin").read_bytes()
     export = _export(tmp_path, {f"synapse/{ACTIVITY}.raw.bin": blob})
