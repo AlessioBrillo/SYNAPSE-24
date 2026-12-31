@@ -31,7 +31,8 @@ sheet now, the enclosure after G1; the first radio tests are on the owner's iPho
 ## Proven / not proven
 
 - 4a on the host only: the tests of the removed drivers left with them; the raw service is host-tested as the band
-  compiles it (no magnetometer, green light). **No ESP-IDF build of 4a has been run yet.**
+  compiles it (no magnetometer, green light). The five profiles compile with ESP-IDF v5.5.5 from a
+  regenerated configuration (`band-kit2`, `band-sim`, `band-full`, `band-full+RR`, `band-product`); none ran on a board.
 
 - Read in Averyn's code, not run: the iOS screen names, the ZIP layout (`synapse/<id>.synapse-raw.bin`, which `averyn_report.py` reads),
   the unsigned `.ipa` of the `ios.yml` workflow.
