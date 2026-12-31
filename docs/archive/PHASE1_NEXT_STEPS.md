@@ -54,5 +54,5 @@ to catch before hardware, not after.
 uv run python tools/check_toolchain.py
 uv run python tools/check_contract.py
 uv run pytest -q
-uv run python scripts/build_and_flash_firmware.py --variant band-core --clean
+uv run python scripts/build_and_flash_firmware.py --variant band-kit2 --clean
 ```

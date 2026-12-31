@@ -62,9 +62,9 @@ ignore the regulator's efficiency and the cell's cutoff voltage, so only about
 starts.
 
 The 1000 mAh figure is the one used by both the host gate report and the
-band-core firmware (`power_budget.hub_battery_mah` in
+band-kit2 firmware (`power_budget.hub_battery_mah` in
 `config/hardware_bringup.yaml` and `CONFIG_SYNAPSE_HUB_BATTERY_MAH` in
-`sdkconfig.defaults.core`); `tools/check_contract.py` asserts they agree. Fit
+`sdkconfig.defaults.kit2`); `tools/check_contract.py` asserts they agree. Fit
 a different cell, change both values, and write the measured capacity into the
 gate report. A soak that dies from battery is not a failed gate; it is a gate
 that never ran — both wasted, one of them silently.
