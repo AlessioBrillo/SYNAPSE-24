@@ -13,7 +13,7 @@ can use.
 ## Kit 2.0 — the kit to order (it replaces the G1 table below)
 
 > **Read this before ordering.** Order Kit 2.0, not the old table. Its firmware image is **`band-kit2`**
-> (`--variant band-kit2`; wiring in `BRINGUP_SOP.md` §0). The other images still drive the old AD8232 / MAX30102 /
+> (`--variant band-kit2`; wiring in `WIRING_KIT2.md`). The other images still drive the old AD8232 / MAX30102 /
 > ICM-20948 kit. Nothing below has been on a bench: the drivers were only tested against simulated chips.
 
 | # | Part | Qty | Why this one |
