@@ -20,7 +20,7 @@ sheet now, the enclosure after G1; the first radio tests are on the owner's iPho
 | 4a | Old kit removed: AD8232 and ICM-20948 drivers, the kit switch, `band-core`, `band-bench`, `band-bench-ad0`; the product image now runs the band's sensors | done here |
 | 4a-bis | The AD8232 settings left behind: gain, ADC channel and lead-off pin in Kconfig, calibration record, readback, `g1_measure.py` | to do |
 | 4b | Unused features removed (GPS, TMP117, FIT on the band, provisioning, edge AI, `band-full`); OTA stays | to do |
-| 5 | `docs/hardware/WIRING_KIT2.md`, checked against `config/hardware.yaml` | to do |
+| 5 | `docs/hardware/WIRING_KIT2.md`, checked against `config/hardware.yaml` | done here (moved out of the SOP) |
 
 ## What 4a changed besides deleting
 
