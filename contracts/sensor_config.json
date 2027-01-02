@@ -41,17 +41,14 @@
           "sda_gpio": 8
         },
         "imu_config": {
-          "accel_dlpf_reg": 32,
           "accel_poll_hz": 50,
           "accel_range_g": 8,
-          "accel_sensor_odr_hz": 102,
+          "accel_sensor_odr_hz": 100,
           "allowed_i2c_addrs": [
-            104,
-            105
+            104
           ],
           "format": "s16",
           "gpio_int": 6,
-          "gyro_dlpf_reg": 40,
           "gyro_poll_hz": 50,
           "gyro_range_dps": 500,
           "gyro_sensor_odr_hz": 100,
@@ -76,12 +73,7 @@
             "mosi_gpio": 11,
             "sclk_gpio": 12
           },
-          "led_current_green": 31,
-          "sensors": {
-            "ecg": "MAX30001",
-            "imu": "ICM-42688-P",
-            "ppg": "MAX30101"
-          }
+          "led_current_green": 31
         },
         "ppg_config": {
           "adc_range_reg": 3,
@@ -108,9 +100,9 @@
         },
         "research_service_uuid": "A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C70",
         "sensors": {
-          "ecg": "AD8232",
-          "imu": "ICM-20948",
-          "ppg": "MAX30102"
+          "ecg": "MAX30001",
+          "imu": "ICM-42688-P",
+          "ppg": "MAX30101"
         },
         "sync_config": {
           "wired_gpio": 10

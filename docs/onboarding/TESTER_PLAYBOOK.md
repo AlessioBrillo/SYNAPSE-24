@@ -117,7 +117,7 @@ uv run python scripts/build_and_flash_firmware.py --variant band-kit2 --port COM
    - `research service registered`
    - `Entering main loop`
 
-   La riga deve dire **`[band-kit2]`**: il log stampa la variante davvero compilata. Una riga `[band-bench]` o `[band-core]` significa immagine vecchia o sbagliata: fermati, cancella `sdkconfig` e rifai il flash con `--variant band-kit2` (non basta `menuconfig`).
+   La riga deve dire **`[band-kit2]`**: il log stampa la variante davvero compilata. Qualsiasi altro nome tra le parentesi significa immagine vecchia o sbagliata: fermati, cancella `sdkconfig` e rifai il flash con `--variant band-kit2` (non basta `menuconfig`).
 
 4. Chiedi alla banda il suo record (la modalità factory è già attiva in `band-kit2`):
 

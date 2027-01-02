@@ -45,23 +45,11 @@ static volatile uint8_t s_sensor_health;
 // Convert synapse_hw_config_t to sensor driver configs
 static void populate_sensor_configs(const synapse_hw_config_t *hw_cfg) {
     // ECG
-#if defined(CONFIG_SYNAPSE_KIT2)
     // Digital front end: no ADC, no lead-off pin, and the AD8232 gain of the calibration record does not apply.
     g_sensors.ecg_config.sclk_gpio = CONFIG_SYNAPSE_ECG_SPI_SCLK_GPIO;
     g_sensors.ecg_config.mosi_gpio = CONFIG_SYNAPSE_ECG_SPI_MOSI_GPIO;
     g_sensors.ecg_config.miso_gpio = CONFIG_SYNAPSE_ECG_SPI_MISO_GPIO;
     g_sensors.ecg_config.cs_gpio = CONFIG_SYNAPSE_ECG_SPI_CS_GPIO;
-#else
-    g_sensors.ecg_config.adc_channel = hw_cfg->ecg_adc_channel;
-    g_sensors.ecg_config.gpio_lead_off = hw_cfg->ecg_gpio_lead_off;
-    g_sensors.ecg_config.gain = hw_cfg->ecg_gain;
-    adc_oneshot_unit_handle_t adc1 = NULL;
-    if (synapse_adc1_get(&adc1) == ESP_OK) {
-        g_sensors.ecg_config.adc_handle = adc1;
-    } else {
-        ESP_LOGE(TAG, "ADC1 unavailable: ECG will fail init (fail-soft)");
-    }
-#endif
 
     // PPG
     // The bus wiring is one set of values for every sensor on it (CONFIG_SYNAPSE_I2C_*, default
@@ -74,9 +62,7 @@ static void populate_sensor_configs(const synapse_hw_config_t *hw_cfg) {
     g_sensors.ppg_config.i2c_freq_hz = hw_cfg->i2c_freq_hz;
     g_sensors.ppg_config.led_current_red = hw_cfg->ppg_led_current_red;
     g_sensors.ppg_config.led_current_ir = hw_cfg->ppg_led_current_ir;
-#if defined(CONFIG_SYNAPSE_KIT2)
     g_sensors.ppg_config.led_current_green = CONFIG_SYNAPSE_PPG_LED_CURRENT_GREEN;
-#endif
     g_sensors.ppg_config.sample_rate = hw_cfg->ppg_sample_rate;
     g_sensors.ppg_config.pulse_width = hw_cfg->ppg_pulse_width;
     g_sensors.ppg_config.adc_range = hw_cfg->ppg_adc_range;
@@ -365,13 +351,9 @@ esp_err_t synapse_sensors_init(void) {
     sensor_config_t ecg_sensor = {
         .type = SENSOR_TYPE_ECG,
         .name = SYNAPSE_ECG_NAME,
-#if defined(CONFIG_SYNAPSE_KIT2)
         // The rate of the POLL: the chip samples at 500 Hz by itself and a poll empties its FIFO.
         .sampling_rate_hz = ECG_MAX3000X_POLL_HZ,
         .has_more = ECG_DRV(has_more),
-#else
-        .sampling_rate_hz = 500,
-#endif
         .init = ecg_init_wrap,
         .read = ecg_read_wrap,
         .take_lost = ECG_DRV(take_lost),

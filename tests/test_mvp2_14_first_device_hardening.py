@@ -167,9 +167,8 @@ def test_the_hardware_manifest_does_not_duplicate_the_flashed_image() -> None:
     assert bring["bringup"]["firmware"]["build_variant"] == "${SYNAPSE_BUILD_VARIANT:-band-kit2}"
 
 
-def test_ad0_variant_logic_is_still_wired_to_the_bringup_config() -> None:
-    assert VARIANT_IMU_ADDR["band-bench"] == 0x68
-    assert VARIANT_IMU_ADDR["band-bench-ad0"] == 0x69
+def test_every_variant_still_has_an_imu_address() -> None:
+    assert VARIANT_IMU_ADDR["band-kit2"] == 0x68
     assert VARIANT_IMU_ADDR["band-full+RR"] == 0x68
 
 
@@ -196,14 +195,14 @@ def test_a_ci_variant_without_a_flashable_profile_fails() -> None:
 def test_contract_checker_rejects_a_duplicate_build_variant() -> None:
     hw = yaml.safe_load((ROOT / "config" / "hardware.yaml").read_text(encoding="utf-8"))
     bring = yaml.safe_load((ROOT / "config" / "hardware_bringup.yaml").read_text(encoding="utf-8"))
-    hw["pods"][0]["build_variant"] = "band-core"
+    hw["pods"][0]["build_variant"] = "band-sim"
     report = cc.Report()
     cc.check_bringup_truth(hw, bring, report)
     assert any("must not restate build_variant" in f for f in report.failures)
 
 
 def _builder_with_image(
-    tmp_path: Path, *, variant: str | None = "band-bench", image: bytes = b"firmware image"
+    tmp_path: Path, *, variant: str | None = "band-kit2", image: bytes = b"firmware image"
 ) -> flasher.FirmwareBuilder:
     firmware_dir = tmp_path / "firmware"
     build_dir = firmware_dir / "build"
@@ -215,7 +214,7 @@ def _builder_with_image(
             "sha256": hashlib.sha256(image).hexdigest(),
         }
         (build_dir / "firmware_metadata.json").write_text(json.dumps(metadata), encoding="utf-8")
-    return flasher.FirmwareBuilder(firmware_dir, build_dir=build_dir, build_variant="band-bench")
+    return flasher.FirmwareBuilder(firmware_dir, build_dir=build_dir, build_variant="band-kit2")
 
 
 def _record_flash_calls(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
@@ -240,7 +239,7 @@ def test_flash_accepts_an_image_whose_metadata_proves_it(
 
 @pytest.mark.parametrize(
     ("variant", "corrupt"),
-    [("band-full", False), ("band-bench", True), (None, False)],
+    [("band-full", False), ("band-kit2", True), (None, False)],
 )
 def test_flash_refuses_a_wrong_stale_or_unproven_image(
     tmp_path: Path,

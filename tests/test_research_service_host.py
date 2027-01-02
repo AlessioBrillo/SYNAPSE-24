@@ -107,12 +107,6 @@ def service(tmp_path_factory: pytest.TempPathFactory):
     return _build_service(tmp_path_factory.mktemp("research_svc"))
 
 
-@pytest.fixture(scope="module")
-def kit2_service(tmp_path_factory: pytest.TempPathFactory):
-    """The same service as the band-kit2 image compiles it."""
-    return _build_service(tmp_path_factory.mktemp("research_svc_kit2"), "-DCONFIG_SYNAPSE_KIT2=1")
-
-
 def _build_service(out, *defines: str):
     cc = _compiler()
     assert cc, "no C compiler available"
@@ -320,8 +314,8 @@ def _sent_with_green(lib: ctypes.CDLL) -> dict[int, list[tuple[RawHeader, np.nda
     return by_stream
 
 
-def test_kit2_sends_the_green_led_and_no_magnetometer(kit2_service: ctypes.CDLL) -> None:
-    sent = _sent_with_green(kit2_service)
+def test_the_band_sends_the_green_led_and_no_magnetometer(service: ctypes.CDLL) -> None:
+    sent = _sent_with_green(service)
     assert set(sent) == {
         RawStream.ECG,
         RawStream.PPG,
@@ -334,12 +328,6 @@ def test_kit2_sends_the_green_led_and_no_magnetometer(kit2_service: ctypes.CDLL)
     assert np.asarray(samples).ravel().tolist() == [7000 + i for i in range(32)]
     # red and IR keep their two-channel frames
     assert np.asarray(sent[RawStream.PPG][0][1]).ravel()[:2].tolist() == [90000, 105000]
-
-
-def test_the_smoke_kit_never_sends_a_green_frame(service: ctypes.CDLL) -> None:
-    sent = _sent_with_green(service)
-    assert RawStream.PPG_GREEN not in sent
-    assert RawStream.MAG in sent
 
 
 def test_service_transmits_when_fully_open(service: ctypes.CDLL) -> None:
@@ -355,7 +343,7 @@ def test_service_transmits_when_fully_open(service: ctypes.CDLL) -> None:
     assert len(frames) == sent
 
     # Per-stream expectations from init_stream_table(): flush thresholds
-    # ECG 64, PPG 16, ACC/GYRO/MAG 32, POWER 1; the bench submits 70/40/80.
+    # ECG 64, PPG 16, ACC/GYRO 32, POWER 1; the bench submits 70/40/80.
     # sample_count counts VALUES (channel-minor): PPG red+IR doubles the
     # count, the IMU sub-streams triple it, POWER quadruples it.
     by_stream: dict[int, list[int]] = {}
@@ -367,10 +355,9 @@ def test_service_transmits_when_fully_open(service: ctypes.CDLL) -> None:
         RawStream.PPG,
         RawStream.ACC,
         RawStream.GYRO,
-        RawStream.MAG,
         RawStream.POWER,
     }
-    # One frame per threshold hit: ECG 1x64, PPG 2x(16x2), ACC/GYRO/MAG 2x(32x3),
+    # One frame per threshold hit: ECG 1x64, PPG 2x(16x2), ACC/GYRO 2x(32x3),
     # POWER 2x(1x4).
     values_per_stream = {stream: sum(v) for stream, v in by_stream.items()}
     assert values_per_stream == {
@@ -378,7 +365,6 @@ def test_service_transmits_when_fully_open(service: ctypes.CDLL) -> None:
         RawStream.PPG: 64,
         RawStream.ACC: 192,
         RawStream.GYRO: 192,
-        RawStream.MAG: 192,
         RawStream.POWER: 8,
     }
 
@@ -535,8 +521,7 @@ def test_a_longer_stall_is_a_counted_hole_in_its_own_place(
     [
         (0b001, {RawStream.ACC}),
         (0b010, {RawStream.GYRO}),
-        (0b100, {RawStream.MAG}),
-        (0b101, {RawStream.ACC, RawStream.MAG}),
+        (0b101, {RawStream.ACC}),  # a subscribed MAG stream stays silent: there is no magnetometer
     ],
 )
 def test_imu_streams_are_bounded_one_by_one(
@@ -619,7 +604,6 @@ def test_frames_adapt_to_the_negotiated_mtu(service: ctypes.CDLL) -> None:
             RawStream.PPG: 64,
             RawStream.ACC: 192,
             RawStream.GYRO: 192,
-            RawStream.MAG: 192,
             RawStream.POWER: 8,
         }
     )
@@ -628,7 +612,6 @@ def test_frames_adapt_to_the_negotiated_mtu(service: ctypes.CDLL) -> None:
         RawStream.PPG: 64,
         RawStream.ACC: 192,
         RawStream.GYRO: 192,
-        RawStream.MAG: 192,
     }
     assert RawStream.POWER not in totals[23]
 

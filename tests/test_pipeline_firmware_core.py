@@ -22,63 +22,42 @@ def _commands() -> list[str]:
     return [str(c) for c in step["commands"]]
 
 
-def test_the_core_build_uses_the_variable_esp_idf_reads() -> None:
+def test_the_bench_builds_use_the_variable_esp_idf_reads() -> None:
     commands = _commands()
-    core = [c for c in commands if "sdkconfig.defaults.core" in c and "idf.py build" in c]
-    assert len(core) == 5, (
-        "core, bench (core + factory shell), bench-ad0 (IMU at 0x69), kit2 and sim"
+    bench = [c for c in commands if "sdkconfig.defaults.kit2" in c and "idf.py build" in c]
+    assert len(bench) == 2, "band-kit2 and band-sim"
+    assert (
+        bench[0]
+        .strip()
+        .startswith('SDKCONFIG_DEFAULTS="sdkconfig.defaults.kit2;sdkconfig.defaults"')
     )
-    assert any(
-        c.strip().startswith('SDKCONFIG_DEFAULTS="sdkconfig.defaults.core;sdkconfig.defaults"')
-        for c in core
-    )
-    assert any("sdkconfig.defaults.bench" in c for c in core)
-    assert any("sdkconfig.defaults.ad0" in c for c in core)
-    assert any("sdkconfig.defaults.kit2" in c for c in core)
+    assert "sdkconfig.defaults.sim" in bench[1]
     assert not any("SDKCONFIG_DEFAULT=" in c for c in commands), "the misspelt variable is back"
 
 
-def test_ad0_variant_is_flashable() -> None:
-    from scripts.build_and_flash_firmware import FirmwareBuilder
-
-    defaults = FirmwareBuilder.VARIANT_DEFAULTS["band-bench-ad0"]
-    assert "sdkconfig.defaults.core" in defaults
-    assert "sdkconfig.defaults.bench" in defaults
-    assert "sdkconfig.defaults.ad0" in defaults
-
-
-def test_ad0_build_proves_the_address_and_the_variant() -> None:
+def test_sdkconfig_is_removed_before_the_bench_build() -> None:
     commands = _commands()
-    ad0 = next(c for c in commands if "sdkconfig.defaults.ad0" in c)
-    assert "idf.py build" in ad0
-    assert any("CONFIG_SYNAPSE_IMU_I2C_ADDR=0x69" in c for c in commands)
-    assert any("band-bench-ad0" in c for c in commands if "CONFIG_SYNAPSE_BUILD_VARIANT" in c)
-    assert any("CONFIG_SYNAPSE_FACTORY_MODE=y" in c for c in commands)
-
-
-def test_sdkconfig_is_removed_before_the_core_build() -> None:
-    commands = _commands()
-    core_at = next(i for i, c in enumerate(commands) if "sdkconfig.defaults.core" in c)
+    bench_at = next(i for i, c in enumerate(commands) if "sdkconfig.defaults.kit2" in c)
     full_at = next(
         i for i, c in enumerate(commands) if c.strip() == "idf.py build" or "band-full" in c
     )
     removal = [i for i, c in enumerate(commands) if c.strip() == "rm -f sdkconfig"]
     assert removal, (
-        "without it the defaults files are ignored and the core build is band-full again"
+        "without it the defaults files are ignored and the bench build is band-full again"
     )
-    assert full_at < removal[0] < core_at
+    assert full_at < removal[0] < bench_at
 
 
-def test_the_core_build_proves_it_is_the_core_profile() -> None:
+def test_the_bench_build_proves_its_profile() -> None:
     commands = _commands()
-    core_at = next(i for i, c in enumerate(commands) if "sdkconfig.defaults.core" in c)
-    after = commands[core_at + 1 :]
+    bench_at = next(i for i, c in enumerate(commands) if "sdkconfig.defaults.kit2" in c)
+    after = commands[bench_at + 1 :]
     assert any("CONFIG_SYNAPSE_FEATURE_GPS is not set" in c for c in after)
     assert any("CONFIG_SYNAPSE_FEATURE_FIT_STORAGE is not set" in c for c in after)
 
 
-def test_the_core_profile_really_turns_those_features_off() -> None:
-    core = (ROOT / "firmware" / "esp32_band" / "sdkconfig.defaults.core").read_text(
+def test_the_bench_profile_really_turns_those_features_off() -> None:
+    core = (ROOT / "firmware" / "esp32_band" / "sdkconfig.defaults.kit2").read_text(
         encoding="utf-8"
     )
     assert "CONFIG_SYNAPSE_FEATURE_GPS=n" in core

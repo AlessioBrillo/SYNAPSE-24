@@ -735,12 +735,10 @@ void synapse_research_service_submit(const sensor_sample_t *sample)
         break;
     }
     case SENSOR_TYPE_PPG: {
-#if defined(CONFIG_SYNAPSE_KIT2)
         const int32_t green = (int32_t)lroundf(sample->data.ppg.green);
         if (stream_push(&s_research, &s_research.streams[STREAM_PPG_GREEN], now_us, &green, lost)) {
             s_research.ring_overflow++;
         }
-#endif
         const int32_t red_ir[2] = {(int32_t)lroundf(sample->data.ppg.red),
                                    (int32_t)lroundf(sample->data.ppg.ir)};
         if (stream_push(&s_research, &s_research.streams[STREAM_PPG], now_us, red_ir, lost)) {
@@ -750,7 +748,7 @@ void synapse_research_service_submit(const sensor_sample_t *sample)
     }
     case SENSOR_TYPE_IMU: {
         // The three IMU streams are subscribed independently, so each one keeps its own fill count.
-        // The drivers report g / rad/s / uT (see imu_icm20948.cpp).
+        // The drivers report g / rad/s / uT (see imu_icm42688.c).
         // `|` and not `||`: all three streams must be pushed. One IMU sample is one
         // loss for the shared counter however many of its streams overflowed.
         bool overflowed = imu_push(&s_research, &s_research.streams[STREAM_ACC], now_us,
@@ -759,11 +757,6 @@ void synapse_research_service_submit(const sensor_sample_t *sample)
         overflowed |= imu_push(&s_research, &s_research.streams[STREAM_GYRO], now_us,
                                sample->data.imu.gx, sample->data.imu.gy, sample->data.imu.gz,
                                (float)SYNAPSE_RESEARCH_UNIT_MRAD_S, lost);
-#if !defined(CONFIG_SYNAPSE_KIT2)  // the ICM-42688-P has no magnetometer: silence, never zeros
-        overflowed |= imu_push(&s_research, &s_research.streams[STREAM_MAG], now_us,
-                               sample->data.imu.mx, sample->data.imu.my, sample->data.imu.mz,
-                               (float)SYNAPSE_RESEARCH_UNIT_CUT, lost);
-#endif
         if (overflowed) {
             s_research.ring_overflow++;
         }

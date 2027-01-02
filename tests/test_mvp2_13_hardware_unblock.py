@@ -49,8 +49,6 @@ def test_imu_address_follows_the_configured_build_variant() -> None:
     imu = _hardware_imu()
     assert expected_build_variant(bring) == "band-kit2"
     assert expected_imu_address(bring, imu) == 0x68
-    bring["firmware"]["build_variant"] = "band-bench-ad0"
-    assert expected_imu_address(bring, imu) == 0x69
 
 
 def test_unknown_bringup_variant_is_refused() -> None:
@@ -58,14 +56,6 @@ def test_unknown_bringup_variant_is_refused() -> None:
     bring["firmware"]["build_variant"] = "band-experimental"
     with pytest.raises(ValueError, match="unsupported build variant"):
         expected_imu_address(bring, _hardware_imu())
-
-
-def test_t04_expects_the_variant_address_and_name() -> None:
-    validator = Phase1Validator(CONFIG, _logger())
-    validator.config["bringup"]["firmware"]["build_variant"] = "band-bench-ad0"
-    expected = validator._expected_flashed_config()
-    assert expected["build_variant"] == "band-bench-ad0"
-    assert expected["imu_addr"] == 0x69
 
 
 def test_manifest_serial_is_bound_before_any_recording() -> None:

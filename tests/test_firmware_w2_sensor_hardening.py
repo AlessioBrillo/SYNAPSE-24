@@ -367,63 +367,13 @@ def _live(n: int) -> list[int]:
     return [2000 + (7 if i % 2 else -5) + (i % 13) for i in range(n)]
 
 
-def test_a_live_signal_is_never_flagged(stuck: ctypes.CDLL) -> None:
-    stuck.host_stuck_reset()
-    assert not any(_feed(stuck, _live(20000)))
-
-
-def test_a_constant_input_is_flagged_after_two_seconds(stuck: ctypes.CDLL) -> None:
-    stuck.host_stuck_reset()
-    n = stuck.host_stuck_min_samples()
-    hits = _feed(stuck, [2048] * (n + 50))
-    # the first sample has nothing to be equal to; then N equal ones in a row make the verdict
-    assert hits.index(1) == n
-    assert all(hits[n:]), "and it stays flagged while the input stays dead"
-
-
-def test_an_input_on_a_rail_is_flagged_even_if_it_wiggles(stuck: ctypes.CDLL) -> None:
-    low, high = stuck.host_stuck_low(), stuck.host_stuck_high()
-    n = stuck.host_stuck_min_samples()
-    for rail in (
-        [0, 1, 2, 3] * n,
-        [4095, 4090, 4085, 4080] * n,
-        [low, low - 3] * n,
-        [high, high + 3] * n,
-    ):
-        stuck.host_stuck_reset()
-        assert any(_feed(stuck, rail[: n + 10]))
-
-
-def test_the_rail_thresholds_are_inclusive_and_one_code_inside_is_a_signal(
-    stuck: ctypes.CDLL,
-) -> None:
-    low, high = stuck.host_stuck_low(), stuck.host_stuck_high()
-    n = stuck.host_stuck_min_samples()
-    stuck.host_stuck_reset()
-    assert any(_feed(stuck, [low, low - 1] * (n // 2 + 5)))
-    stuck.host_stuck_reset()
-    assert any(_feed(stuck, [high, high + 1] * (n // 2 + 5)))
-    stuck.host_stuck_reset()
-    inside = [low + 1 + (i % 2) for i in range(2 * n)]  # moving, one code above the bottom rail
-    assert not any(_feed(stuck, inside))
-
-
-def test_a_short_dead_spell_does_not_flag_and_recovery_clears_it(stuck: ctypes.CDLL) -> None:
-    n = stuck.host_stuck_min_samples()
-    stuck.host_stuck_reset()
-    assert not any(_feed(stuck, [0] * (n - 1) + _live(5) + [0] * (n - 1)))  # one live run between
-    stuck.host_stuck_reset()
-    assert any(_feed(stuck, [2048] * (n + 5)))
-    assert _feed(stuck, _live(1))[-1] == 0, "one sample that moves clears the verdict"
-
-
 # ---------------------------------------------------------------------------------------------
 # The drivers that only build under ESP-IDF: guarded in the source
 # ---------------------------------------------------------------------------------------------
 
 DRIVERS = {
     "ppg": COMMON / "sensors" / "ppg_max30102.cpp",
-    "imu": COMMON / "sensors" / "imu_icm20948.cpp",
+    "imu": COMMON / "sensors" / "imu_icm42688.c",
     "tmp117": BAND / "sensors" / "temp_tmp117.c",
     "ina219": BAND / "sensors" / "ina219.c",
 }
@@ -453,10 +403,11 @@ def test_no_driver_touches_the_legacy_i2c_api() -> None:
 def test_each_driver_takes_the_bus_and_gives_it_back_on_every_exit(name: str) -> None:
     code = _text(DRIVERS[name])
     assert "synapse_i2c_acquire(" in code, f"{name} must take a reference on the shared bus"
-    # one release for the deinit and one for a failed init (the second one is what the old code lacked)
-    assert code.count("synapse_i2c_release(") >= 2, (
-        f"{name} leaks the bus reference on a failed init"
-    )
+    # A failed init gives it back too, by releasing itself or through its own deinit.
+    assert (
+        code.count("synapse_i2c_release(") >= 2
+        or "(void)imu_icm42688_deinit(NULL);\n        return err;" in code
+    ), f"{name} leaks the bus reference on a failed init"
 
 
 def test_the_pins_are_configuration_not_literals() -> None:
@@ -483,7 +434,7 @@ def test_the_settings_nobody_used_are_gone() -> None:
         BAND / "config" / "synapse_config.c",
         BAND / "config" / "synapse_config.h",
         BAND / "sensors" / "synapse_sensors.c",
-        COMMON / "sensors" / "ecg_ad8232.h",
+        COMMON / "sensors" / "ecg_max3000x.h",
         COMMON / "sensors" / "ppg_max30102.h",
     ):
         text = re.sub(r"(//[^\n]*|#[^\n]*)", "", _text(path))  # comments may say why they went
@@ -491,10 +442,10 @@ def test_the_settings_nobody_used_are_gone() -> None:
 
 
 def test_the_green_led_setting_came_back_only_with_a_led_to_drive() -> None:
-    """It was removed because the MAX30102 has none; Kit 2.0's MAX30101 has one."""
+    """It was removed because the MAX30102 has none; the band's MAX30101 has one."""
     kconfig = _text(BAND / "config" / "Kconfig")
     block = kconfig.split("config SYNAPSE_PPG_LED_CURRENT_GREEN\n")[1].split("\nconfig ")[0]
-    assert "depends on SYNAPSE_KIT2" in block
+    assert "range 0x01 0xFF" in block
     assert "MAX30102_REG_LED3_PA, config->led_current_green" in _text(
         COMMON / "sensors" / "ppg_max30102.cpp"
     )
@@ -510,12 +461,3 @@ def test_the_stored_configuration_layout_changed_so_its_version_did() -> None:
     assert re.search(r"#define SYNAPSE_CONFIG_VERSION\s+3\b", header)
     assert "i2c_sda_gpio" in header
     assert "i2c_freq_hz" in header
-
-
-def test_the_ecg_driver_reports_a_dead_input() -> None:
-    code = _text(COMMON / "sensors" / "ecg_ad8232.cpp")
-    assert "ecg_stuck_update(" in code
-    assert "ecg_ad8232_is_signal_stuck" in code
-    assert "ecg_stuck_update(" not in _text(BAND / "ble" / "ble_research_service.c"), (
-        "reported, never gating"
-    )

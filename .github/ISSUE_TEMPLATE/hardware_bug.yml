@@ -30,7 +30,7 @@ body:
     id: firmware
     attributes:
       label: Firmware / build
-      placeholder: band-core, build hash or version
+      placeholder: band-kit2, build hash or version
     validations:
       required: true
 

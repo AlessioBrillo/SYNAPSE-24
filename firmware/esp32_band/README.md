@@ -38,10 +38,8 @@ Requires: **ESP-IDF v5.5.5 (pinned in CI)**, ESP32-S3 **N8R8** with 8 MB PSRAM
 (TFLM arena). See `docs/hardware/ESP-IDF_SETUP.md`; delete a stale `sdkconfig`
 before switching profile, or Kconfig defaults (gain, PSRAM, MTU) will not apply.
 
-The canonical build profiles are `band-full`, `band-core`, `band-bench`
-(smoke kit + USB factory shell), `band-bench-ad0` (the same bench image with
-the ICM-20948 AD0 high, 0x69), `band-full+RR` and `band-product`. CI builds all
-six; `docs/hardware/BRINGUP_SOP.md` uses `band-bench` or `band-bench-ad0`.
+The build profiles are `band-kit2` (the bench image, used by `docs/hardware/BRINGUP_SOP.md`), `band-sim` (the board
+alone), `band-full`, `band-full+RR` and `band-product`. CI builds all five.
 
 ## BLE GATT
 
@@ -55,8 +53,8 @@ six; `docs/hardware/BRINGUP_SOP.md` uses `band-bench` or `band-bench-ad0`.
 
 ## FIT
 
-On-device FIT recording is compiled only in `band-full` (the G1 `band-core` and
-`band-bench` rigs stream raw data over BLE and record XDF on the host).
+On-device FIT recording is compiled only in `band-full` (the G1 `band-kit2`
+rig streams raw data over BLE and record XDF on the host).
 Sessions are stored on SPIFFS `session_<utc>.fit`, developer fields:
 `synapse_stress`, `synapse_sqi`, `synapse_map`, `synapse_ecg_quality`,
 `synapse_sleep_stage`, `synapse_rmssd`, `synapse_sdnn`, `synapse_lf_hf`.

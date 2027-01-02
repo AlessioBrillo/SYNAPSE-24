@@ -30,7 +30,6 @@ HARDWARE_YAML = ROOT / "config" / "hardware.yaml"
 BRINGUP_YAML = ROOT / "config" / "hardware_bringup.yaml"
 FIRMWARE_DIR = ROOT / "firmware" / "esp32_band"
 SENSORS_C = FIRMWARE_DIR / "sensors" / "synapse_sensors.c"
-IMU_CPP = ROOT / "firmware" / "common" / "sensors" / "imu_icm20948.cpp"
 CONFIG_KCONFIG = FIRMWARE_DIR / "config" / "Kconfig"
 GATT_H = FIRMWARE_DIR / "ble" / "ble_gatt_server.h"
 RESEARCH_C = FIRMWARE_DIR / "ble" / "ble_research_service.c"
@@ -58,10 +57,10 @@ FIT_SOURCES = (
 )
 # C source suffixes when a FIT source is a directory.
 _FIT_SOURCE_SUFFIXES = {".c", ".h", ".cpp", ".hpp"}
-# ICM-20948 AD0 selects the I2C address. 0x68 is the Kconfig default; every
+# The IMU's AD0 pin selects its I2C address. 0x68 is the Kconfig default; every
 # other allowed address needs a committed sdkconfig.defaults profile so the
 # firmware-band CI step proves it compiles. None = the Kconfig default itself.
-IMU_ADDR_PROFILE_FILES: dict[int, str | None] = {0x68: None, 0x69: "sdkconfig.defaults.ad0"}
+IMU_ADDR_PROFILE_FILES: dict[int, str | None] = {0x68: None}
 
 
 def _flash_variant_defaults() -> dict[str, tuple[str, ...]]:
@@ -386,14 +385,6 @@ def check_i2c_pins(hw: dict, report: Report) -> None:
     )
 
 
-def _imu_divider(base_hz: int, poll_hz: int, oversample: int) -> int:
-    """Mirror of firmware/common/sensors/imu_odr.h: floor, never below 2x poll."""
-    if poll_hz <= 0:
-        poll_hz = 50
-    n = base_hz // (poll_hz * oversample)
-    return n - 1 if n > 0 else 0
-
-
 def check_sensor_config(hw: dict, report: Report) -> None:  # noqa: PLR0915 - one check per field
     """Every field of an active pod must match the Kconfig default it feeds.
 
@@ -483,7 +474,7 @@ def check_sensor_config(hw: dict, report: Report) -> None:  # noqa: PLR0915 - on
                     f"{pid}: no flashable --variant uses the default {addr:#x} address",
                 )
                 report.check(
-                    any("sdkconfig.defaults.core" in c for c in _ci_firmware_band_commands()),
+                    any("sdkconfig.defaults.kit2" in c for c in _ci_firmware_band_commands()),
                     f"{pid}: {CI_YAML.relative_to(ROOT)} does not build a default-address profile",
                 )
             else:
@@ -520,31 +511,12 @@ def check_sensor_config(hw: dict, report: Report) -> None:  # noqa: PLR0915 - on
             imu.get("gyro_poll_hz") == imu.get("accel_poll_hz"),
             f"{pid}: gyro_poll_hz must equal accel_poll_hz (one IMU task polls both)",
         )
-        driver = IMU_CPP.read_text(encoding="utf-8")
-        for key, register in (
-            ("accel_dlpf_reg", "ICM20948_REG_ACCEL_CONFIG"),
-            ("gyro_dlpf_reg", "ICM20948_REG_GYRO_CONFIG_1"),
-        ):
-            written = re.search(rf"{register}, \w+ \| (0x[0-9A-Fa-f]+) \| 0x01", driver)
-            report.check(
-                written is not None and _as_int(imu.get(key)) == int(written.group(1), 16),
-                f"{pid}: imu_config.{key}={imu.get(key)!r} is not what the driver writes",
-            )
-        oversample = imu.get("sensor_oversample")
-        report.check(oversample == 2, f"{pid}: imu_config.sensor_oversample must be 2")
-        if isinstance(oversample, int) and isinstance(imu.get("accel_poll_hz"), int):
-            accel_div = _imu_divider(1125, imu["accel_poll_hz"], oversample)
-            gyro_div = _imu_divider(1100, imu["gyro_poll_hz"], oversample)
-            report.check(
-                imu.get("accel_sensor_odr_hz") == 1125 // (accel_div + 1),
-                f"{pid}: accel_sensor_odr_hz must match divider {accel_div} "
-                f"(1125/(1+div)), declared {imu.get('accel_sensor_odr_hz')}",
-            )
-            report.check(
-                imu.get("gyro_sensor_odr_hz") == 1100 // (gyro_div + 1),
-                f"{pid}: gyro_sensor_odr_hz must match divider {gyro_div} "
-                f"(1100/(1+div)), declared {imu.get('gyro_sensor_odr_hz')}",
-            )
+        # One register read serves both sensors at 100 Hz for a poll up to 50 (imu_icm42688.c).
+        report.check(
+            imu.get("sensor_oversample") == 2, f"{pid}: imu_config.sensor_oversample must be 2"
+        )
+        for key in ("accel_sensor_odr_hz", "gyro_sensor_odr_hz"):
+            report.check(imu.get(key) == 100, f"{pid}: {key} must be 100, declared {imu.get(key)}")
 
         eq(temp.get("i2c_addr"), "SYNAPSE_TEMP_I2C_ADDR", "temp_config.i2c_addr")
         eq(temp.get("gpio_alert"), "SYNAPSE_TEMP_GPIO_ALERT", "temp_config.gpio_alert")
@@ -1157,10 +1129,10 @@ def check_hub_battery_capacity(
     report: Report,
     defaults_path: Path | None = None,
 ) -> None:
-    """The G1 bringup cell capacity must match the band-core firmware value.
+    """The G1 bringup cell capacity must match the band-kit2 firmware value.
 
     The firmware divides the charge it consumed by
-    ``CONFIG_SYNAPSE_HUB_BATTERY_MAH`` from ``sdkconfig.defaults.core``, while
+    ``CONFIG_SYNAPSE_HUB_BATTERY_MAH`` from ``sdkconfig.defaults.kit2``, while
     the host reads ``power_budget.hub_battery_mah`` from
     ``hardware_bringup.yaml``. A disagreement makes ``measured_battery_pct``
     wrong by the ratio, so a soak can end with a battery figure that is not the
@@ -1168,7 +1140,7 @@ def check_hub_battery_capacity(
     deliberate mismatch in a unit test; the CLI always uses the committed
     defaults file (or the Kconfig default if it is absent).
     """
-    path = defaults_path if defaults_path is not None else FIRMWARE_DIR / "sdkconfig.defaults.core"
+    path = defaults_path if defaults_path is not None else FIRMWARE_DIR / "sdkconfig.defaults.kit2"
     firmware_capacity = _defaults_value(path, "CONFIG_SYNAPSE_HUB_BATTERY_MAH")
     if firmware_capacity is None:
         firmware_capacity = _kconfig_default("SYNAPSE_HUB_BATTERY_MAH")
@@ -1220,7 +1192,7 @@ def check_bringup_truth(hw: dict, bringup: dict, report: Report) -> None:
         "produce indistinguishable recordings",
     )
     # The flashed image is a bringup choice, never a hardware-manifest property.
-    # A second copy in hardware.yaml used to let the gate expect band-bench
+    # A second copy in hardware.yaml used to let the gate expect an old image
     # while another image was on the band (MVP-2.13's AD0 incident).
     duplicated = [pod.get("pod_id") for pod in hw.get("pods", []) if "build_variant" in pod]
     report.check(

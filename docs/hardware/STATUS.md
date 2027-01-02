@@ -48,11 +48,9 @@ MVP-2.6 (readiness governance) is recorded in
   1:1 with `config/hardware.yaml`. Bench evidence now derives its verdict from
   the measurement (a fresh gate report, a parsed boot log), not from an exit
   code; per-unit profiles are written and verified by one command.
-- Firmware: band-full, band-core, **band-bench**, **band-bench-ad0**, **band-kit2**,
-  **band-sim**, band-full+RR and band-product: eight profiles in the CI step (`band-kit2` is new in MVP-3.0, `band-sim` in MVP-3.5). The bench image is the
-  core smoke-kit profile with the factory shell enabled; `band-bench-ad0` is
-  the same profile for an AD0-high (0x69) IMU; the product image does **not**
-  register the raw research service.
+- Firmware: band-full, **band-kit2**, **band-sim**, band-full+RR and band-product: five profiles in the CI step (the
+  old kit's three left in MVP-3.7). `band-kit2` is the bench image with the factory shell enabled; the product image
+  does **not** register the raw research service.
 - Host path: raw-frame parity, research service, XDF/FIT conformance, SDK and
   backend suites; C host gate with zero skips (204 passed / 0 skipped on the
   Windows host in MVP-2.14, and 204 / 0 in the Linux `ci-local` replay;
@@ -61,7 +59,7 @@ MVP-2.6 (readiness governance) is recorded in
 - Per-unit calibration is bound to the DIS serial, versioned (v3) and
   records instrument, firmware, uncertainty and noise. The flashed-config gate
   now compares the *physical* IMU ODR read back by the band with the contract,
-  and the manifest names `band-bench`, the only image with factory writes.
+  and the manifest names `band-kit2`, the image with factory writes.
 - Gate evidence is fail-closed: a short soak, a dry run, an all-skipped Phase-0
   gate and a crashed run can no longer produce a green G1 verdict. The G1
   acceptance rows are now executable: T09 (`g1_measure.py ina219`, ±5 % of
@@ -74,10 +72,8 @@ MVP-2.6 (readiness governance) is recorded in
   overlay (`--session-overrides`); a first USB calibration cannot create a
   record the BLE path is forbidden to edit; the FIT export reads the session's
   own UTC/LSL anchor (canonical `lsl_t0_s`, with an alias for old reports).
-- Both ICM-20948 AD0 addresses are build profiles (`band-bench` 0x68,
-  `band-bench-ad0` 0x69), CI-built and contract-enforced; no bench operator
-  edits Kconfig. The bringup config selects the profile and the gate compares
-  the flashed `build_variant` and IMU address against it.
+- The IMU has one address (0x68, AD0 tied low) and one bench profile. The bringup config selects the profile and the
+  gate compares the flashed `build_variant` and IMU address against it.
 - Per-unit calibration now travels with the band as a hash- and serial-bound
   bundle; a missing, corrupt or foreign record fails T04 instead of falling
   back to nominal values. Consent is bound to the connected DIS serial, and a

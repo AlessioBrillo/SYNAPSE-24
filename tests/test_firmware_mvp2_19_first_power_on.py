@@ -29,26 +29,6 @@ def _body(code: str, signature: str) -> str:
 # --- a read that fails leaves a hole in the sequence, never a silent shift of the timeline ----------
 
 
-def test_an_ecg_adc_error_is_counted_as_a_lost_sample() -> None:
-    body = _body(_text(COMMON / "sensors" / "ecg_ad8232.cpp"), "esp_err_t ecg_ad8232_read(")
-    read = body.index("adc_oneshot_read(")
-    lost = body.index("s_ctx.lost_unreported++", read)
-    assert lost < body.index("return err;", read), "counted before the error is returned"
-    assert lost < body.index("ecg_stuck_update("), "and before anything that needs a good sample"
-
-
-def test_an_imu_bus_error_is_counted_and_the_scheduler_is_told() -> None:
-    code = _text(COMMON / "sensors" / "imu_icm20948.cpp")
-    read = _body(code, "esp_err_t imu_icm20948_read(")
-    fail = read.index("if (rd != ESP_OK)")
-    assert fail < read.index("s_ctx.lost_unreported++") < read.index("return rd;")
-    assert "uint32_t imu_icm20948_take_lost(" in code
-    take = _body(code, "uint32_t imu_icm20948_take_lost(")
-    assert "s_ctx.lost_unreported = 0;" in take
-    assert "uint32_t imu_icm20948_take_lost(" in _text(COMMON / "sensors" / "imu_icm20948.h")
-    assert ".take_lost = IMU_DRV(take_lost)" in _text(BAND / "sensors" / "synapse_sensors.c")
-
-
 def test_the_scheduler_does_not_also_count_what_the_drivers_count() -> None:
     """The loss accounting lives in the drivers (take_lost): a second count in the task would double it."""
     task = _text(COMMON / "scheduler" / "sensor_scheduler.cpp").split("void sensor_task_fn", 1)[1]
@@ -73,20 +53,6 @@ def test_a_sensor_that_stops_answering_is_reported_once_and_when_it_comes_back()
 
 
 # --- the IMU comes back after a warm reset --------------------------------------------------------------
-
-
-def test_the_imu_selects_bank_0_before_who_am_i_and_resets_only_a_confirmed_chip() -> None:
-    cfg = _body(_text(COMMON / "sensors" / "imu_icm20948.cpp"), "static esp_err_t imu_configure(")
-    bank0 = cfg.index("icm20948_select_bank(ICM20948_BANK_0)")
-    who = cfg.index("ICM20948_REG_WHO_AM_I")
-    verdict = cfg.index("whoami != 0xEA")
-    reset = cfg.index("ICM20948_REG_PWR_MGMT_1, 0x80")
-    assert bank0 < who < verdict < reset, (
-        "bank 0, WHO_AM_I, and only then the reset (0x68 is shared)"
-    )
-    assert "vTaskDelay" in cfg[reset : cfg.index("ICM20948_REG_PWR_MGMT_1, 0x01")], (
-        "the reset needs time"
-    )
 
 
 # --- the battery -----------------------------------------------------------------------------------------
@@ -114,7 +80,7 @@ def test_the_divider_option_is_off_on_the_bench_and_on_in_the_product() -> None:
     )
     assert block, "the option is declared"
     assert re.search(r"^\s*default n\s*$", block.group(1), re.M)
-    for name in ("sdkconfig.defaults", "sdkconfig.defaults.core", "sdkconfig.defaults.bench"):
+    for name in ("sdkconfig.defaults", "sdkconfig.defaults.kit2"):
         assert "SYNAPSE_BATTERY_DIVIDER_FITTED" not in _text(BAND / name), name
     assert "CONFIG_SYNAPSE_BATTERY_DIVIDER_FITTED=y" in _text(BAND / "sdkconfig.defaults.product")
 
@@ -183,7 +149,7 @@ def test_the_main_loop_and_the_sensor_tasks_are_on_the_task_watchdog() -> None:
 
 def test_a_hung_task_reboots_the_product_and_only_reports_on_the_bench() -> None:
     assert "CONFIG_ESP_TASK_WDT_PANIC=y" in _text(BAND / "sdkconfig.defaults.product")
-    for name in ("sdkconfig.defaults", "sdkconfig.defaults.core", "sdkconfig.defaults.bench"):
+    for name in ("sdkconfig.defaults", "sdkconfig.defaults.kit2"):
         assert "ESP_TASK_WDT_PANIC" not in _text(BAND / name), name
     ci = _text(ROOT / ".woodpecker" / "ci.yml")
     assert '"^CONFIG_ESP_TASK_WDT_PANIC=y" sdkconfig' in ci

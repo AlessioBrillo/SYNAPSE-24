@@ -335,7 +335,7 @@ def test_the_feature_is_off_by_default() -> None:
     assert block, "SYNAPSE_RR_ENABLE not declared"
     assert "default n" in block.group(1)
     assert "bool" in block.group(1)
-    for name in ("sdkconfig.defaults", "sdkconfig.defaults.core"):
+    for name in ("sdkconfig.defaults", "sdkconfig.defaults.kit2"):
         text = (BAND / name).read_text(encoding="utf-8")
         assert "CONFIG_SYNAPSE_RR_ENABLE=y" not in text, name
 

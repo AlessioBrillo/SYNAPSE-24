@@ -514,9 +514,6 @@ def factory(
 
 
 VARIANT_IMU_ADDR: dict[str, int] = {
-    "band-core": 0x68,
-    "band-bench": 0x68,
-    "band-bench-ad0": 0x69,
     "band-kit2": 0x68,
     "band-sim": 0x68,
     "band-full": 0x68,
@@ -582,7 +579,7 @@ def sensors(
     observed_match = VARIANT_LINE.search(text)
     observed_variant = observed_match.group(1) if observed_match else ""
     # The image is selected by the bringup config, not by whichever address
-    # happens to answer: an AD0-high breakout flashed with band-bench is wrong.
+    # happens to answer: an AD0-high breakout is wrong.
     required = {"0x57", expected_addr or "0x68", "0x40"}
     missing = sorted(required - seen)
     variant_ok = bool(expected_addr) and observed_variant.lower() == expected_variant.lower()
@@ -1250,7 +1247,7 @@ def _build_parser() -> argparse.ArgumentParser:
     config_readback_parser.add_argument("--serial", required=True)
     config_readback_parser.add_argument("--address", required=True)
     config_readback_parser.add_argument(
-        "--expected-variant", help="operator-selected flashed variant (e.g. band-bench-ad0)"
+        "--expected-variant", help="operator-selected flashed variant (e.g. band-sim)"
     )
     config_readback_parser.add_argument(
         "--log", type=Path, help="fresh boot log proving the flashed [band-...] variant"

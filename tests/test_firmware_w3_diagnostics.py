@@ -224,12 +224,11 @@ def test_a_crowded_bus_reports_the_real_count(diag: ctypes.CDLL) -> None:
 
 
 def test_the_known_parts_have_names(diag: ctypes.CDLL) -> None:
-    names = {a: diag.h_name(a) for a in (0x57, 0x68, 0x69, 0x0C, 0x48, 0x40)}
+    names = {a: diag.h_name(a) for a in (0x57, 0x68, 0x69, 0x48, 0x40)}
     assert names == {
-        0x57: b"MAX30102",
-        0x68: b"ICM-20948",
-        0x69: b"ICM-20948 (AD0=1)",
-        0x0C: b"AK09916",
+        0x57: b"MAX30101",
+        0x68: b"ICM-42688-P",
+        0x69: b"ICM-42688-P (AD0=1)",
         0x48: b"TMP117",
         0x40: b"INA219",
     }
@@ -253,21 +252,12 @@ def test_the_max30102_dump_never_touches_the_fifo_or_the_interrupt_status(
     assert not read & {0x00, 0x01, 0x07}
 
 
-def test_the_magnetometer_dump_leaves_st2_alone(diag: ctypes.CDLL) -> None:
-    """Reading ST2 releases the AK09916 data protection; only the sample path may do that."""
-    diag.h_set_present(0x0C, 1)
-    diag.h_set_reg(0x0C, 0x00, 0x48)
-    diag.h_set_reg(0x0C, 0x01, 0x09)
-    assert [(r, v) for r, v, _ in _dump(diag, 0x0C)][:2] == [(0x00, 0x48), (0x01, 0x09)]
-    assert _regs_read(diag, 0x0C) == {0x00, 0x01, 0x31}
-
-
 def test_the_imu_dump_reads_who_am_i_and_the_power_registers_only(diag: ctypes.CDLL) -> None:
     diag.h_set_present(0x68, 1)
-    diag.h_set_reg(0x68, 0x00, 0xEA)
+    diag.h_set_reg(0x68, 0x75, 0x47)
     dump = _dump(diag, 0x68)
-    assert dump[0] == (0x00, 0xEA, 1)
-    assert _regs_read(diag, 0x68) == {0x00, 0x03, 0x06, 0x07, 0x0F}
+    assert dump[0] == (0x75, 0x47, 1)
+    assert _regs_read(diag, 0x68) == {0x75, 0x4E, 0x4F, 0x50, 0x52}
 
 
 def test_sixteen_bit_parts_are_read_big_endian(diag: ctypes.CDLL) -> None:
@@ -383,26 +373,13 @@ def test_a_probe_without_a_bus_or_on_a_missing_port(bus: ctypes.CDLL) -> None:
 def test_every_driver_exposes_a_self_test_with_the_shared_shape() -> None:
     expected = {
         COMMON / "sensors" / "ppg_max30102.h": "ppg_max30102_self_test",
-        COMMON / "sensors" / "imu_icm20948.h": "imu_icm20948_self_test",
+        COMMON / "sensors" / "imu_icm42688.h": "imu_icm42688_self_test",
+        COMMON / "sensors" / "ecg_max3000x.h": "ecg_max3000x_self_test",
         BAND / "sensors" / "temp_tmp117.h": "temp_tmp117_self_test",
         BAND / "sensors" / "ina219.h": "ina219_self_test",
     }
     for header, name in expected.items():
         assert re.search(rf"esp_err_t {name}\(char ?\* ?detail, size_t \w+\);", _text(header)), name
-
-
-def test_the_imu_self_test_is_no_longer_a_stub_that_always_passes() -> None:
-    code = _text(COMMON / "sensors" / "imu_icm20948.cpp")
-    assert "self-test not implemented" not in code
-    body = code[code.index("esp_err_t imu_icm20948_self_test(") :]
-    assert "0xEA" in body, "it checks the identity"
-    assert "st_imu_rest_ok(" in body
-    assert "st_mag_ok(" in body
-    assert body.count("return ESP_FAIL;") >= 3, "and it can fail"
-    # the sensor task polls the same driver: the test must not run the stream's read path, which
-    # updates the shared magnetometer cache and consumes the AK09916 data-ready flag
-    assert "imu_icm20948_read(" not in body
-    assert "s_ctx.mag_raw" not in body
 
 
 def test_the_factory_test_starts_its_window_on_an_empty_queue() -> None:
@@ -455,8 +432,6 @@ def test_the_factory_mode_is_off_everywhere_it_could_be_forced_on() -> None:
         # Only bench images may enable the factory shell; the AD0 variant is the same bench image
         # with the IMU at 0x69 and kit2 the one with the other sensors, neither is a product image.
         bench_images = {
-            "sdkconfig.defaults.bench": "band-bench",
-            "sdkconfig.defaults.ad0": "band-bench-ad0",
             "sdkconfig.defaults.kit2": "band-kit2",
         }
         if defaults.name in bench_images:
